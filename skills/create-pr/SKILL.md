@@ -1,0 +1,109 @@
+---
+name: create-pr
+description: Create a pull request following this project's conventions — issue key in commit messages, PR title/body templates, and co-author trailer policy. On first use in a repo it asks a few setup questions and saves the answers (gitignored); after that it runs from saved config.
+argument-hint: "[--reconfigure] [short summary of the change]"
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(glab:*), Bash(mkdir:*), Bash(test:*), Bash(grep:*), Read, Write, Edit, AskUserQuestion
+---
+
+# create-pr
+
+Create a pull request that follows the conventions configured for the current
+repository. Be efficient: read config, gather git state, then act.
+
+## 0. Inputs
+
+Arguments: $ARGUMENTS
+
+- If the arguments contain `--reconfigure`, go to **Configure** (section 2) and
+  rewrite the repo config, then continue.
+- Otherwise treat any text as the human summary of the change (used in the
+  commit/PR title). If absent, infer a concise summary from the diff.
+
+## 1. Load configuration
+
+Config files are YAML:
+- Repo config: `<repo-root>/.agentic/create-pr.local.yml`
+  (find the root with `git rev-parse --show-toplevel`).
+- Global defaults: `~/.agentic/create-pr.defaults.yml`.
+
+Read the repo config if it exists. If it does **not** exist, run **Configure**
+(section 2) first, then continue with the values just collected.
+
+## 2. Configure (first run, or `--reconfigure`)
+
+Read the global defaults file if present. Ask the user (via AskUserQuestion) only
+for the values that are repo-specific or missing from the defaults; otherwise ask
+the full set. Values to collect:
+
+- **issue_key.source** — `branch` (extract from the branch name) or `prompt`
+  (ask each time).
+- **issue_key.pattern** — regex to extract the key, e.g. `([A-Z]+-[0-9]+)`.
+- **issue_key.required** — must a key be present?
+- **commit.include_issue_key** — must the key appear in every commit subject?
+- **commit.format** — template, e.g. `{key}: {summary}`.
+- **commit.co_author_trailer** — add a `Co-Authored-By:` trailer? (default **no**).
+- **pr.base_branch** — target branch, or `auto` for the remote's default branch.
+- **pr.title_format** — e.g. `{key} {summary}`.
+- **pr.body_template** — markdown with `{summary}` / `{changes}` placeholders.
+- **pr.draft**, **pr.labels**, **pr.reviewers**.
+- **push**, **remote** (default `origin`), **tool** (`gh` | `glab` | `none`).
+
+Then:
+1. Write the answers to `<repo-root>/.agentic/create-pr.local.yml`, mirroring the
+   structure of the defaults template (create `.agentic/` if needed).
+2. Keep it out of version control **without editing tracked files**: ensure
+   `/.agentic/*.local.*` is present in `<repo-root>/.git/info/exclude` (append it
+   only if missing).
+3. Offer to save the non-repo-specific answers (e.g. `commit.format`,
+   `commit.co_author_trailer`, `pr.body_template`) to
+   `~/.agentic/create-pr.defaults.yml` so future repos inherit them.
+
+## 3. Inspect repository state
+
+Use git to gather:
+- repo root, current branch, and the remote default branch (for
+  `base_branch: auto`, read `git symbolic-ref refs/remotes/<remote>/HEAD` or
+  `git remote show <remote>`).
+- working-tree status (staged / unstaged / untracked) and the commits on this
+  branch that are ahead of the base branch.
+
+Derive the **issue key**:
+- `source: branch` → apply `issue_key.pattern` to the branch name.
+- `source: prompt` → ask the user.
+- If `required` is true and no key is found, stop and ask the user for one.
+  Never invent a key.
+
+## 4. Commit
+
+- If there are uncommitted changes, create a commit. Build the subject from
+  `commit.format`, substituting `{key}` and `{summary}`.
+- When `commit.co_author_trailer` is false (the default), do **not** add any
+  `Co-Authored-By:` trailer or "Generated with" line.
+- If commits already exist ahead of base and `include_issue_key` is true, verify
+  each subject contains the key; if one is missing, tell the user. Offer to amend
+  the most recent commit, but do not rewrite shared history without confirmation.
+
+## 5. Confirm, then push & open the PR
+
+Before any outward-facing step, show a preview and get explicit permission —
+**always ask before pushing, regardless of the `push` setting**. Preview:
+- the branch, the commit(s) to be pushed, and the target base branch;
+- the PR title and body, plus draft / labels / reviewers.
+
+Only after the user approves:
+- When `push` is true, push the branch to `remote`, setting upstream if needed.
+- Open the PR with the configured `tool`:
+  - `gh` → `gh pr create --base <base> --title <title> --body <body>` plus
+    `--draft` / `--label` / `--reviewer` as configured. Build the title from
+    `pr.title_format` and the body from `pr.body_template`.
+  - `glab` → the equivalent `glab mr create` flags.
+  - `none` → print the exact title, body, and the command the user should run.
+- Report the resulting PR/MR URL.
+
+If the user declines, stop without pushing or opening the PR; the commit stays local.
+
+## Notes
+- This skill's `co_author_trailer: false` intentionally overrides any global
+  "add a co-author trailer" default.
+- If the repo has its own PR template (`.github/pull_request_template.md`), prefer
+  it for the body unless `pr.body_template` is explicitly set in config.

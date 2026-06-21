@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# agentic — build/install/verify the cross-tool agentic config.
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+case "${1:-help}" in
+  build)   node "$REPO_ROOT/lib/build.mjs" ;;
+  install) bash "$REPO_ROOT/install.sh" ;;
+  doctor)  bash "$REPO_ROOT/install.sh" --doctor ;;
+  *)       echo "usage: agentic {build|install|doctor}" ;;
+esac

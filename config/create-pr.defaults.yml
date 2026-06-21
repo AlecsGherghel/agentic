@@ -1,0 +1,31 @@
+# Global defaults for the /create-pr skill.
+# Installed to ~/.agentic/create-pr.defaults.yml. New repos inherit these; each
+# repo's .agentic/create-pr.local.yml overrides only what differs.
+version: 1
+
+issue_key:
+  source: branch              # branch | prompt
+  pattern: '([A-Z]+-[0-9]+)'  # regex applied to the branch name (Jira-style keys)
+  required: true
+
+commit:
+  include_issue_key: true
+  format: '{key}: {summary}'
+  co_author_trailer: false    # the "don't mention co-author" rule
+
+pr:
+  title_format: '{key} {summary}'
+  body_template: |
+    ## Summary
+    {summary}
+
+    ## Changes
+    {changes}
+  base_branch: auto           # auto = the remote's default branch
+  draft: false
+  labels: []
+  reviewers: []
+
+push: true
+remote: origin
+tool: gh                      # gh | glab | none (print manual steps)

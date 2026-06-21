@@ -1,0 +1,62 @@
+---
+name: address-review
+description: Fetch a pull request's review comments and work through them — confirming the plan before editing and asking before pushing — then commit and push following project conventions. Use when the user wants to address PR feedback, respond to review comments, or resolve requested changes on a PR/MR.
+argument-hint: "[PR number or URL] (defaults to the current branch's PR)"
+allowed-tools: Bash(gh:*), Bash(git:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
+---
+
+# address-review
+
+Pull the open review feedback on a PR and work through it methodically.
+
+## 1. Identify the PR
+From $ARGUMENTS take a PR number or URL if given; otherwise use the PR for the
+current branch: `gh pr view --json number,headRefName,baseRefName,url,title`.
+
+## 2. Collect the feedback
+Gather both summaries and inline (line) comments:
+- Reviews & top-level: `gh pr view <pr> --json reviews,comments`.
+- Inline code comments: `gh api repos/{owner}/{repo}/pulls/<pr>/comments`
+  (each has path, line, body, and the diff hunk).
+Ignore resolved/outdated threads and bot/self comments. Build a checklist of
+**actionable** items, each tagged with file:line and what's being asked.
+
+## 3. Triage into a proposed plan
+Turn the comments into a checklist grouped as: clear changes, questions/ambiguous,
+and subjective/optional. For each item note the change you intend to make (or why
+you'd push back). This is a proposal — **do not edit anything yet**.
+
+## 4. Confirm the plan before editing
+Present the plan and get the user's explicit go-ahead before changing any code.
+Let them adjust: drop items, add detail, or override your call. For ambiguous items
+or ones you'd push back on, use AskUserQuestion. Do not start editing until the
+user confirms. Never blindly comply with a comment.
+
+## 5. Apply the agreed changes
+Make each confirmed edit, matching the surrounding code style; keep changes scoped
+to what was agreed. Then show a concise summary (and diff) of what changed.
+
+## 6. Commit
+Commit per the repo's conventions — read `.agentic/create-pr.local.yml` if present,
+plus the shared rules: include the issue key, use the configured format, and add
+**no Co-Authored-By trailer**. One focused commit (or a few logical ones).
+**Do not push yet.**
+
+## 7. Ask permission, then push
+Show what will be pushed (branch + the new commits) and ask for explicit
+permission. Push to the PR branch **only after the user approves**. If they
+decline, leave the commits local and tell them.
+
+## 8. Close the loop
+- Optionally post a brief summary comment of what was addressed and deferred
+  (`gh pr comment <pr> --body ...`), or reply to specific threads — only after the
+  push, and only if the user wants it.
+- Report the commits and a per-comment status: done / deferred / discussed.
+
+## Notes
+- Two hard gates: confirm the plan **before editing**, and get permission **before
+  pushing**. The steps between are reversible; those two aren't (cheaply).
+- Never silently drop a comment — every actionable item ends as done, deferred
+  (with a reason), or discussed.
+- Resolving review threads programmatically needs the GraphQL API; only do it if
+  the user asks.
