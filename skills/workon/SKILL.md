@@ -1,27 +1,40 @@
 ---
 name: workon
-description: Scope a ticket (GitHub issue, Jira, or Linear), ask clarifying questions, and write a local implementation plan plus per-track (BE/FE/INFRA/QA) handover docs so independent agent sessions can pick up each track later. Use when the user runs "/workon <ticket>" or asks to start planning/scoping work on a specific ticket or issue.
-argument-hint: "<ISSUE_KEY_OR_URL>"
+description: Scope a ticket (GitHub issue, Jira, or Linear) or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track (BE/FE/INFRA/QA) handover docs so independent agent sessions can pick up each track later. Use when the user runs "/workon <ticket>" or "/workon <description>", or asks to start planning/scoping a ticket, issue, or feature that has no ticket yet.
+argument-hint: "<ISSUE_KEY_OR_URL | \"feature description\">"
 allowed-tools: Bash(gh:*), Bash(git:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch
 disable-model-invocation: true
 ---
 
 # workon
 
-Scope a ticket, clarify what's actually being asked, and produce a local
-implementation plan plus per-track handover docs. This skill only plans — it
-never executes or launches work agents itself.
+Scope a ticket or a free-text feature description, clarify what's actually
+being asked, and produce a local implementation plan plus per-track handover
+docs. This skill only plans — it never executes or launches work agents
+itself.
 
-## 1. Identify the ticket
+## 1. Identify the ticket or feature
 
-`$ARGUMENTS` is the ticket reference. Detect its source:
-- GitHub: `#123`, `owner/repo#123`, or a `github.com/.../issues/123` URL.
-- A bare `PROJECT-123`-shaped key is ambiguous between Jira and Linear — resolve
-  in step 2.
+`$ARGUMENTS` is either a ticket reference or a free-text feature/task
+description — a ticket isn't required.
 
-If no argument was given, ask for one before continuing.
+- **Ticket mode**: `$ARGUMENTS` matches a ticket shape — `#123`,
+  `owner/repo#123`, a `github.com/.../issues/123` URL, a `PROJECT-123`-shaped
+  key, or a jira/linear URL. A bare `PROJECT-123`-shaped key is ambiguous
+  between Jira and Linear — resolve in step 2. `KEY` is the ticket's
+  number/key as returned by its source.
+- **Feature mode**: anything else non-empty — a sentence or two describing
+  what to build, with no ticket behind it. There's nothing to fetch; skip
+  straight to step 3 using the description as the seed. `KEY` is a short
+  kebab-case slug you derive from the description (3-5 words, e.g.
+  `dark-mode-toggle`) — propose it during step 4 and let the user override it
+  before anything gets written.
+- If no argument was given, ask: "Give me a ticket reference (GitHub/Jira/
+  Linear), or describe the feature/task in a sentence or two."
 
-## 2. Fetch the ticket
+## 2. Fetch the ticket (ticket mode only)
+
+Skip this step entirely in feature mode — there's nothing to fetch.
 
 - **GitHub**: `gh issue view <number> --json title,body,labels,comments,assignees,milestone,url [-R owner/repo]`.
   If no repo is given and the key isn't a full URL, infer the repo from the
@@ -40,17 +53,21 @@ If no argument was given, ask for one before continuing.
 
 ## 3. Ground the scope in the actual codebase
 
-Before planning, do a quick read/grep pass over the areas the ticket touches
-(existing endpoints, components, infra configs, tests) so the plan reflects
-what's really there, not just the ticket text. A short Explore-style pass is
-enough — don't do a full audit.
+Before planning, do a quick read/grep pass over the areas the ticket or
+feature touches (existing endpoints, components, infra configs, tests) so the
+plan reflects what's really there, not just the ticket text or description. A
+short Explore-style pass is enough — don't do a full audit.
 
 ## 4. Clarify before writing anything
 
 Identify what's ambiguous or missing: edge cases, non-functional requirements,
-and — importantly — **which tracks actually apply** (not every ticket touches
-all four of BE/FE/INFRA/QA). Ask via AskUserQuestion. Do not create any files
-until this is resolved.
+and — importantly — **which tracks actually apply** (not every ticket/feature
+touches all four of BE/FE/INFRA/QA). Ask via AskUserQuestion. Do not create
+any files until this is resolved.
+
+In **feature mode**, go further — there's no ticket to fall back on, so
+explicitly confirm the problem being solved, expected behavior, and
+acceptance criteria, and confirm the `KEY` slug proposed in step 1.
 
 ## 5. Exclude `.docs/` locally
 
@@ -61,17 +78,19 @@ untracked and invisible to the team's shared ignore rules.
 
 ## 6. Write the plan and handover docs
 
-If `<repo-root>/.docs/<ISSUE_KEY>/` already exists, treat this as a re-scope:
-read what's there first — especially any `in_progress`/`blocked` status in the
+If `<repo-root>/.docs/<KEY>/` already exists, treat this as a re-scope: read
+what's there first — especially any `in_progress`/`blocked` status in the
 existing handover files — and confirm with the user before overwriting
 anything. Never clobber in-progress work silently.
 
-Otherwise create `<repo-root>/.docs/<ISSUE_KEY>/` and write:
+Otherwise create `<repo-root>/.docs/<KEY>/` and write:
 
-- **`IMPLEMENTATION_PLAN.md`** — ticket summary and link, scope, the chosen
-  approach, a task breakdown per applicable track, an explicit dependency graph
-  between tracks (e.g. `FE depends on BE's API contract`), what's explicitly out
-  of scope, and the resolved answers from step 4.
+- **`IMPLEMENTATION_PLAN.md`** — a summary of what's being built (ticket
+  summary and link in ticket mode; the agreed description in feature mode,
+  stated plainly as having no ticket behind it), scope, the chosen approach, a
+  task breakdown per applicable track, an explicit dependency graph between
+  tracks (e.g. `FE depends on BE's API contract`), what's explicitly out of
+  scope, and the resolved answers from step 4.
 
 - **`HANDOVER_<TRACK>.md`** (one per applicable track only — `BE`, `FE`,
   `INFRA`, `QA`), each self-contained enough that a fresh agent with zero
@@ -85,18 +104,18 @@ Otherwise create `<repo-root>/.docs/<ISSUE_KEY>/` and write:
   updated_at: <ISO date>
   ---
   ```
-  followed by: a scope recap with links back to `IMPLEMENTATION_PLAN.md` and
-  the ticket, a concrete task checklist for that track only, any
-  interface/contract this track exposes or consumes (so a dependent track never
-  needs to read another track's full context), that track's definition of
-  done, and an empty `## Status Log` section for append-only dated updates.
+  followed by: a scope recap with a link back to `IMPLEMENTATION_PLAN.md` (and
+  the ticket, in ticket mode), a concrete task checklist for that track only,
+  any interface/contract this track exposes or consumes (so a dependent track
+  never needs to read another track's full context), that track's definition
+  of done, and an empty `## Status Log` section for append-only dated updates.
 
 ## 7. Hand off
 
 Report which files were created and where. Tell the user how to resume each
 track independently later, e.g.:
 
-> Open a session in this repo and say: "pick up `.docs/<ISSUE_KEY>/HANDOVER_BE.md`."
+> Open a session in this repo and say: "pick up `.docs/<KEY>/HANDOVER_BE.md`."
 
 ## Notes
 
@@ -107,5 +126,8 @@ track independently later, e.g.:
   state.
 - This skill never launches BE/FE/INFRA/QA work itself — planning and
   execution are deliberately separate steps.
-- A vague ticket description is not a license to invent scope — when in doubt,
-  ask (step 4) rather than assume.
+- A vague ticket or feature description is not a license to invent scope —
+  when in doubt, ask (step 4) rather than assume.
+- Feature mode has no external ticket to reconcile against later. If one gets
+  filed afterward, note its link at the top of `IMPLEMENTATION_PLAN.md` so a
+  future re-scope has something to fetch.

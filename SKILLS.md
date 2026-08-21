@@ -11,7 +11,7 @@ confirmed with you first.
 
 | Skill | Does | Invoke |
 |-------|------|--------|
-| [`/workon`](#workon) | Scope a ticket into a plan + per-track handover docs | `/workon <ISSUE_KEY_OR_URL>` |
+| [`/workon`](#workon) | Scope a ticket (or a plain feature description) into a plan + per-track handover docs | `/workon <ISSUE_KEY_OR_URL \| "description">` |
 | [`/create-pr`](#create-pr) | Create a PR following the repo's conventions | `/create-pr [--reconfigure] [summary]` |
 | [`/new-skill`](#new-skill) | Scaffold a new skill from a questionnaire | `/new-skill [name or description]` |
 | [`/init-context`](#init-context) | Generate/refresh the repo's `AGENTS.md` | `/init-context [--refresh]` |
@@ -20,20 +20,25 @@ confirmed with you first.
 ---
 
 ## workon
-Scope a ticket into a local implementation plan and per-track handover docs —
-plans only, never executes or launches work agents itself.
+Scope a ticket — or a plain feature description when there's no ticket — into
+a local implementation plan and per-track handover docs. Plans only, never
+executes or launches work agents itself.
 
-- Fetches the ticket via `gh` (GitHub) or whichever Jira/Linear MCP tool is
-  actually connected; asks which system it's from if ambiguous, or asks you to
-  paste the ticket text if neither is connected.
+- **Ticket mode**: fetches it via `gh` (GitHub) or whichever Jira/Linear MCP
+  tool is actually connected; asks which system it's from if ambiguous, or
+  asks you to paste the ticket text if neither is connected.
+- **Feature mode**: no ticket needed — pass a sentence or two describing what
+  to build instead of a ticket reference. There's nothing to fetch, so
+  clarifying questions go further (problem, expected behavior, acceptance
+  criteria all confirmed explicitly), and the `.docs/` folder is keyed by a
+  short slug derived from the description instead of a ticket key.
 - Grounds scope in the real codebase, then asks clarifying questions —
   including which tracks (BE/FE/INFRA/QA) actually apply — before writing
   anything.
-- Writes `.docs/<ISSUE_KEY>/IMPLEMENTATION_PLAN.md` plus one
-  `HANDOVER_<TRACK>.md` per applicable track, each self-contained with status
-  frontmatter (`status`, `depends_on`, `blocked_reason`) and an append-only
-  status log, so a fresh agent session can pick up a single track
-  independently.
+- Writes `.docs/<KEY>/IMPLEMENTATION_PLAN.md` plus one `HANDOVER_<TRACK>.md`
+  per applicable track, each self-contained with status frontmatter (`status`,
+  `depends_on`, `blocked_reason`) and an append-only status log, so a fresh
+  agent session can pick up a single track independently.
 - `.docs/` is kept out of git via `.git/info/exclude`, never the tracked
   `.gitignore`. Re-running on an existing `.docs/<KEY>/` confirms before
   overwriting in-progress/blocked work.
