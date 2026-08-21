@@ -31,9 +31,13 @@ Read the repo config if it exists. If it does **not** exist, run **Configure**
 
 ## 2. Configure (first run, or `--reconfigure`)
 
-Read the global defaults file if present. Ask the user (via AskUserQuestion) only
-for the values that are repo-specific or missing from the defaults; otherwise ask
-the full set. Values to collect:
+Read the global defaults file if present. Also check the repo root for
+`AGENTS.md` and `AGENTS.local.md` (written by `/init-context`) for a
+Conventions section documenting commit format, issue-key requirements, branch
+naming, or PR process — pre-fill those values instead of asking; if both files
+exist and disagree, `AGENTS.local.md` wins (it's the user's personal override).
+Ask the user (via AskUserQuestion) only for the values still missing after
+defaults + AGENTS(.local).md; otherwise ask the full set. Values to collect:
 
 - **issue_key.source** — `branch` (extract from the branch name) or `prompt`
   (ask each time).

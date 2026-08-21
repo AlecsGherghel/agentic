@@ -48,9 +48,20 @@ Analyze a repo and write/refresh its `AGENTS.md` so all three tools understand i
 
 - Detects the stack, package manager, and the *real* build/run/test/lint commands
   (from `package.json`, `Makefile`, CI, …) — verified against files, not guessed.
+- Also mines `git log`, branch names, and any PR template/`CONTRIBUTING.md` for
+  this repo's actual commit format, branch naming, and PR process — written into
+  `AGENTS.md`'s Conventions section so every skill and agent picks them up, not
+  just `create-pr`.
 - Writes `AGENTS.md` (Codex reads it natively) plus one-line import shims in
   `CLAUDE.md` / `GEMINI.md` so Claude and Gemini pick it up too.
 - `AGENTS.md` is normally committed; `--refresh` updates an existing one.
+- **If a team-owned `AGENTS.md` already exists**, defaults to writing
+  `AGENTS.local.md` instead (never edits the shared file unprompted) — always
+  gitignored via `.git/info/exclude`. Claude/Gemini load it via an extra import
+  line; Codex can't (it reads one context file per directory, never a
+  same-directory companion), so Codex never sees local-only conventions.
+- Refreshing an existing file shows an explicit added/changed/dropped diff
+  before writing, not just a fresh draft — nothing is silently lost.
 
 ## address-review
 Work through a PR's review comments methodically.
