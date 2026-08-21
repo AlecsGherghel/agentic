@@ -60,6 +60,7 @@ full details — config, scope, and behavior.
 
 | Skill | What it does |
 |-------|--------------|
+| `/workon` | Scope a ticket (GitHub/Jira/Linear) into a local plan + per-track handover docs; plans only, never executes. |
 | `/create-pr` | Create a PR following the repo's conventions; self-configures per repo, asks before pushing. |
 | `/new-skill` | Scaffold a new skill from a questionnaire (project or global scope). |
 | `/init-context` | Generate/refresh the repo's `AGENTS.md` so all three tools understand the project. |

@@ -11,12 +11,34 @@ confirmed with you first.
 
 | Skill | Does | Invoke |
 |-------|------|--------|
+| [`/workon`](#workon) | Scope a ticket into a plan + per-track handover docs | `/workon <ISSUE_KEY_OR_URL>` |
 | [`/create-pr`](#create-pr) | Create a PR following the repo's conventions | `/create-pr [--reconfigure] [summary]` |
 | [`/new-skill`](#new-skill) | Scaffold a new skill from a questionnaire | `/new-skill [name or description]` |
 | [`/init-context`](#init-context) | Generate/refresh the repo's `AGENTS.md` | `/init-context [--refresh]` |
 | [`/address-review`](#address-review) | Apply a PR's review comments | `/address-review [PR number/URL]` |
 
 ---
+
+## workon
+Scope a ticket into a local implementation plan and per-track handover docs —
+plans only, never executes or launches work agents itself.
+
+- Fetches the ticket via `gh` (GitHub) or whichever Jira/Linear MCP tool is
+  actually connected; asks which system it's from if ambiguous, or asks you to
+  paste the ticket text if neither is connected.
+- Grounds scope in the real codebase, then asks clarifying questions —
+  including which tracks (BE/FE/INFRA/QA) actually apply — before writing
+  anything.
+- Writes `.docs/<ISSUE_KEY>/IMPLEMENTATION_PLAN.md` plus one
+  `HANDOVER_<TRACK>.md` per applicable track, each self-contained with status
+  frontmatter (`status`, `depends_on`, `blocked_reason`) and an append-only
+  status log, so a fresh agent session can pick up a single track
+  independently.
+- `.docs/` is kept out of git via `.git/info/exclude`, never the tracked
+  `.gitignore`. Re-running on an existing `.docs/<KEY>/` confirms before
+  overwriting in-progress/blocked work.
+- **Single-writer-per-file**: whoever executes a track later only ever edits
+  its own handover file.
 
 ## create-pr
 Create a pull request that follows the conventions configured for the current repo.
