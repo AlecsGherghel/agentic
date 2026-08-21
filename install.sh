@@ -4,7 +4,14 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="install"; [ "${1:-}" = "--doctor" ] && MODE="doctor"
+MODE="install"; PURGE=0
+for arg in "$@"; do
+  case "$arg" in
+    --doctor)    MODE="doctor" ;;
+    --uninstall) MODE="uninstall" ;;
+    --purge)     PURGE=1 ;;
+  esac
+done
 
 CLAUDE_DIR="$HOME/.claude"
 CODEX_DIR="$HOME/.codex"
@@ -64,6 +71,62 @@ if [ "$MODE" = "doctor" ]; then
   for f in "$CLAUDE_DIR/CLAUDE.md" "$GEMINI_DIR/GEMINI.md"; do
     if [ -f "$f" ] && grep -qF "$BEGIN" "$f"; then echo "  ok   $f has agentic import"; else echo "  MISS $f import"; fi
   done
+  exit 0
+fi
+
+# remove_if_ours <linkpath> — remove a symlink only if it points into this repo,
+# restoring a *.pre-agentic.bak backup if present. Leaves anything else alone.
+remove_if_ours() {
+  local link="$1"
+  [ -L "$link" ] || return 0
+  case "$(readlink "$link")" in
+    "$REPO_ROOT"/*)
+      rm -f "$link"; echo "  removed $link"
+      if [ -e "$link.pre-agentic.bak" ]; then
+        mv "$link.pre-agentic.bak" "$link"; echo "    restored backup -> $link"
+      fi
+      ;;
+    *) echo "  kept    $link (not ours)" ;;
+  esac
+}
+
+# purge_dir_links <dir> — remove every symlink in <dir> that points into this repo.
+purge_dir_links() {
+  local dir="$1" link
+  [ -d "$dir" ] || return 0
+  for link in "$dir"/*; do [ -L "$link" ] && remove_if_ours "$link"; done
+}
+
+# remove_import_block <file> — strip the managed @AGENTS.md block; delete the file
+# if only whitespace remains.
+remove_import_block() {
+  local file="$1"
+  [ -f "$file" ] || return 0
+  grep -qF "$BEGIN" "$file" || return 0
+  awk -v b="$BEGIN" -v e="$END" '
+    $0==b {skip=1; next}
+    $0==e {skip=0; next}
+    skip!=1 {print}
+  ' "$file" > "$file.agentic.tmp" && mv "$file.agentic.tmp" "$file"
+  echo "  cleaned agentic import from $file"
+  grep -q '[^[:space:]]' "$file" || { rm -f "$file"; echo "    $file emptied -> removed"; }
+}
+
+if [ "$MODE" = "uninstall" ]; then
+  echo "Uninstalling agentic (repo: $REPO_ROOT)"
+  purge_dir_links "$CLAUDE_DIR/skills"
+  purge_dir_links "$GEMINI_DIR/commands"
+  purge_dir_links "$CODEX_DIR/prompts"
+  remove_if_ours "$CODEX_DIR/AGENTS.md"
+  remove_import_block "$CLAUDE_DIR/CLAUDE.md"
+  remove_import_block "$GEMINI_DIR/GEMINI.md"
+  rm -f "$AGENTIC_HOME/repo"
+  if [ "$PURGE" = "1" ]; then
+    rm -rf "$AGENTIC_HOME"; echo "  purged $AGENTIC_HOME (incl. create-pr defaults)"
+  elif [ -e "$AGENTIC_HOME/create-pr.defaults.yml" ]; then
+    echo "  kept $AGENTIC_HOME/create-pr.defaults.yml (use --purge to remove)"
+  fi
+  echo "Done. Project-level .agentic configs in your repos are untouched."
   exit 0
 fi
 

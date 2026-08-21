@@ -80,21 +80,18 @@ alone is enough (Claude is already live via the source symlink).
   `git pull && ./install.sh`. Don't author global-scope skills here — they won't
   propagate back.
 
-## Uninstall (manual)
-
-There's no uninstall command yet; to remove:
+## Uninstall
 
 ```sh
-# remove the symlinks
-rm -f ~/.claude/skills/* ~/.gemini/commands/* ~/.codex/prompts/* ~/.codex/AGENTS.md
-# delete the "# >>> agentic >>>" … "# <<< agentic <<<" block from these files:
-#   ~/.claude/CLAUDE.md   ~/.gemini/GEMINI.md
-# restore anything that was backed up
-#   (look for *.pre-agentic.bak next to the paths above)
-rm -rf ~/.agentic        # optional: removes repo marker + global create-pr defaults
+bin/agentic uninstall            # remove our symlinks + import blocks; restore backups
+bin/agentic uninstall --purge    # also remove ~/.agentic (repo marker + create-pr defaults)
 ```
-(Only delete the symlinks that point into this repo — check with `ls -l` first if
-you keep other skills in those directories.)
+
+Safe by design: it only removes symlinks that point **into this repo**, restores
+any `*.pre-agentic.bak` it created, strips the managed `@AGENTS.md` import block
+from `CLAUDE.md` / `GEMINI.md`, and leaves project-level `.agentic/` configs in your
+repos untouched. Without `--purge`, your global `~/.agentic/create-pr.defaults.yml`
+is kept.
 
 ## Troubleshooting
 
