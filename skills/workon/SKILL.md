@@ -1,0 +1,111 @@
+---
+name: workon
+description: Scope a ticket (GitHub issue, Jira, or Linear), ask clarifying questions, and write a local implementation plan plus per-track (BE/FE/INFRA/QA) handover docs so independent agent sessions can pick up each track later. Use when the user runs "/workon <ticket>" or asks to start planning/scoping work on a specific ticket or issue.
+argument-hint: "<ISSUE_KEY_OR_URL>"
+allowed-tools: Bash(gh:*), Bash(git:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch
+disable-model-invocation: true
+---
+
+# workon
+
+Scope a ticket, clarify what's actually being asked, and produce a local
+implementation plan plus per-track handover docs. This skill only plans — it
+never executes or launches work agents itself.
+
+## 1. Identify the ticket
+
+`$ARGUMENTS` is the ticket reference. Detect its source:
+- GitHub: `#123`, `owner/repo#123`, or a `github.com/.../issues/123` URL.
+- A bare `PROJECT-123`-shaped key is ambiguous between Jira and Linear — resolve
+  in step 2.
+
+If no argument was given, ask for one before continuing.
+
+## 2. Fetch the ticket
+
+- **GitHub**: `gh issue view <number> --json title,body,labels,comments,assignees,milestone,url [-R owner/repo]`.
+  If no repo is given and the key isn't a full URL, infer the repo from the
+  current directory with `gh repo view`.
+- **Jira/Linear** (`PROJECT-123` key, or a jira/linear URL): use ToolSearch to
+  check which MCP tools are actually connected whose name contains `jira` or
+  `linear`.
+  - If only one of the two is connected, use it.
+  - If both are connected and the key format doesn't disambiguate (you don't
+    recognize the project prefix), ask the user once which system it's from.
+  - If neither is connected, say so plainly — do not guess or fabricate ticket
+    content — and ask the user to paste the ticket's title, description, and
+    acceptance criteria instead.
+- Capture: title, full description, acceptance criteria, labels/components,
+  linked/blocking issues, and any comments material to scope.
+
+## 3. Ground the scope in the actual codebase
+
+Before planning, do a quick read/grep pass over the areas the ticket touches
+(existing endpoints, components, infra configs, tests) so the plan reflects
+what's really there, not just the ticket text. A short Explore-style pass is
+enough — don't do a full audit.
+
+## 4. Clarify before writing anything
+
+Identify what's ambiguous or missing: edge cases, non-functional requirements,
+and — importantly — **which tracks actually apply** (not every ticket touches
+all four of BE/FE/INFRA/QA). Ask via AskUserQuestion. Do not create any files
+until this is resolved.
+
+## 5. Exclude `.docs/` locally
+
+Find the repo root with `git rev-parse --show-toplevel`. Check
+`<repo-root>/.git/info/exclude`; if a `.docs/` entry isn't already present,
+append it. Never edit the tracked `.gitignore` for this — the folder must stay
+untracked and invisible to the team's shared ignore rules.
+
+## 6. Write the plan and handover docs
+
+If `<repo-root>/.docs/<ISSUE_KEY>/` already exists, treat this as a re-scope:
+read what's there first — especially any `in_progress`/`blocked` status in the
+existing handover files — and confirm with the user before overwriting
+anything. Never clobber in-progress work silently.
+
+Otherwise create `<repo-root>/.docs/<ISSUE_KEY>/` and write:
+
+- **`IMPLEMENTATION_PLAN.md`** — ticket summary and link, scope, the chosen
+  approach, a task breakdown per applicable track, an explicit dependency graph
+  between tracks (e.g. `FE depends on BE's API contract`), what's explicitly out
+  of scope, and the resolved answers from step 4.
+
+- **`HANDOVER_<TRACK>.md`** (one per applicable track only — `BE`, `FE`,
+  `INFRA`, `QA`), each self-contained enough that a fresh agent with zero
+  conversation context can execute from it alone. Start with frontmatter:
+  ```yaml
+  ---
+  track: BE
+  status: not_started   # not_started | in_progress | blocked | done
+  depends_on: []         # other track names this one is blocked on
+  blocked_reason: null
+  updated_at: <ISO date>
+  ---
+  ```
+  followed by: a scope recap with links back to `IMPLEMENTATION_PLAN.md` and
+  the ticket, a concrete task checklist for that track only, any
+  interface/contract this track exposes or consumes (so a dependent track never
+  needs to read another track's full context), that track's definition of
+  done, and an empty `## Status Log` section for append-only dated updates.
+
+## 7. Hand off
+
+Report which files were created and where. Tell the user how to resume each
+track independently later, e.g.:
+
+> Open a session in this repo and say: "pick up `.docs/<ISSUE_KEY>/HANDOVER_BE.md`."
+
+## Notes
+
+- **Single-writer-per-file**: whoever executes a track later edits only its own
+  `HANDOVER_<TRACK>.md` — never another track's file. There is no shared
+  mutable status file multiple agents write to; an aggregate view, if wanted,
+  is produced by reading all the handover files, not by maintaining shared
+  state.
+- This skill never launches BE/FE/INFRA/QA work itself — planning and
+  execution are deliberately separate steps.
+- A vague ticket description is not a license to invent scope — when in doubt,
+  ask (step 4) rather than assume.
