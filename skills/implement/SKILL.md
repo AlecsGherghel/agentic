@@ -1,0 +1,75 @@
+---
+name: implement
+description: Execute one track of a /workon plan — read its HANDOVER file, do the work, run the project's checks, and append an honest status update. Use when the user says to pick up, continue, or implement a handover or track, or points at a .docs/<KEY>/HANDOVER_*.md file.
+argument-hint: "[path to HANDOVER_*.md, or a track name like BE]"
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(cat:*), Bash(ls:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
+---
+
+# implement
+
+Turn one track of a plan into working code. This is the other half of
+`/workon`: that skill plans, this one executes — one track, one file, one
+writer.
+
+## 0. Inputs
+
+Arguments: $ARGUMENTS
+
+A path to a handover file, or a track name, or nothing. With nothing, list the
+handovers under `.docs/*/HANDOVER_*.md` with their status and ask which one.
+Prefer any track already marked `in_progress`.
+
+## 1. Read before doing
+
+Read the handover file in full, then its `IMPLEMENTATION_PLAN.md`. Note the
+track's `depends_on`: if a dependency is not `done`, say so and ask whether to
+proceed on assumptions or stop. Read `.agentic/context.md` if present, and the
+real code the task touches. The handover is a claim about the codebase; verify
+it before trusting it.
+
+## 2. Set the status
+
+Set `status: in_progress` in the frontmatter and stamp `updated_at`. **Only
+ever edit this track's own handover file** — never another track's, and never
+a shared status file.
+
+## 3. Work the checklist
+
+Take the tasks in order. For each one:
+- Make the smallest change that satisfies it, matching surrounding style.
+- Stay inside the track's scope. Something important but out of scope goes in
+  the status log as a note, not into the diff.
+- If reality contradicts the plan, stop and say so rather than forcing the
+  plan onto the code.
+
+## 4. Verify
+
+Run `/check`. Add tests with `/test` where the track's definition of done asks
+for them. Never mark a task complete on a check you did not run.
+
+## 5. Update the handover
+
+Append to `## Status Log` — never rewrite history there:
+
+```markdown
+### <YYYY-MM-DD>
+- Done: <tasks completed>
+- Verified: <checks run and their result, or "none run">
+- Decisions: <choices a future reader would not guess>
+- Next: <the immediate next step>
+```
+
+Set the frontmatter `status` to `done` only when every task and the definition
+of done are satisfied and checks pass. Use `blocked` with a `blocked_reason`
+when you are stuck, and say exactly what would unblock it.
+
+## 6. Report
+
+Say what was implemented, what the checks returned, what changed in the
+handover, and what remains. Do not commit unless asked; `/commit` does that.
+
+## Notes
+- **Single writer per file**: your track's handover is yours alone.
+- Interface changes that other tracks consume are the one thing to surface
+  loudly — say which contract changed so the dependent track can be re-read.
+- Finish by running `/handoff` if the session ends mid-track.

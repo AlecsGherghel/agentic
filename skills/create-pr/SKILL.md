@@ -2,7 +2,7 @@
 name: create-pr
 description: Create a pull request following this project's conventions — issue key in commit messages, PR title/body templates, and co-author trailer policy. On first use in a repo it asks a few setup questions and saves the answers (gitignored); after that it runs from saved config.
 argument-hint: "[--reconfigure] [short summary of the change]"
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(glab:*), Bash(mkdir:*), Bash(test:*), Bash(grep:*), Read, Write, Edit, AskUserQuestion
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git symbolic-ref:*), Bash(git remote:*), Bash(git fetch:*), Bash(git add:*), Bash(git commit:*), Bash(gh pr view:*), Bash(gh repo view:*), Bash(mkdir:*), Bash(test:*), Bash(grep:*), Read, Write, Edit, AskUserQuestion
 ---
 
 # create-pr
@@ -86,6 +86,19 @@ Derive the **issue key**:
 - If commits already exist ahead of base and `include_issue_key` is true, verify
   each subject contains the key; if one is missing, tell the user. Offer to amend
   the most recent commit, but do not rewrite shared history without confirmation.
+
+## 4b. Pre-flight: check and review before anyone sees it
+
+Before the push gate, in this order:
+
+1. Run `/check`. If it fails, stop and show the failure — do not open a PR on a
+   red tree unless the user explicitly says to.
+2. Review the diff with the `reviewer` subagent (or `/review` for a bigger
+   change). Show any **Blocking** and **Should fix** findings.
+3. Ask whether to fix them first or proceed. Never quietly open a PR over a
+   blocking finding you found yourself.
+
+Say plainly if either step was skipped and why.
 
 ## 5. Confirm, then push & open the PR
 

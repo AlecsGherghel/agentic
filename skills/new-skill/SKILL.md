@@ -2,7 +2,7 @@
 name: new-skill
 description: Scaffold a new agent skill from a short questionnaire — author a well-structured SKILL.md and compile it for the chosen tools. Use when the user wants to create, bootstrap, add, or generate a new skill or slash command, for the current project or for their global agentic library.
 argument-hint: "[skill name or short description]"
-allowed-tools: Bash(node:*), Bash(bash:*), Bash(git:*), Bash(mkdir:*), Bash(cat:*), Bash(readlink:*), Bash(test:*), Read, Write, Edit, AskUserQuestion
+allowed-tools: Bash(mkdir:*), Bash(cat:*), Bash(readlink:*), Bash(test:*), Bash(git rev-parse:*), Read, Write, Edit, AskUserQuestion
 ---
 
 # new-skill
@@ -57,6 +57,11 @@ Write it to:
 Show the draft to the user; refine before continuing.
 
 ## 4. Compile for the chosen tools
+
+Running the generator (`node …/build.mjs`) and the installer (`bash …/install.sh`)
+is **not** pre-approved — a blanket interpreter grant would undo the narrow
+permissions everywhere else. Expect one permission prompt per command; say what
+it will do before you run it.
 
 - **global scope**: run `bash <repo>/install.sh`. It rebuilds and re-links every
   skill into all three tools (idempotent). Claude is live immediately; remind the

@@ -2,7 +2,7 @@
 name: workon
 description: Scope a ticket (GitHub issue, Jira, or Linear) or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track (BE/FE/INFRA/QA) handover docs so independent agent sessions can pick up each track later. Use when the user runs "/workon <ticket>" or "/workon <description>", or asks to start planning/scoping a ticket, issue, or feature that has no ticket yet.
 argument-hint: "<ISSUE_KEY_OR_URL | \"feature description\">"
-allowed-tools: Bash(gh:*), Bash(git:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch
+allowed-tools: Bash(gh issue view:*), Bash(gh repo view:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch
 disable-model-invocation: true
 ---
 

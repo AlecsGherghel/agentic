@@ -2,7 +2,7 @@
 name: address-review
 description: Fetch a pull request's review comments and work through them — confirming the plan before editing and asking before pushing — then commit and push following project conventions. Use when the user wants to address PR feedback, respond to review comments, or resolve requested changes on a PR/MR.
 argument-hint: "[PR number or URL] (defaults to the current branch's PR)"
-allowed-tools: Bash(gh:*), Bash(git:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
+allowed-tools: Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---
 
 # address-review
@@ -36,6 +36,12 @@ user confirms. Never blindly comply with a comment.
 Make each confirmed edit, matching the surrounding code style; keep changes scoped
 to what was agreed. Then show a concise summary (and diff) of what changed.
 
+## 5b. Verify
+
+Run `/check` once the edits are in. A review comment applied without running
+the project's checks is not addressed, it is only typed. If checks fail, fix
+that before committing, or report it and stop.
+
 ## 6. Commit
 Commit per the repo's conventions — read `.agentic/create-pr.local.yml` if present,
 plus the shared rules: include the issue key, use the configured format, and add
@@ -48,9 +54,13 @@ permission. Push to the PR branch **only after the user approves**. If they
 decline, leave the commits local and tell them.
 
 ## 8. Close the loop
-- Optionally post a brief summary comment of what was addressed and deferred
-  (`gh pr comment <pr> --body ...`), or reply to specific threads — only after the
-  push, and only if the user wants it.
+- **Do not post anything to the PR unless the user asks for it in this
+  session.** Posting a summary comment or replying to threads is a separate,
+  explicitly requested step: propose the exact text, get a yes, then run
+  `gh pr comment <pr> --body ...`. Never post as a courtesy, never as a
+  default, and never before the push. (The `guard-outbound` hook will also
+  stop this command for confirmation — that prompt is a backstop, not
+  permission you have already been given.)
 - Report the commits and a per-comment status: done / deferred / discussed.
 
 ## Notes
