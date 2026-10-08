@@ -5,9 +5,15 @@ Every skill is authored once as `skills/<name>/SKILL.md` and installed into
 any of them as `/<name>` — in any tool, in any repo.
 
 Shared conventions all skills honor (from `context/AGENTS.md`): commits carry the
-issue key when one applies; **no `Co-Authored-By` / "Generated with" trailers**;
-and irreversible / outward-facing steps (editing code on review, pushing) are
-confirmed with you first.
+issue key when one applies; **no `Co-Authored-By` / "Generated with" trailers**
+(also enforced by the `attribution` setting the installer writes); and
+irreversible / outward-facing steps are confirmed with you first.
+
+**Outbound writes are guarded, not just requested.** The `guard-outbound.sh`
+hook forces a confirmation prompt for GitHub/GitLab writes, `git push`, and
+chat/email sends — in every permission mode, including auto mode, and even when
+the command is wrapped in `bash -c` or chained behind `&&`. Skills grant only
+read-only `gh`/`git` sub-commands; nothing grants a push.
 
 | Skill | Does | Invoke |
 |-------|------|--------|
@@ -16,6 +22,15 @@ confirmed with you first.
 | [`/new-skill`](#new-skill) | Scaffold a new skill from a questionnaire | `/new-skill [name or description]` |
 | [`/init-context`](#init-context) | Generate/refresh the repo's `AGENTS.md` | `/init-context [--refresh]` |
 | [`/address-review`](#address-review) | Apply a PR's review comments | `/address-review [PR number/URL]` |
+| [`/handoff`](#handoff) | Write a handoff note so the next session resumes here | `/handoff` |
+| [`/check`](#check) | Run the project's checks, fix what fails, report honestly | `/check` |
+| [`/test`](#test) | Add tests covering the current diff | `/test` |
+| [`/implement`](#implement) | Execute one track of a `/workon` plan | `/implement [track]` |
+| [`/review`](#review) | Read-only review of a PR or branch | `/review [PR]` |
+| [`/commit`](#commit) | One clean commit per the repo's conventions | `/commit [--wip] [summary]` |
+| [`/sync-branch`](#sync-branch) | Rebase onto the default branch | `/sync-branch` |
+| [`/fix-ci`](#fix-ci) | Reproduce and fix a failing CI job locally | `/fix-ci [PR]` |
+| [`/journal`](#journal) | Append a dated entry to the repo's journal | `/journal` |
 
 ---
 
@@ -66,8 +81,8 @@ Bootstrap a new skill so you don't hand-write `SKILL.md` files.
 - Authors one canonical `SKILL.md`, then compiles it via `lib/build.mjs` (no
   duplicated translation logic).
 - **Project scope** → `.claude/skills/<name>/` + `.gemini/commands/<name>.toml` in
-  the repo. Codex has no project-level commands — use global scope (or
-  `--codex-user`) for Codex coverage.
+  the repo. Codex reads only user-level skills — use global scope (or
+  `--codex-user`, which writes `~/.codex/skills/<name>/`) for Codex coverage.
 - **Global scope** → adds it to `skills/` here and re-runs `install.sh`.
 
 ## init-context
@@ -98,6 +113,62 @@ Work through a PR's review comments methodically.
 - Applies the agreed changes, then commits per the repo's conventions (issue key,
   no co-author trailer).
 - **Gate 2** — asks permission before pushing.
+
+## handoff
+Close a session by writing down what the next one needs.
+
+- Writes `<repo>/.docs/SESSION.md` — goal, what changed, which checks actually
+  ran, next steps, blockers — and a dated copy under `.docs/sessions/`.
+  `SESSION.md` is the current state and gets overwritten; the dated copies are
+  the history.
+- `.docs/` is kept out of git via `.git/info/exclude`. The skill writes nowhere
+  else.
+- The `session-context` hook feeds that note back in at the start of the next
+  session, in any tool on this machine. It does **not** travel with a clone.
+- The `on-stop` hook asks for a handoff once per session when files changed.
+  Writing the note satisfies it, and so does saying you are skipping it.
+
+## check
+Run the project's own commands from `.agentic/harness.yml` — quick first, then
+full — fix failures for at most three rounds, and report with real output.
+Never weakens a test to make it pass. "Unverified" is a valid answer when
+nothing could run.
+
+## test
+Reads two or three nearby test files first, then writes tests that match the
+project's conventions, and runs only what it wrote.
+
+## implement
+The other half of `/workon`. Reads one `HANDOVER_<TRACK>.md`, does the work,
+runs `/check`, appends to the status log, and sets the track's status. Edits
+only its own track's file.
+
+## review
+Read-only. Anchors the diff to its stated intent, checks the project's own
+invariants from `.agentic/context.md` first, then correctness, then tests.
+Every finding carries a `file:line` and is verified before it is written. Fans
+out to the `reviewer` subagent on a wide diff. `/create-pr` runs it before the
+push gate.
+
+## commit
+Derives the issue key from the branch or config, never invents one, refuses to
+commit on red checks unless `--wip`, and writes no attribution trailers. Does
+not push.
+
+## sync-branch
+Fetch, rebase onto the default branch, resolve each conflict with your
+confirmation, then run `/check`. Refuses to run on the default branch, never
+pushes, never force-pushes.
+
+## fix-ci
+Fetches the failing jobs' logs, reproduces the failure locally with the
+project's own command, fixes the cause, and stops before pushing. When it
+cannot reproduce, it names the environment difference instead of guessing.
+
+## journal
+Appends a dated entry to `HISTORY.md` — decisions and reasons, what was
+verified, what deviated from the plan, what is still open. Matches the file's
+existing conventions and respects whether it is tracked.
 
 ---
 

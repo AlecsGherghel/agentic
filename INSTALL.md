@@ -15,11 +15,18 @@ The steps are the same; see [Roles](#roles).
   install time** — the installer just creates the config/symlinks they'll read.
   Install whichever ones you use.
 - `gh` (GitHub CLI) — only needed at runtime by the `/create-pr` skill.
+- **python3** — the guardrail hooks use it to parse a shell command into the
+  commands it would actually run. macOS ships it with the Xcode command line
+  tools. Without it the guards still hold, but in a noisier mode that can ask
+  about a command merely mentioned in text.
+- `jq` — used by the hooks to read the event. macOS 15 and later ship it.
+  Without it the hooks fall back to python3.
+- `bin/agentic doctor` reports all four, so run it after installing.
 
 ## Quick start
 
 ```sh
-git clone <remote> ~/agentic     # any stable location; keep it in place
+git clone git@github.com:AlecsGherghel/agentic.git ~/agentic   # keep it in place
 cd ~/agentic
 ./install.sh                     # build + symlink into your tools
 bin/agentic doctor               # verify everything linked
@@ -34,15 +41,21 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
 
 1. Runs `git init` if the repo isn't a git repo yet (no-op on a fresh clone).
 2. Builds per-tool artifacts into `dist/` via `node lib/build.mjs`.
-3. Creates these **symlinks** (existing real files are backed up to
-   `*.pre-agentic.bak` first):
+3. Discovers every Claude config dir on the machine (`~/.claude` and any
+   `~/.claude-*`) and creates these **symlinks** (existing real files are
+   backed up to `*.pre-agentic.bak` first):
 
    | Link created | Points to |
    |---|---|
-   | `~/.claude/skills/<name>` | `skills/<name>` (source dir) |
-   | `~/.gemini/commands/<name>.toml` | `dist/gemini/<name>.toml` |
-   | `~/.codex/prompts/<name>.md` | `dist/codex/<name>.md` |
+   | `<config dir>/skills/<name>` | `skills/<name>` (source dir) |
+   | `~/.codex/skills/<name>` | `skills/<name>` (Codex 0.134+ reads it natively) |
    | `~/.codex/AGENTS.md` | `context/AGENTS.md` |
+   | `~/.gemini/commands/<name>.toml` | `dist/gemini/<name>.toml` (only when Gemini is enabled) |
+
+3b. Merges a managed block into each Claude `settings.json`: the guardrail
+   hooks, and `attribution` set to empty strings so no co-author trailer is
+   added to commits or PR bodies. Everything else in the file is preserved,
+   and `uninstall` removes only what was added.
 
 4. Adds a managed import block (`# >>> agentic >>>` … `# <<< agentic <<<`) to
    `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` pointing at
@@ -58,7 +71,8 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
 ## Verify
 
 ```sh
-bin/agentic doctor
+bin/agentic doctor    # every line should read ok
+bin/agentic test      # install/uninstall/reinstall + hooks, in a sandbox HOME
 ```
 Every line should read `ok`. `MISS` = not linked (re-run install); `WARN` = a real
 file is in the way (it'll be backed up on the next install).
@@ -71,6 +85,30 @@ git pull && ./install.sh     # picks up new/removed skills and content changes
 ```
 After editing an *existing* skill on the maintainer machine, `bin/agentic build`
 alone is enough (Claude is already live via the source symlink).
+
+## Per-project setup
+
+The user-level install covers skills, hooks, agents, and shared context. A
+project also gets a few local files, none of them tracked:
+
+```sh
+cd ~/agentic
+bin/agentic init ~/path/to/project    # register it, write the local files
+bin/agentic update --dry-run          # preview what an update would change
+bin/agentic update                    # refresh every registered project
+bin/agentic projects                  # list them
+```
+
+`init` writes `CLAUDE.local.md`, creates `.agentic/`, and adds `/.agentic/`,
+`/.docs/` and `/CLAUDE.local.md` to `.git/info/exclude`. It never touches the
+tracked ignore file. Run `/init-context` inside the project to fill
+`.agentic/harness.yml` with its verified build, test, and lint commands.
+
+`update` adds what is missing and never rewrites what you edited: files we
+wrote are hash-tracked, so a hand-edited one is reported and left alone. Your
+project skills, MCP config, permission lists, and every tracked file are never
+touched. `bin/agentic unmanage <path>` stops managing a project without
+deleting anything of yours.
 
 ## Roles
 
@@ -99,4 +137,10 @@ is kept.
 - **Skill doesn't show up** — Gemini: `/commands reload`; Codex/Claude: restart the
   session. Then `bin/agentic doctor` to confirm the link exists.
 - **Broken links after moving the repo** — re-run `./install.sh` from the new path.
+- **A config dir was missed** — it needs a `settings.json`, `.claude.json`,
+  `sessions/` or `projects/` to be recognized. Force the list with
+  `AGENTIC_CLAUDE_DIRS="$HOME/.claude $HOME/.claude-work" ./install.sh`.
+- **A hook blocks something it shouldn't** — the reason names the command.
+  Skip one hook with `AGENTIC_HOOKS=` (empty) and re-run install, or open an
+  issue against the pattern in `hooks/guard-outbound.sh`.
 - **`/create-pr` can't open a PR** — install/auth the `gh` CLI (`gh auth login`).
