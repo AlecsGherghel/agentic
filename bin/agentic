@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agentic — build/install/verify the cross-tool agentic config.
+# agentic — build/install/verify the cross-tool agentic harness.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -8,5 +8,26 @@ case "${1:-help}" in
   install)   bash "$REPO_ROOT/install.sh" ;;
   uninstall) bash "$REPO_ROOT/install.sh" --uninstall "${@:2}" ;;
   doctor)    bash "$REPO_ROOT/install.sh" --doctor ;;
-  *)         echo "usage: agentic {build|install|uninstall [--purge]|doctor}" ;;
+  test)      bash "$REPO_ROOT/tests/smoke.sh" ;;
+  init)      node "$REPO_ROOT/lib/projects.mjs" init "${@:2}" ;;
+  update)    node "$REPO_ROOT/lib/projects.mjs" update "${@:2}" ;;
+  projects)  node "$REPO_ROOT/lib/projects.mjs" list ;;
+  unmanage)  node "$REPO_ROOT/lib/projects.mjs" remove "${@:2}" ;;
+  *)
+    cat <<'USAGE'
+usage: agentic <command>
+
+  install              link skills, hooks and context into every tool
+  uninstall [--purge]  take back exactly what install added
+  doctor [--projects]  verify the install, and optionally every project
+  build                lint the skills and regenerate Gemini artifacts
+  test                 run the sandbox smoke suite
+
+  init [path]          register a project and set up its local harness files
+  update [path...]     refresh what the harness owns in registered projects
+                       (--dry-run to preview, --only=shim,exclude,agentic)
+  projects             list registered projects
+  unmanage <path>      stop managing a project, leaving its files in place
+USAGE
+    ;;
 esac
