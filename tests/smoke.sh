@@ -195,6 +195,21 @@ ck "doubled home path is explained"       '{ node "$REPO_ROOT/lib/projects.mjs" 
 ck "missing path says so"                 '{ node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/nope" 2>&1 || true; } | grep -q "no such directory"'
 ck "non-repo path says so"                'mkdir -p "$SANDBOX/plain"; { node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/plain" 2>&1 || true; } | grep -q "not a git repo"'
 
+echo "== stop nudge is scoped to onboarded repos"
+BARE="$SANDBOX/bare-repo"; git init -q -b main "$BARE"
+( cd "$BARE" && printf 'x\n' > f.txt && git add f.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+python3 - "$SANDBOX" "$BARE" <<'PYEOF'
+import json, pathlib, sys
+d, repo = pathlib.Path(sys.argv[1]), sys.argv[2]
+(d / "bare-start.json").write_text(json.dumps({"session_id": "bare-1", "cwd": repo, "hook_event_name": "SessionStart"}))
+(d / "bare-stop.json").write_text(json.dumps({"session_id": "bare-1", "cwd": repo, "hook_event_name": "Stop", "stop_hook_active": False}))
+PYEOF
+bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/bare-start.json" >/dev/null 2>&1
+printf 'changed\n' >> "$BARE/f.txt"
+ck "no nudge in a non-onboarded repo"     '[ -z "$(bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/bare-stop.json")" ]'
+mkdir -p "$BARE/.docs"
+ck "nudge once it is onboarded"           'bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/bare-stop.json" | grep -q block'
+
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'

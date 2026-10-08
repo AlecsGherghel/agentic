@@ -40,6 +40,11 @@ except Exception: raise SystemExit
 if b.get("nudged"): raise SystemExit
 root = b.get("root") or ""
 if not root or not os.path.isdir(root): raise SystemExit
+# Only nudge where the harness is actually in use. A repo that has never been
+# onboarded should not have every session end with a question about a handoff
+# file it does not keep.
+if not (os.path.isdir(os.path.join(root, ".docs")) or os.path.isdir(os.path.join(root, ".agentic"))):
+    raise SystemExit
 def git(*a):
     return subprocess.run(["git","-C",root,*a],capture_output=True,text=True).stdout
 head, dirty = git("rev-parse","HEAD").strip(), git("status","--porcelain")
