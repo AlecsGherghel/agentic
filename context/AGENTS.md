@@ -44,8 +44,43 @@ contradicts them.
 - Prefer finishing one thing over starting three.
 - Ask before anything irreversible; see the outbound rule above.
 
+## Comments
+This overrides anything inferred from the surrounding code. Nearby files being
+full of doc comments is **not** a reason to write more. Match the surrounding
+style for naming, layout and structure — never for commenting.
+
+**Do not write:**
+- Doc comments on functions, methods, classes or modules. No docstrings, no
+  JSDoc or TSDoc blocks, no banner headers above a signature.
+- Comments that restate the code: `// increment i`, `# loop over users`,
+  `// constructor`, `// getter`, `// returns the user`.
+- Section banners, decorative dividers, `// --- helpers ---` labels.
+- Narration of your own edit: `// added validation`, `// changed per review`,
+  `// NEW`. Git records that.
+- A `TODO` without an owner and a reason.
+
+**Write a comment only when the code cannot say it:**
+- Why something non-obvious is done this way, when the obvious way is wrong.
+- A workaround, with the reason and a link to the issue or upstream bug.
+- A subtle invariant, ordering requirement, or unit the types do not capture.
+- A deliberate deviation from the local pattern, so the next reader does not
+  "fix" it back.
+
+If a line seems to need a comment, first ask whether a better name or a smaller
+function removes the need. Usually it does.
+
+**One exception:** when the project's own tooling fails without a doc comment —
+a lint rule that requires docstrings, or a published API whose documentation is
+generated from them. Then write the minimum that satisfies the tool, and say in
+your report that the tool required it.
+
+Leave existing comments alone unless you are editing that code and the comment
+is now wrong or misleading; then fix or delete it. Never strip comments from
+code you are not otherwise touching.
+
 ## General
-- Match the style, naming, and structure of the surrounding code.
+- Match the style, naming, and structure of the surrounding code — see
+  **Comments** for the one thing not to copy from it.
 - Only commit or push when asked.
 - Prefer the smallest change that solves the problem.
 
