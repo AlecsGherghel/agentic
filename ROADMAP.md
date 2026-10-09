@@ -1,7 +1,8 @@
 # Roadmap — from skill installer to developer harness
 
 **Status:** **Phases 0 through 3 are implemented and installed** as of
-2026-09-25. Phase 4 is ongoing by design. Two items are blocked and marked as
+2026-09-25. Phase 4 is ongoing by design. Phase 5 (lean code) started
+2026-10-09. Two items are blocked and marked as
 such: Codex hook wiring (1.8, format undocumented) and the plugin spike.
 `bin/agentic test` is the acceptance suite; `bin/agentic doctor` verifies an
 install.
@@ -494,6 +495,67 @@ habit rather than code; Codex hook parity is blocked with 1.8.
 
 ---
 
+## Phase 5 — Lean code
+
+*Goal: agents write only what the task needs, review catches code that
+should not exist, and growth is measured rather than guessed.*
+
+Adapted from [ponytail](https://github.com/dietrichgebert/ponytail) (MIT):
+its decision ladder, lean review category and `shortcut:` marker, ported as
+ideas rather than installed as a plugin. Ponytail is prompt-only; the
+deterministic signals in 5.3 are what this harness adds on top. Its benchmark
+is the reason to trust the direction: about half the code with more tests on
+risky logic, not fewer. That is why the never-cut list is part of the rule.
+
+**Steps**
+
+- [x] **5.1 Conventions.** `context/AGENTS.md` gains the decision ladder
+      (needed at all → already in the codebase → standard library or
+      platform → installed dependency → one clear line → minimum code), the
+      never-cut list (trust-boundary validation, data-loss handling,
+      security, accessibility), the `shortcut: <limit>, <when to upgrade>`
+      marker, and a report line naming what was skipped or not checked.
+      `/implement` points at the ladder and fixes bugs at the shared root
+      after grepping callers. Keep the addition small: it loads in every
+      session in every tool.
+- [ ] **5.2 Lean review.** `/review` and `agents/reviewer.md` gain a Lean
+      bucket (delete, reuse, stdlib, yagni, merge, split by job — never by
+      line count), the rule that "unused" needs a whole-tree grep and every
+      finding a concrete case, a caller check outside the diff when a
+      signature or return value changes, and `Lean: -N lines possible` in
+      the verdict. `shortcut:`-marked code is a decision, not a finding.
+      `/review repo` or `/review <path>` audits instead of a new skill: map
+      entry points and flows first, rank, at most 20 findings.
+- [ ] **5.3 Deterministic signals.**
+      - `hooks/watch-deps.sh` (PostToolUse on Edit/Write): when a dependency
+        manifest gains an entry against `HEAD`, ask the agent to justify it
+        against the ladder. Never blocks; once per manifest per session.
+      - `/check` reports growth since the session baseline: lines added and
+        removed, new files, new dependencies. Optional `budget.lines` in
+        `harness.yml` turns overruns into a warning.
+      - `bin/agentic debt [path]`: list `shortcut:` markers, tagging any
+        with no upgrade trigger.
+      - Smoke checks for all three.
+- [ ] **5.4 Subagent reach.** Confirm a spawned subagent sees
+      `context/AGENTS.md` through the `CLAUDE.md` import. Add a
+      `SubagentStart` hook only if it does not.
+- [ ] **5.5 Measure** (optional, folds into Phase 4 evals). Five or six
+      small tasks run headless with and without the 5.1 rules; compare
+      `git diff --numstat` and hidden correctness checks.
+- [ ] **5.6 Dogfood.** Run the 5.2 audit on this repo and prune what it
+      finds, alongside the `/skill-doctor` pass.
+
+**Files:** `context/AGENTS.md`, `skills/{implement,review,check}/SKILL.md`,
+`agents/reviewer.md`, `hooks/watch-deps.sh` (new), `lib/settings.mjs`,
+`bin/agentic`, `tests/smoke.sh`.
+
+**Done when** a review of a deliberately bloated diff reports its lean
+findings with a concrete case each; adding a dependency in a session
+produces one justification prompt; `/check` prints the growth line; and
+`bin/agentic debt` lists a planted marker with and without a trigger.
+
+---
+
 ## Open proposals (not scheduled; pick any time)
 
 - **`agentic status`** across repos, reading the Phase 2b registry.
@@ -528,3 +590,4 @@ confirmed). Worktrees: dropped.
 | 2b Projects: install + update | 1–2 | One command updates every project, preserving its own config |
 | 3 Review + PR lifecycle | 2 | Self-review before push; CI failures fixed locally, gated |
 | 4 Package + measure | ongoing | Pruning, evals, one-line install per config dir |
+| 5 Lean code | 1–2 | Smaller diffs without cutting safety; bloat flagged in review and measured |

@@ -37,6 +37,8 @@ a shared status file.
 
 Take the tasks in order. For each one:
 - Make the smallest change that satisfies it, matching surrounding style.
+  Walk the **Lean code** ladder in the shared conventions before writing new
+  code. For a bug, grep every caller and fix the shared root once.
 - Stay inside the track's scope. Something important but out of scope goes in
   the status log as a note, not into the diff.
 - If reality contradicts the plan, stop and say so rather than forcing the

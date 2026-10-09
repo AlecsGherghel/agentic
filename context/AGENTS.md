@@ -43,6 +43,29 @@ contradicts them.
   pass. A test that looks wrong is a conversation, not an edit.
 - Prefer finishing one thing over starting three.
 - Ask before anything irreversible; see the outbound rule above.
+- End a report with what you skipped or did not check, and any risk left.
+
+## Lean code
+Read the code the change touches first, then take the first option that
+fully works:
+1. Does it need to exist? Skip options and flexibility nobody asked for, and
+   name what you skipped in one line.
+2. Already in this codebase? Use it the way the surrounding code does.
+3. The standard library or platform does it? Use that.
+4. An installed dependency does it? Use that. Never add one for a few lines.
+5. Otherwise the minimum code that works: no abstraction, wrapper, option or
+   config "for later". Short means read at a glance, not golfed.
+
+Be lean about the solution, never about the change: update every caller,
+test and fixture it reaches. For a bug, grep every caller first and fix the
+shared root once.
+
+Never cut validation at trust boundaries, error handling that prevents data
+loss, security, accessibility, or anything that was asked for. New logic with
+a branch, loop, parser, money or security leaves one small test behind.
+
+A deliberate shortcut with a known limit is marked in code as
+`shortcut: <the limit>, <when to upgrade>`.
 
 ## Comments
 This overrides anything inferred from the surrounding code. Nearby files being
