@@ -50,10 +50,10 @@ seg '^git[[:space:]]+branch.*[[:space:]]-D([[:space:]]|$)' \
   && deny "Deleting an unmerged branch loses its commits. Use the lowercase -d, which refuses when the branch is unmerged."
 
 # --- the conventions this setup promises -----------------------------------
-# A multi-line message is split across segments, so look for the trailer
-# anywhere in the executable text — heredoc bodies are already excluded, which
-# is what keeps documentation about trailers from tripping this.
-if seg '^git[[:space:]]+commit' && printf '%s\n' "$SEGS" | grep -Eq 'Co-Authored-By|Co-authored-by|Generated with'; then
+# Search the raw command, heredoc bodies included: the usual message form is
+# -m "$(cat <<'EOF' ... EOF)", and segments() drops that body. Requiring a real
+# commit segment is what keeps documentation about trailers from tripping this.
+if seg '^git[[:space:]]+commit' && printf '%s\n' "$CMD" | grep -Eq 'Co-Authored-By|Co-authored-by|Generated with'; then
   deny "This machine's conventions forbid co-author and 'Generated with' trailers. Write the message without them."
 fi
 

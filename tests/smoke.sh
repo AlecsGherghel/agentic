@@ -63,6 +63,14 @@ cases = {
     "prview":  {"tool_name": "Bash", "tool_input": {"command": "gh pr view 1 --json title"}},
     "status":  {"tool_name": "Bash", "tool_input": {"command": "git status --short"}},
     "apiread": {"tool_name": "Bash", "tool_input": {"command": "gh api repos/o/r/pulls/1"}},
+    "calinvite": {"tool_name": "mcp__claude_ai_Google_Calendar__create_event", "tool_input": {}},
+    "jiracomment": {"tool_name": "mcp__plugin_productivity_atlassian__addCommentToJiraIssue", "tool_input": {}},
+    "slacklater": {"tool_name": "mcp__claude_ai_Slack__slack_schedule_message", "tool_input": {}},
+    "zohoflag": {"tool_name": "mcp__claude_ai_Mail_ZOHO_Mcp__ZohoMail_flagMessages", "tool_input": {}},
+    "zohoread": {"tool_name": "mcp__claude_ai_Mail_ZOHO_Mcp__ZohoMail_getMessageContent", "tool_input": {}},
+    "jiraread": {"tool_name": "mcp__plugin_productivity_atlassian__getJiraIssue", "tool_input": {}},
+    "slackread": {"tool_name": "mcp__claude_ai_Slack__slack_read_channel", "tool_input": {}},
+    "chrome": {"tool_name": "mcp__claude-in-chrome__computer", "tool_input": {}},
 }
 for k, v in cases.items():
     (d / f"fix-{k}.json").write_text(json.dumps(v))
@@ -76,6 +84,14 @@ ck "asks on slack send"                  '[ -n "$(g slack)" ]'
 ck "silent on gh pr view"                '[ -z "$(g prview)" ]'
 ck "silent on git status"                '[ -z "$(g status)" ]'
 ck "silent on reading gh api call"       '[ -z "$(g apiread)" ]'
+ck "asks on calendar invite"             '[ -n "$(g calinvite)" ]'
+ck "asks on jira comment"                '[ -n "$(g jiracomment)" ]'
+ck "asks on scheduled slack message"     '[ -n "$(g slacklater)" ]'
+ck "asks on camelCase write tool"        '[ -n "$(g zohoflag)" ]'
+ck "silent on camelCase read tool"       '[ -z "$(g zohoread)" ]'
+ck "silent on jira read"                 '[ -z "$(g jiraread)" ]'
+ck "silent on slack read"                '[ -z "$(g slackread)" ]'
+ck "silent on browser tools"             '[ -z "$(g chrome)" ]'
 
 echo "== phase 1 hooks"
 REPO="$SANDBOX/repo"
@@ -98,6 +114,7 @@ cases = {
     "clean":      bash("git clean -fd"),
     "branchD":    bash("git branch -D feature"),
     "trailer":    bash('git commit -m "fix: x\n\nCo-Authored-By: Someone <a@b.c>"'),
+    "heretrailer": bash('git commit -m "$(cat <<\'EOF\'\nfix: x\n\nCo-Authored-By: Someone <a@b.c>\nEOF\n)"'),
     "forcemain":  bash("git push --force origin main"),
     "lease":      bash("git push --force-with-lease origin feature"),
     "gitstatus":  bash("git status --short"),
@@ -119,6 +136,7 @@ ck "guard-git denies reset --hard"        '[ "$(den guard-git.sh reset)" = "1" ]
 ck "guard-git denies clean -fd"           '[ "$(den guard-git.sh clean)" = "1" ]'
 ck "guard-git denies branch -D"           '[ "$(den guard-git.sh branchD)" = "1" ]'
 ck "guard-git denies co-author trailer"   '[ "$(den guard-git.sh trailer)" = "1" ]'
+ck "guard-git denies trailer in heredoc"  '[ "$(den guard-git.sh heretrailer)" = "1" ]'
 ck "guard-git denies force-push to main"  '[ "$(den guard-git.sh forcemain)" = "1" ]'
 ck "guard-git allows force-with-lease"    '[ -z "$(h guard-git.sh lease)" ]'
 ck "guard-git silent on git status"       '[ -z "$(h guard-git.sh gitstatus)" ]'

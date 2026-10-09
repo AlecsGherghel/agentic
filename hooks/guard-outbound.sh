@@ -6,10 +6,26 @@ set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-outbound && exit 0
 
+# An allow-list of read verbs, not a deny-list of write verbs: a deny-list let
+# calendar invites and Jira comments through because their verbs were not on
+# it. Leading words that repeat the server name (slack_, ZohoMail_) are skipped.
+read_only() {
+  local server="${1#mcp__}" word
+  server="_$(printf '%s' "${server%%__*}" | tr '[:upper:]' '[:lower:]' | tr '-' '_')_"
+  for word in $(printf '%s' "${1##*__}" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]' | tr '_' ' '); do
+    case "$server" in *"_${word}_"*) continue ;; esac
+    case "$word" in get|list|search|read|query|fetch|find|lookup|view|download|export|render) return 0 ;; esac
+    return 1
+  done
+  return 1
+}
+
 TOOL="$(jqr '.tool_name')"
 case "$TOOL" in
-  mcp__*send*|mcp__*post*|mcp__*reply*|mcp__*create_draft*|mcp__*forward*)
-    ask "Outbound message via ${TOOL}. Confirm the recipient and the text before sending." ;;
+  mcp__claude-in-chrome__*) exit 0 ;;   # the extension asks per site itself
+  mcp__*)
+    read_only "$TOOL" || ask "${TOOL} can act outside this machine. Confirm the target and the content first."
+    exit 0 ;;
 esac
 
 CMD="$(jqr '.tool_input.command')"
