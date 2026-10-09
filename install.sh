@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Install (or verify) the agentic harness for Claude Code, Codex CLI, and
-# Gemini CLI. Idempotent: safe to re-run.
-#
-# Environment:
-#   AGENTIC_CLAUDE_DIRS  space-separated Claude config dirs. Unset = discover
-#                        $HOME/.claude and every $HOME/.claude-* that looks
-#                        like one. A dir containing .agentic-ignore is skipped.
-#   AGENTIC_TOOLS        comma list of tools to install for (default claude,codex).
-#   AGENTIC_HOOKS        comma list of hook scripts to register (default: all).
+# Must stay idempotent and must only ever remove what it created — people run
+# this repeatedly over config dirs holding settings they care about. The
+# environment variables are documented in README.md.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

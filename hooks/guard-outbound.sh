@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# guard-outbound — PreToolUse (Bash and MCP tools). Forces an explicit
-# confirmation for anything that leaves this machine: GitHub and GitLab writes,
-# pushes, and chat or email sends.
-#
-# "ask" means the tool prompts even when the command is otherwise allowed —
-# the point being that auto mode must never post on its own.
-#
-# Matching is per command segment (see _segments.py), so a wrapper like
-# bash -c is still caught while prose that merely mentions a command is not.
+# "ask" prompts even when the command is otherwise allowed, which is the
+# point: auto mode had been posting PR comments on its own. Matching is per
+# command segment, so a bash -c wrapper is caught and prose about one is not.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-outbound && exit 0

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Smoke test: install -> doctor -> uninstall -> doctor -> reinstall, against a
-# throwaway HOME. Never touches the real config dirs.
+# Runs against a throwaway HOME: this installs and uninstalls for real, so it
+# must never be able to reach the actual config dirs.
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SANDBOX="$(mktemp -d)"; trap 'rm -rf "$SANDBOX"' EXIT

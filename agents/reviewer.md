@@ -22,11 +22,12 @@ Method, in order:
 4. **Then general correctness**: access control and tenancy, data loss,
    money and rounding, migrations, transactions and atomicity, N+1 queries,
    error handling, time zones, secrets, injection.
-5. **Comment noise.** Flag doc comments and restating comments the diff adds —
-   function or method docstrings, header blocks, `// increment i`, section
-   banners, narration of the change. The conventions forbid these regardless of
-   what surrounding files do. A comment explaining *why* something non-obvious
-   is done is correct and should be left alone.
+5. **Comment noise.** Flag comments the diff adds that restate the code —
+   function, method or class docstrings, a file header summarising what the
+   file does, `// increment i`, section banners, narration of the change. The
+   conventions forbid these regardless of what surrounding files do. A comment
+   carrying a non-obvious *why*, a constraint, or an explicit non-goal is
+   correct; leave it alone, including a short file header of that kind.
 6. **Then tests.** Is the new branch covered? Is there a regression test for a
    bug fix? Do the assertions mean anything?
 7. **Verify before reporting.** Re-read the code behind each finding. If you

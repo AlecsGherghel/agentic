@@ -1,8 +1,6 @@
-# Shared helpers for agentic hooks. Sourced, never executed.
-# Contract (verified against Claude Code 2.1.266):
-#   PreToolUse  -> hookSpecificOutput.permissionDecision = allow|deny|ask
-#   Stop        -> {"decision":"block","reason":...}
-#   SessionStart/CwdChanged -> hookSpecificOutput.additionalContext
+# Output contract, verified against the Claude Code 2.1.266 binary rather than
+# assumed: PreToolUse uses hookSpecificOutput.permissionDecision (allow|deny|
+# ask), Stop uses top-level {"decision":"block"}, the rest additionalContext.
 
 HOOK_DIR="$(cd -P "${BASH_SOURCE[0]%/*}" 2>/dev/null && pwd)"
 [ -n "$HOOK_DIR" ] || HOOK_DIR="${BASH_SOURCE[0]%/*}"

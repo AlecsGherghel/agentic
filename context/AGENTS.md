@@ -50,8 +50,10 @@ full of doc comments is **not** a reason to write more. Match the surrounding
 style for naming, layout and structure — never for commenting.
 
 **Do not write:**
-- Doc comments on functions, methods, classes or modules. No docstrings, no
-  JSDoc or TSDoc blocks, no banner headers above a signature.
+- Doc comments on functions, methods or classes. No docstrings, no JSDoc or
+  TSDoc blocks, no banner headers above a signature.
+- A module or file docstring that describes what the file does. The file name
+  and its contents already say that, and such a header goes stale silently.
 - Comments that restate the code: `// increment i`, `# loop over users`,
   `// constructor`, `// getter`, `// returns the user`.
 - Section banners, decorative dividers, `// --- helpers ---` labels.
@@ -68,6 +70,13 @@ style for naming, layout and structure — never for commenting.
 
 If a line seems to need a comment, first ask whether a better name or a smaller
 function removes the need. Usually it does.
+
+**File headers** follow the same test, with a cap. A header is allowed only to
+record something the code cannot show — a constraint it must satisfy, an
+incident that shaped it, or an explicit non-goal — and never to summarise what
+the file does. Keep it to about three lines, and do not open with a
+descriptive line before the useful part. For a command line entry point, let
+the `usage:` string the program already prints be the documentation.
 
 **One exception:** when the project's own tooling fails without a doc comment —
 a lint rule that requires docstrings, or a published API whose documentation is

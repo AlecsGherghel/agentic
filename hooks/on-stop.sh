@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# on-stop — Stop. If this session changed files and no handoff note was
-# written, say so once. Never twice, never when nothing changed.
+# Nudges at most once per session, and only in repos that use the harness:
+# an unrelated repo must not be asked about a file it does not keep.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled on-stop && exit 0

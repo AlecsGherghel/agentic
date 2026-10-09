@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# protect-files — PreToolUse (Edit|Write). Blocks edits to secrets, lockfiles,
-# git internals, and whatever the repo lists under `protected` in harness.yml.
-#
-# It deliberately does NOT try to tell a "harness write" from a normal edit:
-# the event carries no skill identity (see ROADMAP 1.2). Skills limit their own
-# write paths.
+# Deliberately does NOT tell a harness write from a normal edit: the event
+# carries no skill identity (ROADMAP 1.2). Skills limit their own write paths.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled protect-files && exit 0

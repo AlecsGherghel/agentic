@@ -1,15 +1,7 @@
 #!/usr/bin/env python3
-"""Split a shell command into the individual commands it would actually run.
-
-Guard hooks must match what executes, not text that merely appears. Without
-this, writing documentation that mentions a dangerous command is blocked as if
-it were that command — which happened on 2026-09-24 while writing the /commit
-skill (its text contains both a commit invocation and a trailer example).
-
-Handles: separators (&&, ||, ;, |, newline), wrapper prefixes (bash -c, env,
-sudo, time, xargs), leading VAR=value assignments, and heredoc bodies, whose
-contents are data and are skipped entirely.
-"""
+# Guards must match what executes, not text that merely appears: writing
+# documentation that mentions a dangerous command was blocked as if it were
+# that command (2026-09-24, while writing the /commit skill).
 import re
 import sys
 

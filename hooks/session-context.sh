@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# session-context — SessionStart + CwdChanged. Opens a session where the last
-# one stopped: branch, uncommitted work, recent commits, the handoff note, and
-# any in-progress track handovers.
-#
-# Also records a session baseline under ~/.agentic/sessions/ (outside every
-# repo) so on-stop.sh can tell whether this session changed anything.
+# The baseline goes under ~/.agentic/sessions/, outside every repo, so on-stop
+# can tell whether a session changed anything without writing into the project.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled session-context && exit 0

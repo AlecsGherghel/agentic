@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# agentic — build/install/verify the cross-tool agentic harness.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

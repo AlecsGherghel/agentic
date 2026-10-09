@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# format-on-edit — PostToolUse (Edit|Write). Formats just the edited file with
-# whatever the project already uses. Silent when nothing is configured; never
-# blocks, never fails the tool call.
+# Only ever touches the one edited file, and must never block or fail the tool
+# call — a formatter that is missing or broken is not the edit's problem.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled format-on-edit && exit 0
