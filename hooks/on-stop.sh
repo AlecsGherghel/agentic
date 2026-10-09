@@ -8,9 +8,8 @@ disabled on-stop && exit 0
 [ "$(jqr '.stop_hook_active')" = "true" ] && exit 0
 [ -n "$HOOK_SESSION" ] || exit 0
 BASE="$HOME/.agentic/sessions/$HOOK_SESSION.json"
-[ -f "$BASE" ] || exit 0          # no baseline recorded: nothing to compare
+[ -f "$BASE" ] || exit 0
 
-# --- optional: the project's own quick check (opt in per repo) ------------
 ROOT="$(repo_root)"
 HY="$ROOT/.agentic/harness.yml"
 if [ -n "$ROOT" ] && [ -f "$HY" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HY"; then
@@ -20,7 +19,7 @@ if [ -n "$ROOT" ] && [ -f "$HY" ] && grep -qE '^[[:space:]]*stop_check:[[:space:
       OUT="$(cd "$ROOT" && eval "$QUICK" 2>&1)"; RC=$?
       python3 -c 'import json,sys
 p=sys.argv[1]
-d=json.load(open(p)); d["checked"]=True; json.dump(d,open(p,"w"))' "$BASE" 2>/dev/null || true
+d=json.load(open(p, encoding="utf-8")); d["checked"]=True; json.dump(d,open(p,"w",encoding="utf-8"),ensure_ascii=False)' "$BASE" 2>/dev/null || true
       if [ "$RC" -ne 0 ]; then
         block "The project's quick check failed, so this work is not done yet:
 
@@ -35,27 +34,24 @@ fi
 REASON="$(python3 - "$BASE" <<'PY' 2>/dev/null
 import json, os, subprocess, sys
 p = sys.argv[1]
-try: b = json.load(open(p))
+try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 if b.get("nudged"): raise SystemExit
 root = b.get("root") or ""
 if not root or not os.path.isdir(root): raise SystemExit
-# Only nudge where the harness is actually in use. A repo that has never been
-# onboarded should not have every session end with a question about a handoff
-# file it does not keep.
 if not (os.path.isdir(os.path.join(root, ".docs")) or os.path.isdir(os.path.join(root, ".agentic"))):
     raise SystemExit
 def git(*a):
     return subprocess.run(["git","-C",root,*a],capture_output=True,text=True).stdout
 head, dirty = git("rev-parse","HEAD").strip(), git("status","--porcelain")
-changed = head != (b.get("head") or "") or dirty != (b.get("dirty") or "")
+changed = head != (b.get("head") or "") or dirty.rstrip("\n") != (b.get("dirty") or "").rstrip("\n")
 if not changed: raise SystemExit
 note = os.path.join(root, ".docs", "SESSION.md")
 if os.path.exists(note) and os.path.getmtime(note) >= float(b.get("started", 0)): raise SystemExit
 n_commits = len([l for l in git("log","--oneline",f'{b.get("head","")}..HEAD').splitlines() if l]) if b.get("head") else 0
 n_dirty = len([l for l in dirty.splitlines() if l.strip()])
 b["nudged"] = True
-json.dump(b, open(p, "w"))
+json.dump(b, open(p, "w", encoding="utf-8"), ensure_ascii=False)
 bits = []
 if n_commits: bits.append(f"{n_commits} new commit(s)")
 if n_dirty: bits.append(f"{n_dirty} uncommitted file(s)")

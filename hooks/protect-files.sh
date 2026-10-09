@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Deliberately does NOT tell a harness write from a normal edit: the event
-# carries no skill identity (ROADMAP 1.2). Skills limit their own write paths.
+# carries no skill identity. Skills limit their own write paths.
 # Sees only the edit tools: a shell redirect or `sed -i` into .env gets past it.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled protect-files && exit 0
 
 FILE="$(jqr '.tool_input.file_path')"
+[ -n "$FILE" ] || FILE="$(jqr '.tool_input.notebook_path')"
 [ -n "$FILE" ] || exit 0
-BASE="$(basename "$FILE")"
+case "$FILE" in /*) ;; *) FILE="$HOOK_CWD/$FILE" ;; esac
+BASE="${FILE##*/}"
 
 case "$BASE" in
   .env.example|.env.sample|.env.template|.env.dist) exit 0 ;;
-  .env|.env.*)
+  .env|.env.*|.envrc)
     deny "$BASE holds secrets. Edit it yourself, or put the change in .env.example instead." ;;
 esac
 
@@ -22,12 +24,18 @@ case "$BASE" in
 esac
 
 case "$FILE" in
-  */.git/*|.git/*) deny "That is inside .git/. Use git commands rather than editing repository internals." ;;
+  */.git/info/exclude) ;;
+  */.git/*) deny "That is inside .git/. Use git commands rather than editing repository internals." ;;
 esac
 
-ROOT="$(repo_root)"
+# git reports the resolved root (/private/tmp, not /tmp), so resolve the file's
+# directory the same way or a protected glob never matches through a symlink.
+DIR="${FILE%/*}"
+while [ ! -d "$DIR" ] && [ "$DIR" != "${DIR%/*}" ]; do DIR="${DIR%/*}"; done
+REAL="$(cd -P "$DIR" 2>/dev/null && pwd)" || exit 0
+ROOT="$(git -C "$REAL" rev-parse --show-toplevel 2>/dev/null)"
 if [ -n "$ROOT" ] && [ -f "$ROOT/.agentic/harness.yml" ]; then
-  REL="${FILE#"$ROOT"/}"
+  REL="$REAL${FILE#"$DIR"}"; REL="${REL#"$ROOT"/}"
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue
     # shellcheck disable=SC2254

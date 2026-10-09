@@ -7,7 +7,7 @@ disabled format-on-edit && exit 0
 
 FILE="$(jqr '.tool_input.file_path')"
 [ -n "$FILE" ] && [ -f "$FILE" ] || exit 0
-ROOT="$(repo_root)"; [ -n "$ROOT" ] || exit 0
+ROOT="$(git -C "${FILE%/*}" rev-parse --show-toplevel 2>/dev/null)"; [ -n "$ROOT" ] || exit 0
 BIN="$ROOT/node_modules/.bin"
 EXT="${FILE##*.}"
 ran=""

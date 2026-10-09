@@ -6,9 +6,9 @@ set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-outbound && exit 0
 
-# An allow-list of read verbs, not a deny-list of write verbs: a deny-list let
-# calendar invites and Jira comments through because their verbs were not on
-# it. Leading words that repeat the server name (slack_, ZohoMail_) are skipped.
+# Allow-lists of read verbs, not deny-lists of write verbs: a deny-list let
+# calendar invites, Jira comments and `gh label create` through because their
+# verbs were not on it. Leading words that repeat the server name are skipped.
 read_only() {
   local server="${1#mcp__}" word
   server="_$(printf '%s' "${server%%__*}" | tr '[:upper:]' '[:lower:]' | tr '-' '_')_"
@@ -20,6 +20,32 @@ read_only() {
   return 1
 }
 
+forge_reads() {
+  local line="$1" group="${2:-}" verb="${3:-}"
+  case "$group" in
+    ""|auth|config|alias|extension|completion|help|version|status|search|browse|-*) return 0 ;;
+    api)
+      if printf '%s' "$line" | grep -Eq ' graphql( |$)'; then
+        ! printf '%s' "$line" | grep -Eiq 'mutation'
+      else
+        ! printf '%s' "$line" | grep -Eiq ' (-X|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)| (-[fF]|--field|--raw-field|--input)( |=|[^ -])'
+      fi
+      return ;;
+  esac
+  case "$verb" in
+    ""|view|list|ls|diff|checks|check|status|search|browse|download|watch|checkout|clone|verify|trace|get|-*) return 0 ;;
+  esac
+  return 1
+}
+
+local_only() {
+  local hosts
+  hosts="$(printf '%s' "$1" | grep -oiE 'https?://[^/: ]+' | sed -E 's#^[a-zA-Z]+://##')"
+  [ -n "$hosts" ] || hosts="$(printf '%s' "$1" | grep -oE ' (localhost|127\.[0-9.]+|0\.0\.0\.0)(:|/| |$)' | tr -d ' :/')"
+  [ -n "$hosts" ] || return 1
+  ! printf '%s\n' "$hosts" | grep -vEiq '^(localhost|127\.[0-9.]+|0\.0\.0\.0|\[::1\]|host\.docker\.internal|.*\.(localhost|local|test))$'
+}
+
 TOOL="$(jqr '.tool_name')"
 case "$TOOL" in
   mcp__claude-in-chrome__*) exit 0 ;;   # the extension asks per site itself
@@ -28,30 +54,22 @@ case "$TOOL" in
     exit 0 ;;
 esac
 
-CMD="$(jqr '.tool_input.command')"
-[ -n "$CMD" ] || exit 0
-mentions "$CMD" '(^|[^A-Za-z])(git|gh|glab)([^A-Za-z]|$)' || exit 0   # fast path
+load_segments '(^|[^A-Za-z])(git|gh|glab|curl|wget|http|xh)([^A-Za-z]|$)' || exit 0
 
-SEGS="$(segments "$CMD")"
-[ -n "$SEGS" ] || exit 0
-seg() { printf '%s\n' "$SEGS" | grep -Eq "$1"; }
+seg '^git push( |$)' && ask "This pushes to a remote. Show the branch and the commits, then get an explicit yes."
+seg '^git send-email( |$)' && ask "This sends email. Confirm the recipients and the patch first."
 
-if   seg '^git[[:space:]]+([-a-zA-Z0-9=/._]+[[:space:]]+)*push'; then
-  ask "This pushes to a remote. Show the branch and the commits, then get an explicit yes."
-elif seg '^gh[[:space:]]+pr[[:space:]]+(comment|review|merge|close|reopen|edit|ready|create)'; then
-  ask "This writes to a pull request on GitHub, where others will see it. Confirm the exact text and target first."
-elif seg '^gh[[:space:]]+issue[[:space:]]+(comment|close|reopen|edit|create|delete|transfer|pin)'; then
-  ask "This writes to a GitHub issue, where others will see it. Confirm the exact text and target first."
-elif seg '^gh[[:space:]]+api' && seg '^gh[[:space:]]+api.*((-X|--method)[[:space:]]+(POST|PATCH|PUT|DELETE)|[[:space:]](-f|-F|--input|--raw-field)[[:space:]])'; then
-  ask "This is a writing GitHub API call. Confirm the endpoint and the payload first."
-elif seg '^gh[[:space:]]+(release|gist|secret|variable|ssh-key|gpg-key)[[:space:]]+(create|upload|delete|edit|set|add)'; then
-  ask "This publishes to GitHub. Confirm before running it."
-elif seg '^gh[[:space:]]+repo[[:space:]]+(create|delete|edit|rename|archive|sync|set-default|deploy-key)'; then
-  ask "This changes a GitHub repository. Confirm before running it."
-elif seg '^gh[[:space:]]+(workflow[[:space:]]+run|run[[:space:]]+(rerun|cancel)|cache[[:space:]]+delete)'; then
-  ask "This triggers or cancels CI on GitHub. Confirm before running it."
-elif seg '^glab[[:space:]]+(mr|issue)[[:space:]]+(create|note|comment|close|merge|update)'; then
-  ask "This writes to GitLab, where others will see it. Confirm the exact text and target first."
-fi
+while IFS= read -r line; do
+  set -f; set -- $line; set +f
+  case "${1:-}" in
+    gh|glab)
+      forge_reads "$line" "${2:-}" "${3:-}" \
+        || ask "'$1 ${2:-} ${3:-}' can write to $([ "$1" = gh ] && echo GitHub || echo GitLab), where others will see it. Confirm the exact target and content first." ;;
+    curl|wget|http|xh)
+      printf '%s' "$line" | grep -Eiq ' (-d|--data[a-z-]*|-F|--form[a-z-]*|-T|--upload-file|--json|--post-data|--post-file|--body-data)( |=|$)| (-X|--request|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)|^(http|xh) (POST|PUT|PATCH|DELETE) ' \
+        && ! local_only "$line" \
+        && ask "This sends data to a remote API. Confirm the endpoint and the payload first." ;;
+  esac
+done <<< "$SEGS"
 
 exit 0

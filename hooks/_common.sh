@@ -6,7 +6,6 @@ HOOK_DIR="$(cd -P "${BASH_SOURCE[0]%/*}" 2>/dev/null && pwd)"
 [ -n "$HOOK_DIR" ] || HOOK_DIR="${BASH_SOURCE[0]%/*}"
 HOOK_INPUT="$(cat)"
 
-# jqr <filter> — read a field from the event, empty string if unavailable.
 jqr() {
   if command -v jq >/dev/null 2>&1; then printf '%s' "$HOOK_INPUT" | jq -r "$1 // empty" 2>/dev/null
   else python3 -c 'import json,sys
@@ -17,11 +16,10 @@ p=sys.argv[1].lstrip(".").split(".")
 for k in p:
     if not isinstance(d,dict): d=""; break
     d=d.get(k,"")
-print(d if isinstance(d,str) else "")' "$1" <<<"$HOOK_INPUT" 2>/dev/null
+print(d if isinstance(d,str) else ("true" if d is True else ""))' "$1" <<<"$HOOK_INPUT" 2>/dev/null
   fi
 }
 
-# jstr <text> — JSON-encode a string (including quotes).
 jstr() {
   if command -v jq >/dev/null 2>&1; then printf '%s' "$1" | jq -Rs .
   else python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' <<<"$1"
@@ -31,33 +29,48 @@ jstr() {
 HOOK_CWD="$(jqr '.cwd')"; [ -n "$HOOK_CWD" ] || HOOK_CWD="$PWD"
 HOOK_SESSION="$(jqr '.session_id')"
 
-# segments <command> — the commands this string would actually run, one per
-# line, wrappers peeled and heredoc bodies dropped. Match against these, never
-# against the raw string: prose that mentions a command is not that command.
+# Match guards against these lines, never the raw string: prose that mentions
+# a command is not that command. Python failing (an Xcode stub, an unset pyenv
+# shim) must fall back, not return nothing, or every guard silently passes.
 segments() {
-  if [ -z "${AGENTIC_NO_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then
-    printf '%s' "$1" | python3 "$HOOK_DIR/_segments.py" 2>/dev/null
-  else
-    # Degraded mode: no heredoc awareness, so prose about a command can trip a
-    # guard. That errs toward asking, never toward letting a write through.
-    printf '%s' "$1" | awk '{ gsub(/&&|\|\||;|\|/, "\n"); print }' | sed -E 's/^[[:space:]]+//'
+  local out
+  if [ -z "${AGENTIC_NO_PYTHON:-}" ] && out="$(printf '%s' "$1" | python3 "$HOOK_DIR/_segments.py" 2>/dev/null)"; then
+    printf '%s\n' "$out"; return
   fi
+  # Degraded: no quote or heredoc awareness, so prose can trip a guard. It
+  # errs toward asking; it still strips wrappers and git's global options.
+  printf '%s\n' "$1" \
+    | awk '{ gsub(/&&|\|\||[;&|(){}`]|\$\(/, "\n"); print }' \
+    | awk '{ gsub(/["\047]/, " "); gsub(/[[:space:]]+/, " ")
+             if (match($0, /(^|[^[:alnum:]_.-])(git|gh|glab|curl|wget|http|xh)( |$)/)) {
+               s = substr($0, RSTART); sub(/^[^[:alnum:]]/, "", s); print s } }' \
+    | sed -E -e ':a' -e 's/^git (-C|-c|--git-dir|--work-tree|--namespace) [^ ]+/git/' -e 's/^git -[^ ]+/git/' -e 'ta' \
+             -e 's/^(gh|glab) ([^ ]+) (-R|--repo) [^ ]+/\1 \2/' -e 's/^(gh|glab) ([^ ]+) --repo=[^ ]+/\1 \2/'
 }
 
-# mentions <command> <extended-regex> — cheap pre-filter so ordinary commands
-# never pay for segmentation.
+# A cheap pre-filter, so ordinary commands never pay for segmentation.
 mentions() { printf '%s' "$1" | grep -Eq "$2"; }
 
-# repo_root — the git repo containing the session cwd, empty when there is none.
+load_segments() {
+  CMD="$(jqr '.tool_input.command')"
+  [ -n "$CMD" ] && mentions "$CMD" "$1" || return 1
+  SEGS="$(segments "$CMD")"
+  [ -n "$SEGS" ]
+}
+seg() { printf '%s\n' "$SEGS" | grep -Eq "$1"; }
+
 repo_root() { git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null; }
 
-# disabled <hook-name> — honour hooks.disable in the repo's .agentic/harness.yml.
+# The two guards cannot be switched off from a repo: harness.yml can be
+# committed by anyone, and the agent itself can write it.
 disabled() {
-  local root; root="$(repo_root)" || return 1
-  [ -n "$root" ] || return 1
-  local f="$root/.agentic/harness.yml"
-  [ -f "$f" ] || return 1
-  grep -A20 '^[[:space:]]*hooks:' "$f" 2>/dev/null | grep -A20 'disable:' | grep -qE "^[[:space:]]*-[[:space:]]*$1[[:space:]]*$"
+  case "$1" in guard-outbound|guard-git) return 1 ;; esac
+  local root f
+  root="$(repo_root)"; [ -n "$root" ] || return 1
+  f="$root/.agentic/harness.yml"; [ -f "$f" ] || return 1
+  sed -n '/^hooks:/,/^[^[:space:]#]/p' "$f" | sed -n '/disable:/,$p' | tr ',[]' '\n\n\n' \
+    | sed -E "s/^[[:space:]]*(-|disable:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" \
+    | grep -qx "$1"
 }
 
 deny()  { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }

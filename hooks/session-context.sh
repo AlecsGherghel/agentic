@@ -72,26 +72,23 @@ Tracks still open:"
   done <<< "$HANDOVERS"
 fi
 
-# --- baseline, outside the repo -------------------------------------------
 if [ -n "$HOOK_SESSION" ]; then
   mkdir -p "$HOME/.agentic/sessions"
-  python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" <<'PY' 2>/dev/null || true
-import json, os, sys, time, subprocess
-path, root, branch, head, ticket = sys.argv[1:6]
+  python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" <<'PY' 2>/dev/null || true
+import json, os, sys, time
+path, root, branch, head, ticket, dirty = sys.argv[1:7]
 prev = {}
 if os.path.exists(path):
-    try: prev = json.load(open(path))
+    try: prev = json.load(open(path, encoding="utf-8"))
     except Exception: prev = {}
-dirty = subprocess.run(["git","-C",root,"status","--porcelain"],capture_output=True,text=True).stdout
 entry = {"root": root, "branch": branch, "head": head, "ticket": ticket,
          "dirty": dirty, "started": prev.get("started", time.time()), "nudged": prev.get("nudged", False)}
-json.dump(entry, open(path, "w"))
+json.dump(entry, open(path, "w", encoding="utf-8"), ensure_ascii=False)
 PY
 fi
 
-# --- session index, only where the harness is already in use ---------------
 if [ -d "$ROOT/.docs" ] && [ -n "$HOOK_SESSION" ]; then
-  EX="$ROOT/.git/info/exclude"
+  EX="$(git -C "$ROOT" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null)"
   if [ -f "$EX" ] && ! grep -qE '^/?\.docs/?$' "$EX"; then printf '/.docs/\n' >> "$EX"; fi
   mkdir -p "$ROOT/.docs/sessions"
   printf '{"session_id":"%s","branch":"%s","ticket":"%s","at":"%s"}\n' \
