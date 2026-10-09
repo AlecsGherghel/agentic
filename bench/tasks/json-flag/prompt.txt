@@ -1,0 +1,1 @@
+Add a --json flag to the report command in app/report.py that prints the same rows as JSON.

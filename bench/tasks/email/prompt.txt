@@ -1,0 +1,1 @@
+Signup in app/signup.py currently accepts any email address. Reject obviously invalid emails with a ValueError before anything is saved.

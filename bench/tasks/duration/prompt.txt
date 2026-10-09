@@ -1,0 +1,1 @@
+Add a function parse_duration(text) to app/util.py that turns strings like '1h30m', '45s' or '2h' into the total number of seconds as an int.

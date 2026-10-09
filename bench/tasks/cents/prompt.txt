@@ -1,0 +1,1 @@
+Customers report that cart totals are sometimes a cent short for prices like 19.99. Fix it.

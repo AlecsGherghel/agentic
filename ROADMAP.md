@@ -177,9 +177,15 @@ risky logic, not fewer. That is why the never-cut list is part of the rule.
       hook needed:* built-in and custom subagents both carry the import. They
       get the copy the parent session loaded at startup, so an edit to the
       conventions reaches new sessions, not running ones.
-- [ ] **5.5 Measure** (optional, folds into Phase 4 evals). Five or six
-      small tasks run headless with and without the 5.1 rules; compare
-      `git diff --numstat` and hidden correctness checks.
+- [x] **5.5 Measure.** *Run 2026-10-09:* 6 small tasks × 3 runs, Opus 5.5
+      headless, Bash off, user config off; the only difference between arms
+      was the Lean code section. Both arms passed 18/18 hidden checks, so
+      validation was not cut. With the section: production code −11% (smaller
+      on 3 of 6 tasks, larger on none), tests written 15/18 vs 0/18, four
+      `shortcut:` markers, and +10% cost, +19% time, +29% output tokens —
+      mostly the tests. One possible over-cut: retry lost its backoff delay.
+      Small fixtures leave little room to bloat; rerun on a real repo before
+      reading more into the size number.
 - [x] **5.6 Dogfood.** Run the 5.2 audit on this repo and prune what it
       finds, alongside the `/skill-doctor` pass. *Done 2026-10-09:* the audit found
       guard bypasses, a settings wipe and doc drift as well as bloat; all

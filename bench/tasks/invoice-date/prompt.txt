@@ -1,0 +1,1 @@
+Add the issue date to the invoice summary line in src/invoice.js, in the same date format the rest of the app uses. The invoice object has an 'issued' field holding a Date.

@@ -1,0 +1,1 @@
+fetchUser in src/api.js sometimes fails with a transient network error. Make it retry up to 3 times before giving up.

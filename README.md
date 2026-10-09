@@ -30,6 +30,7 @@ Prerequisites, what gets touched, updating, roles and uninstall are in
 | `lib/settings.mjs` | Merges our hooks, a permission baseline and `attribution` into each Claude `settings.json` without touching anything else. |
 | `lib/projects.mjs`, `lib/debt.mjs` | The per-project commands and `agentic debt`. |
 | `agents/<name>.md` | Subagents linked into every Claude config dir. |
+| `bench/run.sh` | Measures one section of `context/AGENTS.md` with paired headless runs on six small tasks. Costs about $6 a run. |
 | `tests/smoke.sh` | Install → doctor → uninstall → reinstall against a throwaway HOME, plus hook behaviour. |
 | `install.sh`, `bin/agentic` | Installer + CLI (`build` / `install` / `uninstall` / `doctor` / `test`). |
 | `SKILLS.md`, `INSTALL.md` | Per-skill reference and install guide. |
