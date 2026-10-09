@@ -1,7 +1,7 @@
 ---
 name: test
 description: Add or extend tests covering the current diff, following the project's existing test conventions, then run only those tests. Use when new code lacks coverage, after a bug fix that needs a regression test, or when the user asks for tests for recent changes.
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(cat:*), Read, Edit, Write, Grep, Glob
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Read, Edit, Write, Grep, Glob
 ---
 
 # test

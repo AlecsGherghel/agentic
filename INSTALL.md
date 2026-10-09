@@ -14,7 +14,8 @@ The steps are the same; see [Roles](#roles).
 - The agent CLIs themselves (`claude`, `codex`, `gemini`) are **not required at
   install time** — the installer just creates the config/symlinks they'll read.
   Install whichever ones you use.
-- `gh` (GitHub CLI) — only needed at runtime by the `/create-pr` skill.
+- `gh` (GitHub CLI) — needed at runtime by the skills that talk to GitHub:
+  `/create-pr`, `/review`, `/address-review`, `/fix-ci` and `/workon`.
 - **python3** — the guardrail hooks use it to parse a shell command into the
   commands it would actually run. macOS ships it with the Xcode command line
   tools. Without it the guards still hold, but in a noisier mode that can ask
@@ -48,17 +49,20 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
    | Link created | Points to |
    |---|---|
    | `<config dir>/skills/<name>` | `skills/<name>` (source dir) |
+   | `<config dir>/agents/<name>.md` | `agents/<name>.md` |
    | `~/.codex/skills/<name>` | `skills/<name>` (Codex 0.134+ reads it natively) |
    | `~/.codex/AGENTS.md` | `context/AGENTS.md` |
    | `~/.gemini/commands/<name>.toml` | `dist/gemini/<name>.toml` (only when Gemini is enabled) |
 
 3b. Merges a managed block into each Claude `settings.json`: the guardrail
-   hooks, and `attribution` set to empty strings so no co-author trailer is
-   added to commits or PR bodies. Everything else in the file is preserved,
-   and `uninstall` removes only what was added.
+   hooks; a small permission baseline (read-only `git`/`gh` allowed, `git push`
+   and `gh pr create` ask, `sudo` denied); and `attribution` set to empty
+   strings so no co-author trailer is added to commits or PR bodies. Everything
+   else in the file is preserved, and `uninstall` removes only what was added.
+   A `settings.json` that is not valid JSON is left untouched and reported.
 
 4. Adds a managed import block (`# >>> agentic >>>` … `# <<< agentic <<<`) to
-   `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` pointing at
+   each config dir's `CLAUDE.md` and to `~/.gemini/GEMINI.md`, pointing at
    `@<repo>/context/AGENTS.md` (these tools don't read AGENTS.md natively; Codex
    does, hence the direct symlink above). Existing content is preserved.
 5. Writes `~/.agentic/repo` (the repo path, so skills can find the framework) and
@@ -121,26 +125,32 @@ deleting anything of yours.
 ## Uninstall
 
 ```sh
-bin/agentic uninstall            # remove our symlinks + import blocks; restore backups
-bin/agentic uninstall --purge    # also remove ~/.agentic (repo marker + create-pr defaults)
+bin/agentic uninstall              # remove our symlinks, import blocks and settings entries
+bin/agentic uninstall --projects   # also stop managing every registered project
+bin/agentic uninstall --purge      # also remove ~/.agentic: repo marker, create-pr
+                                   # defaults, project registry and session baselines
 ```
 
-Safe by design: it only removes symlinks that point **into this repo**, restores
-any `*.pre-agentic.bak` it created, strips the managed `@AGENTS.md` import block
+Safe by design: it only removes symlinks that point **into this repo**, puts back
+any file a link replaced (from its `*.pre-agentic.bak`), strips the managed `@AGENTS.md` import block
 from `CLAUDE.md` / `GEMINI.md`, and leaves project-level `.agentic/` configs in your
-repos untouched. Without `--purge`, your global `~/.agentic/create-pr.defaults.yml`
-is kept.
+repos untouched. `settings.json.pre-agentic.bak` stays as a record of the file
+before the first install. Without `--purge`, your global
+`~/.agentic/create-pr.defaults.yml` is kept.
 
 ## Troubleshooting
 
 - **`node: command not found`** — install Node ≥ 16.7, then re-run `./install.sh`.
 - **Skill doesn't show up** — Gemini: `/commands reload`; Codex/Claude: restart the
   session. Then `bin/agentic doctor` to confirm the link exists.
-- **Broken links after moving the repo** — re-run `./install.sh` from the new path.
+- **Broken links after moving the repo** — re-run `./install.sh` from the new path;
+  hook entries pointing at the old location are replaced.
 - **A config dir was missed** — it needs a `settings.json`, `.claude.json`,
   `sessions/` or `projects/` to be recognized. Force the list with
   `AGENTIC_CLAUDE_DIRS="$HOME/.claude $HOME/.claude-work" ./install.sh`.
 - **A hook blocks something it shouldn't** — the reason names the command.
-  Skip one hook with `AGENTIC_HOOKS=` (empty) and re-run install, or open an
-  issue against the pattern in `hooks/guard-outbound.sh`.
+  On this machine, set `AGENTIC_HOOKS` to the hooks you want, without that one,
+  and re-run install. In one repo, list it under `hooks.disable` in
+  `.agentic/harness.yml` (the two guards cannot be disabled per repo). Or fix
+  the pattern in `hooks/`.
 - **`/create-pr` can't open a PR** — install/auth the `gh` CLI (`gh auth login`).

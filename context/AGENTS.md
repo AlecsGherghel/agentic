@@ -1,9 +1,5 @@
 # Agentic — shared agent instructions
 
-Global working conventions for all agentic coding tools (Claude Code, Codex,
-Gemini CLI). Project-specific rules live in each repo's own config; these are the
-constants that never change across repos or machines.
-
 ## Commits
 - Every commit subject must include the relevant issue/ticket key when one applies.
 - Do **not** add `Co-Authored-By:` trailers or "Generated with <tool>" lines to
@@ -12,7 +8,7 @@ constants that never change across repos or machines.
   not obvious from the diff.
 
 ## Pull requests
-- Include the issue key in the PR title.
+- Include the issue key in the PR title when one applies.
 - Keep descriptions focused: what changed, why, and a link to the issue.
 
 ## Outbound actions — always confirm
@@ -43,6 +39,7 @@ contradicts them.
   pass. A test that looks wrong is a conversation, not an edit.
 - Prefer finishing one thing over starting three.
 - Ask before anything irreversible; see the outbound rule above.
+- Commit only when asked.
 - End a report with what you skipped or did not check, and any risk left.
 
 ## Lean code
@@ -109,11 +106,5 @@ your report that the tool required it.
 Leave existing comments alone unless you are editing that code and the comment
 is now wrong or misleading; then fix or delete it. Never strip comments from
 code you are not otherwise touching.
-
-## General
-- Match the style, naming, and structure of the surrounding code — see
-  **Comments** for the one thing not to copy from it.
-- Only commit or push when asked.
-- Prefer the smallest change that solves the problem.
 
 <!-- Managed by the agentic repo. Edit the source at <repo>/context/AGENTS.md. -->

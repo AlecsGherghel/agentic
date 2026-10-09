@@ -2,7 +2,7 @@
 name: implement
 description: Execute one track of a /workon plan — read its HANDOVER file, do the work, run the project's checks, and append an honest status update. Use when the user says to pick up, continue, or implement a handover or track, or points at a .docs/<KEY>/HANDOVER_*.md file.
 argument-hint: "[path to HANDOVER_*.md, or a track name like BE]"
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(cat:*), Bash(ls:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(ls:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---
 
 # implement
@@ -47,7 +47,7 @@ Take the tasks in order. For each one:
 ## 4. Verify
 
 Run `/check`. Add tests with `/test` where the track's definition of done asks
-for them. Never mark a task complete on a check you did not run.
+for them, and for any new logic with a branch, loop, parser, money or security. Never mark a task complete on a check you did not run.
 
 ## 5. Update the handover
 

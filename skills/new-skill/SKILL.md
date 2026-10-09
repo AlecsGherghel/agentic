@@ -23,8 +23,9 @@ Propose defaults; confirm rather than interrogate. Collect:
 4. **scope** — `project` (this repo only) or `global` (add to the agentic library,
    available in every repo on every machine).
 5. **trigger** — user-invoked only, or also model-auto-invoked (default: both).
-6. *(project scope)* **tools** — Claude / Gemini / Codex (default: Claude + Gemini;
-   Codex has no project-level skills — see step 4).
+6. *(project scope)* **tools** — Claude / Gemini / Codex (default: Claude, plus
+   Gemini only if `AGENTIC_TOOLS` includes it; Codex has no project-level skills
+   — see step 4).
 7. *(project scope)* **tracking** — commit to the repo (default) or keep it local
    (gitignored).
 

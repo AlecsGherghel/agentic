@@ -11,7 +11,7 @@ Review the change the way a careful colleague would: grounded in this
 codebase, verified before stated, and honest about what you did not cover.
 
 **Read-only.** No edits, no commits, no PR comments, no pushes. If the user
-wants fixes applied, that is `/check` or a separate request. If they want the
+wants fixes applied, that is a separate request. If they want the
 review posted, that is a separate, explicitly confirmed step.
 
 ## 0. Inputs
@@ -62,7 +62,8 @@ the project's invariants by running `/init-context`.
 ## 3. Delegate the reading when the diff is wide
 
 For a diff spanning several areas, hand each area to the `reviewer` subagent
-and merge the results. For a small diff, just read it yourself. Either way the
+with steps 2, 4 and 5 of this skill copied into its prompt — they are its
+method — and merge the results. For a small diff, just read it yourself. Either way the
 verification rules below still apply to every finding.
 
 ## 4. Review in this order
@@ -88,8 +89,10 @@ verification rules below still apply to every finding.
    - split: one function doing unrelated jobs. Split by job, never by line
      count.
    - comments: docstrings, a file header summarising the file, comments that
-     restate the code, banners, narration of the change. Leave a comment that
-     carries a non-obvious why, a constraint or an explicit non-goal.
+     restate the code, banners, narration of the change — even where the
+     surrounding code has them. Leave a comment that carries a non-obvious why,
+     a constraint or an explicit non-goal, and a docstring the project's own
+     tooling requires.
 
 ## 5. Verify every finding before writing it
 

@@ -1,7 +1,7 @@
 ---
 name: check
 description: Run this project's own lint, type, and test commands from .agentic/harness.yml, fix what fails within a bounded loop, and report the result honestly with real output. Use before claiming work is done, before opening a PR, and whenever the user asks to check, verify, or validate the current changes.
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*), Bash(cat:*), Read, Edit, Write, Grep, Glob
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*), Read, Edit, Write, Grep, Glob
 ---
 
 # check

@@ -2,7 +2,7 @@
 name: fix-ci
 description: Diagnose a failing CI run for the current branch's pull request — fetch the failing job logs, reproduce the failure locally, fix it, and re-run the project's checks. Stops before pushing. Use when CI is red, a PR check fails, or the user asks why the build broke.
 argument-hint: "[PR number or run URL] (defaults to the current branch's PR)"
-allowed-tools: Bash(gh pr view:*), Bash(gh pr checks:*), Bash(gh run view:*), Bash(gh run list:*), Bash(gh api:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
+allowed-tools: Bash(gh pr view:*), Bash(gh pr checks:*), Bash(gh run view:*), Bash(gh run list:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Read, Edit, Write, Grep, Glob, AskUserQuestion
 ---
 
 # fix-ci

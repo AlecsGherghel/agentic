@@ -43,10 +43,8 @@ the project's checks is not addressed, it is only typed. If checks fail, fix
 that before committing, or report it and stop.
 
 ## 6. Commit
-Commit per the repo's conventions — read `.agentic/create-pr.local.yml` if present,
-plus the shared rules: include the issue key, use the configured format, and add
-**no Co-Authored-By trailer**. One focused commit (or a few logical ones).
-**Do not push yet.**
+Commit with `/commit` — one focused commit, or a few logical ones. It applies
+the repo's format and issue key and refuses on red checks. **Do not push yet.**
 
 ## 7. Ask permission, then push
 Show what will be pushed (branch + the new commits) and ask for explicit

@@ -1,7 +1,7 @@
 ---
 name: journal
 description: Append a dated entry to this repo's HISTORY.md (or another local journal) recording what was decided and built, why, and what is still open. Use at the end of a working session on a repo that keeps a journal, or when the user asks to log, journal, or write up what was done.
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(cat:*), Bash(date:*), Read, Edit, Write, Grep, Glob
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(date:*), Read, Edit, Write, Grep, Glob
 ---
 
 # journal

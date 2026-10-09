@@ -4,16 +4,9 @@ Every skill is authored once as `skills/<name>/SKILL.md` and installed into
 **Claude Code**, **Codex CLI**, and **Gemini CLI**. After `./install.sh`, invoke
 any of them as `/<name>` — in any tool, in any repo.
 
-Shared conventions all skills honor (from `context/AGENTS.md`): commits carry the
-issue key when one applies; **no `Co-Authored-By` / "Generated with" trailers**
-(also enforced by the `attribution` setting the installer writes); and
-irreversible / outward-facing steps are confirmed with you first.
-
-**Outbound writes are guarded, not just requested.** The `guard-outbound.sh`
-hook forces a confirmation prompt for GitHub/GitLab writes, `git push`, and
-chat/email sends — in every permission mode, including auto mode, and even when
-the command is wrapped in `bash -c` or chained behind `&&`. Skills grant only
-read-only `gh`/`git` sub-commands; nothing grants a push.
+Every skill follows the shared conventions in `context/AGENTS.md`, and the
+hooks in the README's [Guardrails](README.md#guardrails) hold underneath them.
+Skills grant only read-only `gh`/`git` sub-commands; nothing grants a push.
 
 | Skill | Does | Invoke |
 |-------|------|--------|

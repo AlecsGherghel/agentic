@@ -70,7 +70,9 @@ format: <formatter command, {path} for the file, or ~>
 protected:                 # globs protect-files.sh will refuse to edit
   - <generated or migrated paths>
 hooks:
-  disable: []              # hook names to switch off in this repo
+  disable:                 # one hook name per line; the two guards cannot be disabled
+    # - format-on-edit
+stop_check: false          # true runs check.quick when a session stops, once
 budget:
   lines: ~                 # optional; /check warns when a change adds more
 sources:                   # staleness detection — file: sha256 of first 4096 bytes
@@ -117,7 +119,9 @@ repo does not say what it is, write that it does not say.
 
 ## 5. Write the Claude shim
 
-`<repo-root>/CLAUDE.local.md` containing exactly `@.agentic/context.md`.
+`<repo-root>/CLAUDE.local.md` containing exactly the line `@.agentic/context.md`
+followed by a newline. `agentic update` tracks this file by hash, so any other
+bytes make it look hand-edited and it stops being refreshed.
 Codex picks the same file up through the global user-level instruction to read
 `.agentic/context.md` when present. Gemini: mention that it only reads
 `GEMINI.md`, which default mode does not write.

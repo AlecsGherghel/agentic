@@ -1,8 +1,8 @@
 ---
 name: create-pr
-description: Create a pull request following this project's conventions — issue key in commit messages, PR title/body templates, and co-author trailer policy. On first use in a repo it asks a few setup questions and saves the answers (gitignored); after that it runs from saved config.
+description: Create a pull request following this project's conventions — issue key in commit messages and PR title/body templates. On first use in a repo it asks a few setup questions and saves the answers (gitignored); after that it runs from saved config.
 argument-hint: "[--reconfigure] [short summary of the change]"
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git symbolic-ref:*), Bash(git remote:*), Bash(git fetch:*), Bash(git add:*), Bash(git commit:*), Bash(gh pr view:*), Bash(gh repo view:*), Bash(mkdir:*), Bash(test:*), Bash(grep:*), Read, Write, Edit, AskUserQuestion
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git symbolic-ref:*), Bash(git remote:*), Bash(git add:*), Bash(git commit:*), Bash(gh pr view:*), Bash(gh repo view:*), Bash(mkdir:*), Bash(test:*), Bash(grep:*), Read, Write, Edit, AskUserQuestion
 ---
 
 # create-pr
@@ -45,7 +45,6 @@ the defaults and those files; otherwise ask the full set. Values to collect:
 - **issue_key.required** — must a key be present?
 - **commit.include_issue_key** — must the key appear in every commit subject?
 - **commit.format** — template, e.g. `{key}: {summary}`.
-- **commit.co_author_trailer** — add a `Co-Authored-By:` trailer? (default **no**).
 - **pr.base_branch** — target branch, or `auto` for the remote's default branch.
 - **pr.title_format** — e.g. `{key} {summary}`.
 - **pr.body_template** — markdown with `{summary}` / `{changes}` placeholders.
@@ -59,7 +58,7 @@ Then:
    `/.agentic/*.local.*` is present in `<repo-root>/.git/info/exclude` (append it
    only if missing).
 3. Offer to save the non-repo-specific answers (e.g. `commit.format`,
-   `commit.co_author_trailer`, `pr.body_template`) to
+   `pr.body_template`) to
    `~/.agentic/create-pr.defaults.yml` so future repos inherit them.
 
 ## 3. Inspect repository state
@@ -77,28 +76,26 @@ Derive the **issue key**:
 - If `required` is true and no key is found, stop and ask the user for one.
   Never invent a key.
 
-## 4. Commit
+## 4. Pre-flight: check and review before anything is committed
 
-- If there are uncommitted changes, create a commit. Build the subject from
-  `commit.format`, substituting `{key}` and `{summary}`.
-- When `commit.co_author_trailer` is false (the default), do **not** add any
-  `Co-Authored-By:` trailer or "Generated with" line.
-- If commits already exist ahead of base and `include_issue_key` is true, verify
-  each subject contains the key; if one is missing, tell the user. Offer to amend
-  the most recent commit, but do not rewrite shared history without confirmation.
+In this order:
 
-## 4b. Pre-flight: check and review before anyone sees it
-
-Before the push gate, in this order:
-
-1. Run `/check`. If it fails, stop and show the failure — do not open a PR on a
-   red tree unless the user explicitly says to.
-2. Review the diff with the `reviewer` subagent (or `/review` for a bigger
-   change). Show any **Blocking** and **Should fix** findings.
+1. Run `/check`. If it fails, stop and show the failure — do not commit or open
+   a PR on a red tree unless the user explicitly says to.
+2. Run `/review` on the diff. Show any **Blocking** and **Should fix**
+   findings.
 3. Ask whether to fix them first or proceed. Never quietly open a PR over a
    blocking finding you found yourself.
 
 Say plainly if either step was skipped and why.
+
+## 4b. Commit
+
+- If there are uncommitted changes, commit them with `/commit`, passing the
+  summary. It applies `commit.format` and the issue key from this config.
+- If commits already exist ahead of base and `include_issue_key` is true, verify
+  each subject contains the key; if one is missing, tell the user. Offer to amend
+  the most recent commit, but do not rewrite shared history without confirmation.
 
 ## 5. Confirm, then push & open the PR
 
@@ -120,7 +117,5 @@ Only after the user approves:
 If the user declines, stop without pushing or opening the PR; the commit stays local.
 
 ## Notes
-- This skill's `co_author_trailer: false` intentionally overrides any global
-  "add a co-author trailer" default.
 - If the repo has its own PR template (`.github/pull_request_template.md`), prefer
   it for the body unless `pr.body_template` is explicitly set in config.

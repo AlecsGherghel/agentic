@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Commit staged work using this repo's conventions — issue key from the branch or config, no attribution trailers — refusing when checks are red unless explicitly overridden. Use when the user asks to commit, or after a change is finished and verified.
+description: Commit staged work using this repo's conventions — issue key from the branch or config, no attribution trailers — refusing when checks are red unless explicitly overridden. Use when the user asks to commit, or when another skill such as /create-pr or /address-review commits on the user's behalf.
 argument-hint: "[--wip] [short summary]"
 allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*), Read, Grep, Glob, AskUserQuestion
 ---
@@ -19,8 +19,8 @@ human summary; without one, derive it from the diff.
 ## 1. Read the conventions
 
 In order of authority:
-1. `<repo-root>/.agentic/create-pr.local.yml` — message format, issue-key
-   rules, trailer policy.
+1. `<repo-root>/.agentic/create-pr.local.yml` — message format and issue-key
+   rules.
 2. `<repo-root>/.agentic/harness.yml` and `.agentic/context.md`.
 3. The last twenty subjects in the log. Match what is actually there.
 
