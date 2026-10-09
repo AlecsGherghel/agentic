@@ -26,7 +26,7 @@ read-only `gh`/`git` sub-commands; nothing grants a push.
 | [`/check`](#check) | Run the project's checks, fix what fails, report honestly | `/check` |
 | [`/test`](#test) | Add tests covering the current diff | `/test` |
 | [`/implement`](#implement) | Execute one track of a `/workon` plan | `/implement [track]` |
-| [`/review`](#review) | Read-only review of a PR or branch | `/review [PR]` |
+| [`/review`](#review) | Read-only review of a PR or branch, or an audit of a path | `/review [PR\|repo\|path]` |
 | [`/commit`](#commit) | One clean commit per the repo's conventions | `/commit [--wip] [summary]` |
 | [`/sync-branch`](#sync-branch) | Rebase onto the default branch | `/sync-branch` |
 | [`/fix-ci`](#fix-ci) | Reproduce and fix a failing CI job locally | `/fix-ci [PR]` |
@@ -145,10 +145,12 @@ only its own track's file.
 
 ## review
 Read-only. Anchors the diff to its stated intent, checks the project's own
-invariants from `.agentic/context.md` first, then correctness, then tests.
-Every finding carries a `file:line` and is verified before it is written. Fans
-out to the `reviewer` subagent on a wide diff. `/create-pr` runs it before the
-push gate.
+invariants from `.agentic/context.md` first, then correctness, then tests,
+then lean (code that should not exist or should be smaller). Every finding
+carries a `file:line` and a concrete case, and is verified before it is
+written. Fans out to the `reviewer` subagent on a wide diff. `/create-pr` runs
+it before the push gate. `/review repo` or `/review <path>` audits existing
+code instead of a diff: maps it first, ranks, at most 20 findings.
 
 ## commit
 Derives the issue key from the branch or config, never invents one, refuses to

@@ -101,7 +101,7 @@ full details — config, scope, and behavior.
 | `/check` | Run the project's own lint, type, and test commands; fix what fails within limits; report honestly. |
 | `/test` | Add tests covering the current diff, in the project's own idiom. |
 | `/implement` | Execute one track of a `/workon` plan, verify it, and update its handover. |
-| `/review` | Read-only review of a PR or branch against the project's invariants. |
+| `/review` | Read-only review of a PR or branch against the project's invariants, or `/review repo` to audit existing code. |
 | `/commit` | One clean commit following the repo's conventions; refuses on red checks unless overridden. |
 | `/sync-branch` | Rebase onto the default branch, resolving conflicts with confirmation. |
 | `/fix-ci` | Reproduce a failing CI job locally, fix it, stop before pushing. |

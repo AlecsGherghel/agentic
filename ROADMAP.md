@@ -518,7 +518,7 @@ risky logic, not fewer. That is why the never-cut list is part of the rule.
       `/implement` points at the ladder and fixes bugs at the shared root
       after grepping callers. Keep the addition small: it loads in every
       session in every tool.
-- [ ] **5.2 Lean review.** `/review` and `agents/reviewer.md` gain a Lean
+- [x] **5.2 Lean review.** `/review` and `agents/reviewer.md` gain a Lean
       bucket (delete, reuse, stdlib, yagni, merge, split by job — never by
       line count), the rule that "unused" needs a whole-tree grep and every
       finding a concrete case, a caller check outside the diff when a

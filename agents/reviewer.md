@@ -30,8 +30,17 @@ Method, in order:
    correct; leave it alone, including a short file header of that kind.
 6. **Then tests.** Is the new branch covered? Is there a regression test for a
    bug fix? Do the assertions mean anything?
-7. **Verify before reporting.** Re-read the code behind each finding. If you
-   cannot confirm it, either drop it or file it under Questions, phrased as a
+7. **Lean.** Code that should not exist or should be smaller: dead code and
+   unused options, a helper the repo already has (name its path), something
+   the standard library or an installed dependency already does, an
+   abstraction with one implementation, near-copies that must change
+   together, a function doing unrelated jobs. Code marked `shortcut: <limit>,
+   <when to upgrade>` is a decision, not a finding.
+8. **Verify before reporting.** Re-read the code behind each finding. When a
+   signature or return value changed, grep every caller, including files
+   outside the diff. Before calling code unused, grep the whole tree, tests
+   and config included. Every finding needs a concrete case; if you cannot
+   confirm it, either drop it or file it under Questions, phrased as a
    question. A confident false positive costs more than a missed nit.
 
 Report in this shape, omitting empty buckets:
@@ -46,7 +55,11 @@ Report in this shape, omitting empty buckets:
 
 ### Verdict
 <Approve / Approve with comments / Request changes> — one or two sentences
+Lean: -<N> lines possible   ← whenever any finding deletes or shrinks code
 ```
+
+Lean findings go under Should fix when the code should not exist or
+duplicates something, under Nits when it is only a shorter form.
 
 State plainly what you did not review: files skipped, behaviour you could not
 verify without running it. Prefer a short review of confirmed findings over a
