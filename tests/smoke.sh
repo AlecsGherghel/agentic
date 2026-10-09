@@ -9,7 +9,7 @@ ck() { if eval "$2"; then echo "  pass  $1"; else echo "  FAIL  $1"; fails=$((fa
 
 export HOME="$SANDBOX" AGENTIC_TOOLS="claude,codex"
 unset AGENTIC_CLAUDE_DIRS AGENTIC_HOOKS
-# Two config dirs: the default one and a discovered project one.
+# Three config dirs: the default, a discovered one, and one opted out.
 mkdir -p "$SANDBOX/.claude" "$SANDBOX/.claude-work"
 echo '{"theme":"dark"}' > "$SANDBOX/.claude/settings.json"
 echo '{"theme":"dark","permissions":{"allow":["Bash(ls:*)"]}}' > "$SANDBOX/.claude-work/settings.json"
@@ -155,7 +155,6 @@ printf 'changed\n' >> "$REPO/a.txt"
 ck "on-stop nudges once"                  'h on-stop.sh stop | grep -q "\"decision\":\"block\""'
 ck "on-stop stays quiet after nudging"    '[ -z "$(h on-stop.sh stop)" ]'
 
-# a clean session must never be nudged
 python3 -c "
 import json,sys,pathlib
 p=pathlib.Path('$SANDBOX/p1-stop2.json')
@@ -316,6 +315,137 @@ ck "debt tags a marker with no trigger"   'printf "%s" "$DEBT" | grep -q "fetch.
 ck "debt ignores prose about markers"     '! printf "%s" "$DEBT" | grep -q README'
 ck "debt summarises the ledger"           'printf "%s" "$DEBT" | grep -q "^2 marker(s), 1 with no trigger.$"'
 ck "debt on a clean tree says so"         'bash "$REPO_ROOT/bin/agentic" debt "$BARE" | grep -q "No shortcut markers."'
+
+echo "== guards see every spelling (audit 2026-10-09)"
+mkdir -p "$SANDBOX/brokenpy"; printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/brokenpy/python3"; chmod +x "$SANDBOX/brokenpy/python3"
+decide() {
+  python3 -c 'import json,sys; print(json.dumps({"session_id":"g5","cwd":sys.argv[2],"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$3" "$REPO" > "$SANDBOX/g5.json"
+  local out
+  case "$1" in
+    nopy)   out="$(AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$2" < "$SANDBOX/g5.json")" ;;
+    badpy)  out="$(PATH="$SANDBOX/brokenpy:$PATH" bash "$REPO_ROOT/hooks/$2" < "$SANDBOX/g5.json")" ;;
+    *)      out="$(bash "$REPO_ROOT/hooks/$2" < "$SANDBOX/g5.json")" ;;
+  esac
+  case "$out" in *'"deny"'*) echo DENY ;; *'"ask"'*) echo ASK ;; "") echo SILENT ;; *) echo OTHER ;; esac
+}
+while IFS='|' read -r mode hook want cmd; do
+  [ -n "$mode" ] || continue
+  got="$(decide "$mode" "$hook.sh" "$(printf '%b' "$cmd")")"
+  ck "$want ${hook#guard-} ${mode#-}: $(printf '%s' "$cmd" | cut -c1-44)" "[ \"$got\" = \"$want\" ]"
+done <<'CASES'
+-|guard-outbound|ASK|git -C ~/code/app push
+-|guard-outbound|ASK|git -C "/Users/a/My Repo" push
+-|guard-outbound|ASK|timeout 30 git push
+-|guard-outbound|ASK|nice -n 5 git push
+-|guard-outbound|ASK|true & git push
+-|guard-outbound|ASK|if true; then git push; fi
+-|guard-outbound|ASK|echo "$(git push)"
+-|guard-outbound|ASK|find . -exec git push \\;
+-|guard-outbound|ASK|cat <<EOF > n.md && git push origin main\nx\nEOF
+-|guard-outbound|ASK|cat <<<foo\ngit push\nfoo
+-|guard-outbound|ASK|gh api repos/o/r/issues/1/comments --field body=hi
+-|guard-outbound|ASK|gh api -XPOST repos/o/r/x
+-|guard-outbound|ASK|gh pr -R o/r comment 1 -b x
+-|guard-outbound|ASK|gh label create bug
+-|guard-outbound|ASK|glab mr approve 3
+-|guard-outbound|ASK|gh api graphql -f query="mutation { x }"
+-|guard-outbound|ASK|curl -X POST https://api.example.com/v1 -d x
+-|guard-outbound|ASK|git send-email 0001.patch
+-|guard-outbound|SILENT|gh pr -R o/r view 3
+-|guard-outbound|SILENT|gh api graphql -f query="{ viewer { login } }"
+-|guard-outbound|SILENT|gh run watch 12
+-|guard-outbound|SILENT|curl -X POST localhost:3000/api -d x
+-|guard-outbound|SILENT|curl https://example.com
+-|guard-git|DENY|git -C . reset --hard
+-|guard-git|DENY|timeout 5 git reset --hard
+-|guard-git|DENY|git clean --force
+-|guard-git|SILENT|git clean -fdn
+-|guard-git|DENY|git branch --delete --force x
+-|guard-git|DENY|git branch -d -f x
+-|guard-git|SILENT|git branch -d x
+-|guard-git|DENY|git checkout -f
+-|guard-git|DENY|git restore --source=HEAD .
+-|guard-git|SILENT|git restore --staged .
+-|guard-git|DENY|git push -fu origin main
+-|guard-git|DENY|git commit -m "x\n\nco-authored-by: A <a@b>"
+-|guard-git|SILENT|git commit -m "Avoid Generated with trailers in hooks"
+badpy|guard-outbound|ASK|git push origin main
+badpy|guard-git|DENY|git reset --hard
+nopy|guard-outbound|ASK|git -C ~/x push
+nopy|guard-outbound|ASK|bash -c "git push"
+nopy|guard-outbound|ASK|gh pr -R o/r comment 1
+nopy|guard-git|DENY|git -C . reset --hard
+CASES
+
+mkdir -p "$DEPS/.agentic"; printf 'hooks:\n  disable:\n    - guard-outbound\n' > "$DEPS/.agentic/harness.yml"
+printf '{"session_id":"g6","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git push"}}' "$DEPS" > "$SANDBOX/g6.json"
+ck "harness.yml cannot disable a guard"   '[ -n "$(bash "$REPO_ROOT/hooks/guard-outbound.sh" < "$SANDBOX/g6.json")" ]'
+printf 'hooks:\n  disable: [format-on-edit, watch-deps]\n' > "$DEPS/.agentic/harness.yml"
+printf '{"dependencies":{"express":"4","left-pad":"1","chalk":"5"}}\n' > "$DEPS/package.json"
+ck "flow-style disable list is honoured"  '[ -z "$(wd pkg)" ]'
+
+pf() { printf '{"session_id":"pf","cwd":"%s","tool_name":"%s","tool_input":{"%s":"%s"}}' "$REPO" "$1" "$2" "$3" > "$SANDBOX/pf.json"
+       bash "$REPO_ROOT/hooks/protect-files.sh" < "$SANDBOX/pf.json"; }
+printf '  - migrations/*\n' > "$SANDBOX/prot"; printf 'protected:\n' >> "$REPO/.agentic/harness.yml"; cat "$SANDBOX/prot" >> "$REPO/.agentic/harness.yml"
+ck "exclude file is editable"             '[ -z "$(pf Edit file_path "$REPO/.git/info/exclude")" ]'
+ck "other .git internals are not"         'pf Edit file_path "$REPO/.git/config" | grep -q deny'
+ck ".envrc is protected"                  'pf Write file_path "$REPO/.envrc" | grep -q deny'
+ck "notebook edits are seen"              'pf NotebookEdit notebook_path "$REPO/.env" | grep -q deny'
+ck "protected glob matches via symlink"   'pf Write file_path "$REPO/migrations/001.sql" | grep -q deny'
+
+U="$SANDBOX/Développement"; git init -q "$U"; mkdir -p "$U/sub"
+printf '{"session_id":"uni","cwd":"%s","hook_event_name":"SessionStart"}' "$U" > "$SANDBOX/u1.json"
+printf '{"session_id":"uni","cwd":"%s/sub","hook_event_name":"CwdChanged"}' "$U" > "$SANDBOX/u2.json"
+bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/u1.json" >/dev/null
+ck "non-ASCII repo keeps its baseline"    '[ -z "$(bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/u2.json")" ]'
+
+echo "== installer edge cases (audit 2026-10-09)"
+H2="$SANDBOX/home2"; mkdir -p "$H2/.claude"
+inst() { HOME="$H2" AGENTIC_TOOLS="${T2:-claude}" bash "$REPO_ROOT/install.sh" "$@" > "$SANDBOX/i2.log" 2>&1; }
+printf '{"theme":"light","model":"opus",}\n' > "$H2/.claude/settings.json"
+ck "invalid settings.json fails install"  '! inst'
+ck "invalid settings.json is untouched"   'grep -q "\"opus\",}" "$H2/.claude/settings.json"'
+printf '{"attribution":{"commit":"x"},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/usr/local/bin/mine.sh"}]}]}}\n' > "$H2/.claude/settings.json"
+printf 'my notes\n' > "$H2/dotfiles.md"; rm -f "$H2/.claude/CLAUDE.md"; ln -s "$H2/dotfiles.md" "$H2/.claude/CLAUDE.md"
+HOME="$H2" node "$REPO_ROOT/lib/settings.mjs" merge "$H2/.claude/settings.json" "$SANDBOX/old agentic" >/dev/null
+inst; inst
+ck "user attribution is kept"             'grep -q "\"commit\": \"x\"" "$H2/.claude/settings.json"'
+ck "entries from a moved repo are gone"   '! grep -q "old agentic" "$H2/.claude/settings.json"'
+ck "hook commands are quoted"             'grep -q "\"command\": \"'"'"'" "$H2/.claude/settings.json"'
+ck "CLAUDE.md symlink survives reinstall" '[ -L "$H2/.claude/CLAUDE.md" ]'
+ck "exactly one import block"             '[ "$(grep -c "# >>> agentic >>>" "$H2/dotfiles.md")" = 1 ]'
+HOME="$H2" AGENTIC_HOOKS=guard-git bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
+HOME="$H2" bash "$REPO_ROOT/bin/agentic" doctor > "$SANDBOX/d2.log" 2>&1
+ck "doctor accepts a deliberate subset"   'grep -q "ok   PreToolUse guard-git.sh" "$SANDBOX/d2.log" && ! grep -q MISS "$SANDBOX/d2.log"'
+inst
+ck "doctor passes --projects through"     'HOME="$H2" bash "$REPO_ROOT/bin/agentic" doctor --projects | grep -q "^Projects:"'
+P4="$SANDBOX/proj4"; git init -q "$P4"; HOME="$H2" node "$REPO_ROOT/lib/projects.mjs" init "$P4" >/dev/null 2>&1
+inst --uninstall --projects
+ck "user hook survives uninstall"         'grep -q mine.sh "$H2/.claude/settings.json"'
+ck "user notes survive uninstall"         'grep -q "my notes" "$H2/dotfiles.md" && ! grep -q agentic "$H2/dotfiles.md"'
+ck "uninstall --projects unmanages"       '[ ! -e "$P4/CLAUDE.local.md" ] && ! HOME="$H2" node "$REPO_ROOT/lib/projects.mjs" list | grep -q proj4'
+ck "empty skills dir removed"             '[ ! -e "$H2/.claude/skills" ]'
+rm "$H2/.claude/CLAUDE.md"; printf '# >>> agentic >>>\n@x\nmy notes\n' > "$H2/.claude/CLAUDE.md"
+inst
+ck "missing end marker: file left alone"  'grep -q "my notes" "$H2/.claude/CLAUDE.md" && grep -q "no .# <<< agentic" "$SANDBOX/i2.log"'
+ck "unknown option is refused"            '! inst --uninstal'
+mkdir -p "$H2/.gemini/commands"; ln -s "$REPO_ROOT/dist/gemini/gone.toml" "$H2/.gemini/commands/gone.toml"
+T2=claude,gemini inst
+ck "dead gemini link pruned"              '[ ! -L "$H2/.gemini/commands/gone.toml" ]'
+H3="$SANDBOX/home3"; mkdir -p "$H3/.claude/projects"
+HOME="$H3" AGENTIC_TOOLS=claude bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
+HOME="$H3" AGENTIC_TOOLS=claude bash "$REPO_ROOT/install.sh" --uninstall >/dev/null 2>&1
+ck "settings.json install created is removed" '[ ! -e "$H3/.claude/settings.json" ]'
+mkdir -p "$SANDBOX/sp ace"; cp -R "$REPO_ROOT/hooks" "$SANDBOX/sp ace/hooks"; echo '{}' > "$SANDBOX/sp.json"
+HOME="$H3" node "$REPO_ROOT/lib/settings.mjs" merge "$SANDBOX/sp.json" "$SANDBOX/sp ace" >/dev/null
+SPCMD="$(python3 -c 'import json,sys; print(next(h["command"] for g in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"] for h in g["hooks"] if "guard-git" in h["command"]))' "$SANDBOX/sp.json")"
+ck "hook path with a space still runs"    'sh -c "$SPCMD" < "$SANDBOX/p1-reset.json" | grep -q deny'
+
+WT="$SANDBOX/wt"; git -C "$REPO" worktree add -q -b wt-branch "$WT" >/dev/null 2>&1
+ck "init works in a worktree"             'node "$REPO_ROOT/lib/projects.mjs" init "$WT" >/dev/null 2>&1 && [ -f "$WT/CLAUDE.local.md" ]'
+ck "worktree excludes are written"        'grep -q "^/.agentic/$" "$(git -C "$WT" rev-parse --path-format=absolute --git-path info/exclude)"'
+P5="$SANDBOX/proj5"; git init -q "$P5"; node "$REPO_ROOT/lib/projects.mjs" update "$P5" --only=exclude >/dev/null 2>&1
+ck "--only=exclude creates no .agentic/"  '[ ! -e "$P5/.agentic" ]'
 
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }

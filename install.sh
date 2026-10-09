@@ -12,6 +12,7 @@ for arg in "$@"; do
     --uninstall) MODE="uninstall" ;;
     --purge)     PURGE=1 ;;
     --projects)  PROJECTS=1 ;;
+    *) echo "unknown option: $arg (use --doctor, --uninstall, --purge, --projects)" >&2; exit 1 ;;
   esac
 done
 
@@ -25,7 +26,6 @@ IMPORT="@$REPO_ROOT/context/AGENTS.md"
 
 want() { case ",$TOOLS," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
-# claude_dirs — every Claude config dir we manage on this machine.
 claude_dirs() {
   if [ -n "${AGENTIC_CLAUDE_DIRS:-}" ]; then printf '%s\n' ${AGENTIC_CLAUDE_DIRS}; return; fi
   local d
@@ -38,8 +38,8 @@ claude_dirs() {
   done
 }
 
-# inherited_skills <dir> — true when <dir>/skills is a symlink (it already
-# points at another managed dir's skills; leave the user's arrangement alone).
+# A skills/ that is a symlink already points at another managed dir's skills;
+# that arrangement is the user's, so leave it alone.
 inherited_skills() { [ -L "$1/skills" ]; }
 
 link_file() {
@@ -52,16 +52,31 @@ link_file() {
   else ln -s "$target" "$link"; fi
 }
 
+# Written with cat, not mv, so a CLAUDE.md that is a symlink into dotfiles
+# stays a symlink. Without both markers the block's extent is unknown, and
+# rewriting would drop whatever follows the begin marker.
+rewrite_block() {
+  local file="$1"; shift
+  awk "$@" "$file" > "$file.agentic.tmp" && cat "$file.agentic.tmp" > "$file"
+  rm -f "$file.agentic.tmp"
+}
+has_block() {
+  grep -qF "$BEGIN" "$1" 2>/dev/null || return 1
+  grep -qF "$END" "$1" && return 0
+  echo "  WARN $1 has '$BEGIN' but no '$END'; left untouched. Fix the markers by hand." >&2
+  return 2
+}
+
 ensure_import() {
-  local file="$1"
+  local file="$1" rc=0
   mkdir -p "$(dirname "$file")"; touch "$file"
-  if grep -qF "$BEGIN" "$file"; then
-    awk -v b="$BEGIN" -v e="$END" -v line="$IMPORT" '
+  has_block "$file" || rc=$?
+  if [ "$rc" = 0 ]; then
+    rewrite_block "$file" -v b="$BEGIN" -v e="$END" -v line="$IMPORT" '
       $0==b {print; print line; skip=1; next}
       $0==e {skip=0; print; next}
-      skip!=1 {print}
-    ' "$file" > "$file.agentic.tmp" && mv "$file.agentic.tmp" "$file"
-  else
+      skip!=1 {print}'
+  elif [ "$rc" = 1 ]; then
     printf '\n%s\n%s\n%s\n' "$BEGIN" "$IMPORT" "$END" >> "$file"
   fi
 }
@@ -97,20 +112,17 @@ purge_dir_links() {
   local dir="$1" link
   [ -d "$dir" ] || return 0
   for link in "$dir"/*; do [ -L "$link" ] && remove_if_ours "$link"; done
-  return 0
+  rmdir "$dir" 2>/dev/null || true
 }
 
 remove_import_block() {
   local file="$1"
-  [ -f "$file" ] || return 0
-  grep -qF "$BEGIN" "$file" || return 0
-  awk -v b="$BEGIN" -v e="$END" '$0==b {skip=1; next} $0==e {skip=0; next} skip!=1 {print}' \
-    "$file" > "$file.agentic.tmp" && mv "$file.agentic.tmp" "$file"
+  [ -f "$file" ] && has_block "$file" || return 0
+  rewrite_block "$file" -v b="$BEGIN" -v e="$END" '$0==b {skip=1; next} $0==e {skip=0; next} skip!=1 {print}'
   echo "  cleaned agentic import from $file"
   grep -q '[^[:space:]]' "$file" || { rm -f "$file"; echo "    $file emptied -> removed"; }
 }
 
-# ---------------------------------------------------------------- doctor ---
 if [ "$MODE" = "doctor" ]; then
   echo "agentic doctor (repo: $REPO_ROOT, tools: $TOOLS)"
   echo "Dependencies:"
@@ -132,7 +144,7 @@ if [ "$MODE" = "doctor" ]; then
       if [ -f "$dir/CLAUDE.md" ] && grep -qF "$BEGIN" "$dir/CLAUDE.md"; then echo "  ok   $dir/CLAUDE.md has agentic import"
       else echo "  MISS $dir/CLAUDE.md import"; fi
       for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && report "$dir/agents/$(basename "$f")"; done
-      node "$REPO_ROOT/lib/settings.mjs" status "$dir/settings.json" "$REPO_ROOT"
+      node "$REPO_ROOT/lib/settings.mjs" status "$dir/settings.json" "$REPO_ROOT" || true
     done < <(claude_dirs)
   fi
   if want codex; then
@@ -156,7 +168,6 @@ if [ "$MODE" = "doctor" ]; then
   exit 0
 fi
 
-# ------------------------------------------------------------- uninstall ---
 if [ "$MODE" = "uninstall" ]; then
   echo "Uninstalling agentic (repo: $REPO_ROOT)"
   while read -r dir; do
@@ -165,28 +176,31 @@ if [ "$MODE" = "uninstall" ]; then
     inherited_skills "$dir" || purge_dir_links "$dir/skills"
     purge_dir_links "$dir/agents"
     remove_import_block "$dir/CLAUDE.md"
-    node "$REPO_ROOT/lib/settings.mjs" remove "$dir/settings.json" "$REPO_ROOT"
+    node "$REPO_ROOT/lib/settings.mjs" remove "$dir/settings.json" "$REPO_ROOT" || FAILED=1
   done < <(claude_dirs)
   purge_dir_links "$CODEX_DIR/skills"
   purge_dir_links "$CODEX_DIR/prompts"
   purge_dir_links "$GEMINI_DIR/commands"
   remove_if_ours "$CODEX_DIR/AGENTS.md"
   remove_import_block "$GEMINI_DIR/GEMINI.md"
+  if [ "$PROJECTS" = "1" ]; then
+    echo "Registered projects:"
+    node "$REPO_ROOT/lib/projects.mjs" remove --all
+  fi
   rm -f "$AGENTIC_HOME/repo"
   if [ "$PURGE" = "1" ]; then rm -rf "$AGENTIC_HOME"; echo "  purged $AGENTIC_HOME"
   elif [ -e "$AGENTIC_HOME/create-pr.defaults.yml" ]; then echo "  kept $AGENTIC_HOME/create-pr.defaults.yml (use --purge to remove)"; fi
-  echo "Done. Project-level .agentic configs in your repos are untouched."
-  exit 0
+  [ "$PROJECTS" = "1" ] || echo "Done. Project-level .agentic configs in your repos are untouched."
+  exit "${FAILED:-0}"
 fi
 
-# ---------------------------------------------------------------- install --
 echo "Installing agentic from $REPO_ROOT (tools: $TOOLS)"
 
 if command -v git >/dev/null 2>&1 && [ ! -d "$REPO_ROOT/.git" ]; then
   ( cd "$REPO_ROOT" && git init -q ) && echo "  initialized git repo"
 fi
 
-node "$REPO_ROOT/lib/build.mjs"   # lints every skill; builds Gemini artifacts
+node "$REPO_ROOT/lib/build.mjs"
 
 if want claude; then
   while read -r dir; do
@@ -202,7 +216,7 @@ if want claude; then
     prune_dead_links "$dir/agents"
     for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && link_file "$f" "$dir/agents/$(basename "$f")"; done
     ensure_import "$dir/CLAUDE.md"
-    node "$REPO_ROOT/lib/settings.mjs" merge "$dir/settings.json" "$REPO_ROOT"
+    node "$REPO_ROOT/lib/settings.mjs" merge "$dir/settings.json" "$REPO_ROOT" || FAILED=1
   done < <(claude_dirs)
 fi
 
@@ -216,6 +230,7 @@ if want codex; then
 fi
 
 if want gemini; then
+  prune_dead_links "$GEMINI_DIR/commands"
   for f in "$REPO_ROOT"/dist/gemini/*.toml; do [ -e "$f" ] && link_file "$f" "$GEMINI_DIR/commands/$(basename "$f")"; done
   ensure_import "$GEMINI_DIR/GEMINI.md"
   echo "  linked Gemini commands"
@@ -233,4 +248,5 @@ if [ ! -f "$AGENTIC_HOME/create-pr.defaults.yml" ]; then
   echo "  installed defaults -> $AGENTIC_HOME/create-pr.defaults.yml"
 fi
 
+if [ -n "${FAILED:-}" ]; then echo "Done, with errors above. Fix them and re-run."; exit 1; fi
 echo "Done. Verify with: $REPO_ROOT/bin/agentic doctor"

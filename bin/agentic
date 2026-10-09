@@ -4,9 +4,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 case "${1:-help}" in
   build)     node "$REPO_ROOT/lib/build.mjs" ;;
-  install)   bash "$REPO_ROOT/install.sh" ;;
+  install)   bash "$REPO_ROOT/install.sh" "${@:2}" ;;
   uninstall) bash "$REPO_ROOT/install.sh" --uninstall "${@:2}" ;;
-  doctor)    bash "$REPO_ROOT/install.sh" --doctor ;;
+  doctor)    bash "$REPO_ROOT/install.sh" --doctor "${@:2}" ;;
   test)      bash "$REPO_ROOT/tests/smoke.sh" ;;
   init)      node "$REPO_ROOT/lib/projects.mjs" init "${@:2}" ;;
   update)    node "$REPO_ROOT/lib/projects.mjs" update "${@:2}" ;;
