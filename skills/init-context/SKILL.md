@@ -71,6 +71,8 @@ protected:                 # globs protect-files.sh will refuse to edit
   - <generated or migrated paths>
 hooks:
   disable: []              # hook names to switch off in this repo
+budget:
+  lines: ~                 # optional; /check warns when a change adds more
 sources:                   # staleness detection — file: sha256 of first 4096 bytes
   package.json: <hash>
 review: .agentic/review.md # optional, project invariants for /review

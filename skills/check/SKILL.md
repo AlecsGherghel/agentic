@@ -1,7 +1,7 @@
 ---
 name: check
 description: Run this project's own lint, type, and test commands from .agentic/harness.yml, fix what fails within a bounded loop, and report the result honestly with real output. Use before claiming work is done, before opening a PR, and whenever the user asks to check, verify, or validate the current changes.
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(cat:*), Read, Edit, Write, Grep, Glob
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*), Bash(cat:*), Read, Edit, Write, Grep, Glob
 ---
 
 # check
@@ -45,6 +45,20 @@ While fixing:
 State plainly which commands ran and what each returned, what you fixed in one
 line each, what is still failing with the **raw output** of the last failure,
 and anything you did not run and why.
+
+End with how much the change grew. The base is the merge base with the
+default branch, or `HEAD` when you are on the default branch:
+
+```
+Growth: +<added> −<removed> lines in <n> files, <k> new files, new dependencies: <names or none>
+```
+
+Take the line counts from `git diff --shortstat <base>`, new files from
+`git status --porcelain` (`??` and `A`) plus `git diff --name-status <base>`
+(`A`), and dependencies from the diff of any package manifest. If
+`budget.lines` in `harness.yml` is set and `<added>` exceeds it, add a line
+saying so. It is a warning, not a failure: say whether the size is needed, or
+what could be cut.
 
 Never report success for a command you did not actually run. If nothing could
 run, say exactly that. "Unverified" is a valid, useful answer.

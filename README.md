@@ -82,6 +82,7 @@ mode, so they hold in auto mode too. Turn any of them off per machine with
 | `guard-git.sh` | before Bash | Refuses `reset --hard`, `clean -f`, `branch -D`, wholesale `checkout -- .` on a dirty tree, force-pushing the default branch, and commit messages carrying a co-author or "Generated with" trailer. `--force-with-lease` on your own branch is fine. |
 | `protect-files.sh` | before Edit / Write | Refuses edits to `.env*` (but not `.env.example`), lockfiles, anything inside `.git/`, and globs listed under `protected` in the repo's harness config. |
 | `format-on-edit.sh` | after Edit / Write | Formats the edited file with the project's own formatter (prettier, biome, ruff, black, gofmt, rustfmt). Silent when none is configured; never blocks. |
+| `watch-deps.sh` | after Edit / Write | When a dependency manifest gains an entry compared with `HEAD`, asks the agent to justify it against the lean-code ladder. Once per dependency per session; never blocks. |
 | `session-context.sh` | session start, directory change | Injects branch, uncommitted work, recent commits, the previous handoff note, and any in-progress track handovers. Records a session baseline outside the repo. |
 | `on-stop.sh` | session end | If the session changed files and no handoff note was written, says so once. Never twice, never when nothing changed. |
 
@@ -120,6 +121,7 @@ build lints its tool grants the same way it lints skills.
 | `agentic update [path…]` | Refresh what the harness owns in registered projects. `--dry-run` previews. |
 | `agentic projects` | List registered projects and whether each has a harness config. |
 | `agentic unmanage <path>` | Stop managing a project, leaving its files in place. |
+| `agentic debt [path]` | List `shortcut:` markers in code, tagging any that name no upgrade trigger. |
 | `agentic doctor --projects` | Verify the install, then every registered project. |
 
 An update **adds** what is missing and never rewrites what you edited. Files we

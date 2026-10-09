@@ -12,6 +12,7 @@ case "${1:-help}" in
   update)    node "$REPO_ROOT/lib/projects.mjs" update "${@:2}" ;;
   projects)  node "$REPO_ROOT/lib/projects.mjs" list ;;
   unmanage)  node "$REPO_ROOT/lib/projects.mjs" remove "${@:2}" ;;
+  debt)      node "$REPO_ROOT/lib/debt.mjs" "${@:2}" ;;
   *)
     cat <<'USAGE'
 usage: agentic <command>
@@ -27,6 +28,7 @@ usage: agentic <command>
                        (--dry-run to preview, --only=shim,exclude,agentic)
   projects             list registered projects
   unmanage <path>      stop managing a project, leaving its files in place
+  debt [path]          list shortcut: markers, flagging any with no upgrade trigger
 USAGE
     ;;
 esac

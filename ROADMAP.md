@@ -526,10 +526,10 @@ risky logic, not fewer. That is why the never-cut list is part of the rule.
       the verdict. `shortcut:`-marked code is a decision, not a finding.
       `/review repo` or `/review <path>` audits instead of a new skill: map
       entry points and flows first, rank, at most 20 findings.
-- [ ] **5.3 Deterministic signals.**
+- [x] **5.3 Deterministic signals.**
       - `hooks/watch-deps.sh` (PostToolUse on Edit/Write): when a dependency
         manifest gains an entry against `HEAD`, ask the agent to justify it
-        against the ladder. Never blocks; once per manifest per session.
+        against the ladder. Never blocks; once per dependency per session.
       - `/check` reports growth since the session baseline: lines added and
         removed, new files, new dependencies. Optional `budget.lines` in
         `harness.yml` turns overruns into a warning.
@@ -546,8 +546,8 @@ risky logic, not fewer. That is why the never-cut list is part of the rule.
       finds, alongside the `/skill-doctor` pass.
 
 **Files:** `context/AGENTS.md`, `skills/{implement,review,check}/SKILL.md`,
-`agents/reviewer.md`, `hooks/watch-deps.sh` (new), `lib/settings.mjs`,
-`bin/agentic`, `tests/smoke.sh`.
+`agents/reviewer.md`, `hooks/{watch-deps.sh,_deps.py}` (new), `lib/debt.mjs`
+(new), `lib/settings.mjs`, `bin/agentic`, `tests/smoke.sh`.
 
 **Done when** a review of a deliberately bloated diff reports its lean
 findings with a concrete case each; adding a dependency in a session

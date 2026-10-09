@@ -132,7 +132,8 @@ Close a session by writing down what the next one needs.
 Run the project's own commands from `.agentic/harness.yml` — quick first, then
 full — fix failures for at most three rounds, and report with real output.
 Never weakens a test to make it pass. "Unverified" is a valid answer when
-nothing could run.
+nothing could run. Ends with a growth line (lines, new files, new
+dependencies), and warns past `budget.lines` when the repo sets one.
 
 ## test
 Reads two or three nearby test files first, then writes tests that match the

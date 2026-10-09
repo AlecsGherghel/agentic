@@ -22,6 +22,7 @@ ck "skills linked in discovered dir"     '[ -L "$SANDBOX/.claude-work/skills/cre
 ck "opted-out dir untouched"             '[ ! -e "$SANDBOX/.claude-ignored/skills" ]'
 ck "conventions imported"                'grep -q "agentic" "$SANDBOX/.claude-work/CLAUDE.md"'
 ck "guard hook registered"               'grep -q "guard-outbound.sh" "$SANDBOX/.claude-work/settings.json"'
+ck "deps hook registered"                'grep -q "watch-deps.sh" "$SANDBOX/.claude-work/settings.json"'
 ck "attribution hidden"                  'grep -q "attribution" "$SANDBOX/.claude/settings.json"'
 ck "pre-existing settings preserved"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agents linked in .claude"            '[ -L "$SANDBOX/.claude/agents/reviewer.md" ]'
@@ -235,6 +236,46 @@ printf 'changed\n' >> "$BARE/f.txt"
 ck "no nudge in a non-onboarded repo"     '[ -z "$(bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/bare-stop.json")" ]'
 mkdir -p "$BARE/.docs"
 ck "nudge once it is onboarded"           'bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/bare-stop.json" | grep -q block'
+
+echo "== lean code (phase 5)"
+DEPS="$SANDBOX/deps-repo"; git init -q -b main "$DEPS"
+printf '{"dependencies":{"express":"4"}}\n' > "$DEPS/package.json"
+printf 'flask==3\n' > "$DEPS/requirements.txt"
+printf 'x\n' > "$DEPS/a.txt"
+( cd "$DEPS" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf '{"dependencies":{"express":"4","left-pad":"1"}}\n' > "$DEPS/package.json"
+printf 'flask==3\nCacheTools>=5 # ttl cache\n' > "$DEPS/requirements.txt"
+printf '{"name":"fresh","dependencies":{"lodash":"4"}}\n' > "$DEPS/new-pkg.json"; mkdir -p "$DEPS/sub"
+printf '{"dependencies":{"lodash":"4"}}\n' > "$DEPS/sub/package.json"
+python3 - "$SANDBOX" "$DEPS" <<'PYEOF'
+import json, pathlib, sys
+d, repo = pathlib.Path(sys.argv[1]), sys.argv[2]
+def post(path, sid="deps-1"):
+    return {"session_id": sid, "cwd": repo, "hook_event_name": "PostToolUse",
+            "tool_name": "Write", "tool_input": {"file_path": f"{repo}/{path}"}}
+for k, p in {"pkg": "package.json", "req": "requirements.txt", "txt": "a.txt", "untracked": "sub/package.json"}.items():
+    (d / f"deps-{k}.json").write_text(json.dumps(post(p)))
+PYEOF
+wd() { bash "$REPO_ROOT/hooks/watch-deps.sh" < "$SANDBOX/deps-$1.json"; }
+ck "new npm dependency is named"          'wd pkg | grep -q "left-pad"'
+ck "existing dependency is not named"     '! wd pkg | grep -q express'
+ck "same dependency is not asked twice"   '[ -z "$(wd pkg)" ]'
+ck "new pip dependency is normalised"     'wd req | grep -q "cachetools"'
+ck "non-manifest edit stays silent"       '[ -z "$(wd txt)" ]'
+ck "manifest new to git stays silent"     '[ -z "$(wd untracked)" ]'
+ck "deps hook never blocks"               '! { wd pkg; wd req; } | grep -q "\"decision\"\|permissionDecision"'
+
+# Split so this file does not show up in its own repo's debt ledger.
+M=short; M="${M}cut:"
+printf '# %s in-memory cache, move to redis past one worker\n' "$M" > "$DEPS/cache.py"
+printf '// %s no retry\n' "$M" > "$DEPS/fetch.js"
+printf 'Mark deferrals with a `shortcut:` comment.\n' > "$DEPS/README.md"
+DEBT="$(bash "$REPO_ROOT/bin/agentic" debt "$DEPS")"
+ck "debt lists a marker with a trigger"   'printf "%s" "$DEBT" | grep -q "cache.py:1  in-memory cache, move to redis past one worker$"'
+ck "debt tags a marker with no trigger"   'printf "%s" "$DEBT" | grep -q "fetch.js:1  no retry  \[no-trigger\]"'
+ck "debt ignores prose about markers"     '! printf "%s" "$DEBT" | grep -q README'
+ck "debt summarises the ledger"           'printf "%s" "$DEBT" | grep -q "^2 marker(s), 1 with no trigger.$"'
+ck "debt on a clean tree says so"         'bash "$REPO_ROOT/bin/agentic" debt "$BARE" | grep -q "No shortcut markers."'
 
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
