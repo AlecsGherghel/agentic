@@ -447,6 +447,13 @@ ck "worktree excludes are written"        'grep -q "^/.agentic/$" "$(git -C "$WT
 P5="$SANDBOX/proj5"; git init -q "$P5"; node "$REPO_ROOT/lib/projects.mjs" update "$P5" --only=exclude >/dev/null 2>&1
 ck "--only=exclude creates no .agentic/"  '[ ! -e "$P5/.agentic" ]'
 
+echo "== conventions size cap"
+CAP="$SANDBOX/capped"; mkdir -p "$CAP"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$CAP/"
+ck "current conventions fit the cap"      'node "$CAP/lib/build.mjs" >/dev/null 2>&1'
+for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
+node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?
+ck "oversized conventions fail the build" '[ "$CAPRC" -ne 0 ] && grep -q "the cap is 120" "$SANDBOX/cap.log"'
+
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'
