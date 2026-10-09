@@ -109,10 +109,8 @@ full details — config, scope, and behavior.
 
 ### Subagents
 
-Linked into every config dir as `agents/`. `reviewer` reviews read-only,
-`verifier` runs the project's checks without editing, `scout` explores a
-codebase and reports conclusions. The build lints their tool grants the same
-way it lints skills.
+Linked into every config dir as `agents/`. `reviewer` reviews read-only. The
+build lints its tool grants the same way it lints skills.
 
 ### Per-project commands
 

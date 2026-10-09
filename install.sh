@@ -84,6 +84,15 @@ remove_if_ours() {
   esac
 }
 
+prune_dead_links() {
+  local link
+  for link in "$1"/*; do
+    [ -L "$link" ] && [ ! -e "$link" ] || continue
+    case "$(readlink "$link")" in "$REPO_ROOT"/*) rm -f "$link"; echo "  removed dead link $link" ;; esac
+  done
+  return 0
+}
+
 purge_dir_links() {
   local dir="$1" link
   [ -d "$dir" ] || return 0
@@ -186,9 +195,11 @@ if want claude; then
     if inherited_skills "$dir"; then
       echo "  skills inherited via $(readlink "$dir/skills") — left as is"
     else
+      prune_dead_links "$dir/skills"
       for d in "$REPO_ROOT"/skills/*/; do [ -d "$d" ] && link_file "${d%/}" "$dir/skills/$(basename "$d")"; done
       echo "  linked skills"
     fi
+    prune_dead_links "$dir/agents"
     for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && link_file "$f" "$dir/agents/$(basename "$f")"; done
     ensure_import "$dir/CLAUDE.md"
     node "$REPO_ROOT/lib/settings.mjs" merge "$dir/settings.json" "$REPO_ROOT"
@@ -197,6 +208,7 @@ fi
 
 if want codex; then
   # Codex 0.134+ reads ~/.codex/skills/<name>/SKILL.md natively.
+  prune_dead_links "$CODEX_DIR/skills"
   for d in "$REPO_ROOT"/skills/*/; do [ -d "$d" ] && link_file "${d%/}" "$CODEX_DIR/skills/$(basename "$d")"; done
   link_file "$REPO_ROOT/context/AGENTS.md" "$CODEX_DIR/AGENTS.md"
   purge_dir_links "$CODEX_DIR/prompts"   # migrate off the old prompt translation

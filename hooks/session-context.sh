@@ -32,6 +32,20 @@ if [ -f "$ROOT/.agentic/context.md" ]; then
 Project context: .agentic/context.md is present — read it before changing code."
 fi
 
+# /init-context records sources: as "file: sha256 of its first 4096 bytes";
+# a stored prefix of any length counts as a match.
+HY="$ROOT/.agentic/harness.yml"
+if [ -f "$HY" ] && { command -v shasum || command -v sha256sum; } >/dev/null 2>&1; then
+  STALE=""
+  while read -r src want; do
+    have="$([ -f "$ROOT/$src" ] && head -c 4096 "$ROOT/$src" | { shasum -a 256 2>/dev/null || sha256sum; })"
+    case "$have" in "$want"*) ;; *) STALE="$STALE $src" ;; esac
+  done < <(sed -n '/^sources:/,/^[^[:space:]#]/p' "$HY" | sed -nE 's/^[[:space:]]+([^:#[:space:]]+):[[:space:]]*"?([0-9a-f]{8,})"?.*/\1 \2/p')
+  [ -n "$STALE" ] && OUT="$OUT
+
+Project config may be stale — changed since .agentic/harness.yml was written:$STALE. Run /init-context --refresh."
+fi
+
 if [ -f "$ROOT/.docs/SESSION.md" ]; then
   OUT="$OUT
 

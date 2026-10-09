@@ -25,7 +25,7 @@ ck "guard hook registered"               'grep -q "guard-outbound.sh" "$SANDBOX/
 ck "attribution hidden"                  'grep -q "attribution" "$SANDBOX/.claude/settings.json"'
 ck "pre-existing settings preserved"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agents linked in .claude"            '[ -L "$SANDBOX/.claude/agents/reviewer.md" ]'
-ck "agents linked in discovered dir"     '[ -L "$SANDBOX/.claude-work/agents/verifier.md" ]'
+ck "agents linked in discovered dir"     '[ -L "$SANDBOX/.claude-work/agents/reviewer.md" ]'
 ck "permission baseline applied"         'grep -q "gh pr create" "$SANDBOX/.claude/settings.json"'
 ck "codex native skill linked"           '[ -L "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
@@ -164,6 +164,14 @@ s=pathlib.Path('$SANDBOX/p1-ss2.json'); e=json.loads(pathlib.Path('$SANDBOX/p1-s
 e['session_id']='sess-clean'; s.write_text(json.dumps(e))"
 h session-context.sh ss2 >/dev/null
 ck "on-stop quiet when nothing changed"   '[ -z "$(h on-stop.sh stop2)" ]'
+
+echo "== staleness of recorded sources"
+mkdir -p "$REPO/.agentic"
+printf 'schema: 1\nsources:\n  a.txt: %s\nhooks:\n  disable: []\n' \
+  "$(head -c 4096 "$REPO/a.txt" | shasum -a 256 | cut -c1-16)" > "$REPO/.agentic/harness.yml"
+ck "fresh sources are not flagged"        '! h session-context.sh sessionstart | grep -q stale'
+printf 'again\n' >> "$REPO/a.txt"
+ck "changed source is flagged"            'h session-context.sh sessionstart | grep -q "stale.*a.txt"'
 
 echo "== segmentation (prose must not look like commands)"
 python3 - "$SANDBOX" "$REPO" <<'PYEOF'
