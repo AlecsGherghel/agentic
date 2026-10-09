@@ -20,7 +20,7 @@ read-only `gh`/`git` sub-commands; nothing grants a push.
 | [`/workon`](#workon) | Scope a ticket (or a plain feature description) into a plan + per-track handover docs | `/workon <ISSUE_KEY_OR_URL \| "description">` |
 | [`/create-pr`](#create-pr) | Create a PR following the repo's conventions | `/create-pr [--reconfigure] [summary]` |
 | [`/new-skill`](#new-skill) | Scaffold a new skill from a questionnaire | `/new-skill [name or description]` |
-| [`/init-context`](#init-context) | Generate/refresh the repo's `AGENTS.md` | `/init-context [--refresh]` |
+| [`/init-context`](#init-context) | Write the repo's local agent context and commands into `.agentic/` | `/init-context [--refresh] [--share]` |
 | [`/address-review`](#address-review) | Apply a PR's review comments | `/address-review [PR number/URL]` |
 | [`/handoff`](#handoff) | Write a handoff note so the next session resumes here | `/handoff` |
 | [`/check`](#check) | Run the project's checks, fix what fails, report honestly | `/check` |
@@ -86,24 +86,20 @@ Bootstrap a new skill so you don't hand-write `SKILL.md` files.
 - **Global scope** → adds it to `skills/` here and re-runs `install.sh`.
 
 ## init-context
-Analyze a repo and write/refresh its `AGENTS.md` so all three tools understand it.
+Write the repo's agent context into `.agentic/`, without adding a tracked file.
 
-- Detects the stack, package manager, and the *real* build/run/test/lint commands
-  (from `package.json`, `Makefile`, CI, …) — verified against files, not guessed.
-- Also mines `git log`, branch names, and any PR template/`CONTRIBUTING.md` for
-  this repo's actual commit format, branch naming, and PR process — written into
-  `AGENTS.md`'s Conventions section so every skill and agent picks them up, not
-  just `create-pr`.
-- Writes `AGENTS.md` (Codex reads it natively) plus one-line import shims in
-  `CLAUDE.md` / `GEMINI.md` so Claude and Gemini pick it up too.
-- `AGENTS.md` is normally committed; `--refresh` updates an existing one.
-- **If a team-owned `AGENTS.md` already exists**, defaults to writing
-  `AGENTS.local.md` instead (never edits the shared file unprompted) — always
-  gitignored via `.git/info/exclude`. Claude/Gemini load it via an extra import
-  line; Codex can't (it reads one context file per directory, never a
-  same-directory companion), so Codex never sees local-only conventions.
-- Refreshing an existing file shows an explicit added/changed/dropped diff
-  before writing, not just a fresh draft — nothing is silently lost.
+- Writes exactly three local-only paths: `.agentic/context.md` (a sourced
+  description of the project), `.agentic/harness.yml` (the check, test and
+  format commands, protected paths, disabled hooks) and a one-line
+  `CLAUDE.local.md` shim. All three are hidden through `.git/info/exclude`.
+- A command is recorded only if it was confirmed to exist; anything unconfirmed
+  is dropped or marked `# unverified`.
+- Mines `git log`, `CONTRIBUTING.md` and PR templates for the repo's commit
+  format and PR process, recorded in the Conventions section.
+- Records `sources:` hashes; the session-start hook flags the config as stale
+  when one of those files changes.
+- `--refresh` shows an added/changed/dropped diff before writing. `--share`
+  writes a tracked `AGENTS.md` instead, only on explicit request.
 
 ## address-review
 Work through a PR's review comments methodically.

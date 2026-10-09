@@ -20,9 +20,12 @@ case "$EXT" in
       "$BIN/prettier" --write "$FILE" >/dev/null 2>&1 && ran="prettier"
     fi ;;
   py)
-    if [ -x "$BIN/ruff" ] || command -v ruff >/dev/null 2>&1; then
+    # Only a formatter the repo opted into: a global one would rewrite whole
+    # files in repos that never used it.
+    PYPROJECT="$ROOT/pyproject.toml"
+    if command -v ruff >/dev/null 2>&1 && { [ -f "$ROOT/ruff.toml" ] || [ -f "$ROOT/.ruff.toml" ] || grep -q '^\[tool\.ruff' "$PYPROJECT" 2>/dev/null; }; then
       ruff format "$FILE" >/dev/null 2>&1 && ran="ruff"
-    elif command -v black >/dev/null 2>&1; then
+    elif command -v black >/dev/null 2>&1 && grep -q '^\[tool\.black' "$PYPROJECT" 2>/dev/null; then
       black -q "$FILE" >/dev/null 2>&1 && ran="black"
     fi ;;
   go)  command -v gofmt   >/dev/null 2>&1 && gofmt -w "$FILE"   >/dev/null 2>&1 && ran="gofmt" ;;

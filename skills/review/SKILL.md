@@ -87,6 +87,9 @@ verification rules below still apply to every finding.
    - merge: near-copies that must change together
    - split: one function doing unrelated jobs. Split by job, never by line
      count.
+   - comments: docstrings, a file header summarising the file, comments that
+     restate the code, banners, narration of the change. Leave a comment that
+     carries a non-obvious why, a constraint or an explicit non-goal.
 
 ## 5. Verify every finding before writing it
 

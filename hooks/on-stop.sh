@@ -59,8 +59,9 @@ json.dump(b, open(p, "w"))
 bits = []
 if n_commits: bits.append(f"{n_commits} new commit(s)")
 if n_dirty: bits.append(f"{n_dirty} uncommitted file(s)")
-print("This session left " + " and ".join(bits) + " in " + os.path.basename(root) +
-      ", and .docs/SESSION.md was not updated. Run /handoff so the next session "
+print(os.path.basename(root) + " now has " + " and ".join(bits) +
+      " since this session started (from here or elsewhere), and .docs/SESSION.md "
+      "was not updated. Run /handoff so the next session "
       "(or the next tool) starts from where you stopped. If the handoff is not "
       "wanted here, say so and finish — this will not ask again.")
 PY

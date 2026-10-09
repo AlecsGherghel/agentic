@@ -34,6 +34,8 @@ if seg '^git[[:space:]]+([-a-zA-Z0-9=/._]+[[:space:]]+)*push' && seg '^git[[:spa
     deny "You are on $DEFAULT and this force-pushes it, rewriting shared history. Switch to a feature branch first."
   fi
 fi
+[ -n "$DEFAULT" ] && seg "^git[[:space:]]+push.*[[:space:]]\+([^[:space:]]*:)?(refs/heads/)?$DEFAULT([[:space:]]|$)" \
+  && deny "A leading + force-pushes $DEFAULT, rewriting history other people have. Push a feature branch instead."
 seg '^git[[:space:]]+push.*--mirror' && deny "A mirror push can delete remote refs. Push the specific branch instead."
 seg '^git[[:space:]]+push.*--delete' && ask  "This deletes a branch on the remote. Confirm the name first."
 
@@ -42,10 +44,12 @@ seg '^git[[:space:]]+reset.*--hard' \
   && deny "That discards uncommitted work irreversibly. Use 'git stash' to set it aside, or reset without the hard flag."
 seg '^git[[:space:]]+clean.*[[:space:]]-[a-zA-Z]*f' \
   && deny "That deletes untracked files for good. List them with the dry-run flag first, then remove only what you mean to."
-seg '^git[[:space:]]+checkout[[:space:]]+--[[:space:]]+\.([[:space:]]|$)' && dirty \
+seg '^git[[:space:]]+checkout[[:space:]]+(--[[:space:]]+)?\.([[:space:]]|$)' && dirty \
   && deny "That throws away every uncommitted change in the tree. Stash them instead if they might matter."
 seg '^git[[:space:]]+restore([[:space:]]+--[a-z]+)*[[:space:]]+\.([[:space:]]|$)' && dirty \
   && deny "That throws away every uncommitted change in the tree. Stash them instead if they might matter."
+seg '^git[[:space:]]+stash[[:space:]]+clear' \
+  && deny "That deletes every stash for good. Drop the specific one you no longer need with 'git stash drop'."
 seg '^git[[:space:]]+branch.*[[:space:]]-D([[:space:]]|$)' \
   && deny "Deleting an unmerged branch loses its commits. Use the lowercase -d, which refuses when the branch is unmerged."
 

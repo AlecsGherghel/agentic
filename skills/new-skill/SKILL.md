@@ -24,7 +24,7 @@ Propose defaults; confirm rather than interrogate. Collect:
    available in every repo on every machine).
 5. **trigger** — user-invoked only, or also model-auto-invoked (default: both).
 6. *(project scope)* **tools** — Claude / Gemini / Codex (default: Claude + Gemini;
-   Codex has no project-level commands — see step 4).
+   Codex has no project-level skills — see step 4).
 7. *(project scope)* **tracking** — commit to the repo (default) or keep it local
    (gitignored).
 
@@ -64,14 +64,15 @@ permissions everywhere else. Expect one permission prompt per command; say what
 it will do before you run it.
 
 - **global scope**: run `bash <repo>/install.sh`. It rebuilds and re-links every
-  skill into all three tools (idempotent). Claude is live immediately; remind the
-  user to reload/restart Gemini and Codex. If they want it on other machines,
+  skill into Claude and Codex, and Gemini too when `AGENTIC_TOOLS` includes it
+  (idempotent). Claude is live immediately; remind the user to restart Codex
+  (and Gemini, if installed). If they want it on other machines,
   remind them to commit + push the agentic repo.
 - **project scope**: run
   `node <repo>/lib/build.mjs compile <project-root>/.claude/skills/<name> <project-root> --tools=<selected>`
   This writes `<project>/.gemini/commands/<name>.toml`. Codex is skipped (no
-  project-level commands) — suggest `global` scope, or add `--codex-user` to drop
-  a user-level Codex prompt.
+  project-level skills) — suggest `global` scope, or add `--codex-user` to copy
+  the skill into `~/.codex/skills/`, where every repo sees it.
 
 If the generator can't be found, fall back to writing the Gemini `.toml` by hand:
 `description = "<desc>"` then a `prompt = '''…'''` literal containing the body with

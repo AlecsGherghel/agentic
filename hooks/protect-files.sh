@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deliberately does NOT tell a harness write from a normal edit: the event
 # carries no skill identity (ROADMAP 1.2). Skills limit their own write paths.
+# Sees only the edit tools: a shell redirect or `sed -i` into .env gets past it.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled protect-files && exit 0

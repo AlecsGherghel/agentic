@@ -237,6 +237,46 @@ ck "no nudge in a non-onboarded repo"     '[ -z "$(bash "$REPO_ROOT/hooks/on-sto
 mkdir -p "$BARE/.docs"
 ck "nudge once it is onboarded"           'bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/bare-stop.json" | grep -q block'
 
+echo "== guard gaps and quieter hooks"
+python3 - "$SANDBOX" "$REPO" <<'PYEOF'
+import json, sys, pathlib
+d, repo = pathlib.Path(sys.argv[1]), sys.argv[2]
+def bash(cmd):
+    return {"session_id": "s3", "cwd": repo, "hook_event_name": "PreToolUse",
+            "tool_name": "Bash", "tool_input": {"command": cmd}}
+cases = {
+    "plusmain":    bash("git push origin +main"),
+    "plusrefspec": bash("git push origin +HEAD:refs/heads/main"),
+    "plusfeature": bash("git push origin +main:feature"),
+    "checkoutdot": bash("git checkout ."),
+    "stashclear":  bash("git stash clear"),
+    "stashlist":   bash("git stash list"),
+    "cwdsame":     {"session_id": "sess-test", "cwd": repo + "/.docs", "hook_event_name": "CwdChanged"},
+}
+for k, v in cases.items():
+    (d / f"gap-{k}.json").write_text(json.dumps(v))
+PYEOF
+gp() { bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/gap-$2.json"; }
+ck "guard-git denies +main refspec"       'gp guard-git.sh plusmain | grep -q deny'
+ck "guard-git denies +src:main refspec"   'gp guard-git.sh plusrefspec | grep -q deny'
+ck "guard-git allows +main:feature"       '[ -z "$(gp guard-git.sh plusfeature)" ]'
+ck "guard-git denies checkout . (dirty)"  'gp guard-git.sh checkoutdot | grep -q deny'
+ck "guard-git denies stash clear"         'gp guard-git.sh stashclear | grep -q deny'
+ck "guard-git silent on stash list"       '[ -z "$(gp guard-git.sh stashlist)" ]'
+BEFORE="$(cat "$SANDBOX/.agentic/sessions/sess-test.json")"
+ck "cwd change in same repo is silent"    '[ -z "$(gp session-context.sh cwdsame)" ]'
+ck "cwd change keeps the baseline"        '[ "$BEFORE" = "$(cat "$SANDBOX/.agentic/sessions/sess-test.json")" ]'
+
+FMT="$SANDBOX/fmt-repo"; git init -q "$FMT"; mkdir -p "$SANDBOX/fakebin"
+printf '#!/bin/sh\ntouch "%s/ruff-ran"\n' "$SANDBOX" > "$SANDBOX/fakebin/ruff"; chmod +x "$SANDBOX/fakebin/ruff"
+printf 'x = 1\n' > "$FMT/m.py"
+printf '{"session_id":"f1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/m.py"}}' "$FMT" "$FMT" > "$SANDBOX/fmt-py.json"
+fm() { PATH="$SANDBOX/fakebin:$PATH" bash "$REPO_ROOT/hooks/format-on-edit.sh" < "$SANDBOX/fmt-py.json" >/dev/null; }
+fm
+ck "global ruff skipped without config"   '[ ! -e "$SANDBOX/ruff-ran" ]'
+printf '[tool.ruff]\n' > "$FMT/pyproject.toml"; fm
+ck "ruff runs when the repo configures it" '[ -e "$SANDBOX/ruff-ran" ]'
+
 echo "== lean code (phase 5)"
 DEPS="$SANDBOX/deps-repo"; git init -q -b main "$DEPS"
 printf '{"dependencies":{"express":"4"}}\n' > "$DEPS/package.json"

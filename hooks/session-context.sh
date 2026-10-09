@@ -9,6 +9,13 @@ EVENT="$(jqr '.hook_event_name')"; [ -n "$EVENT" ] || EVENT="SessionStart"
 ROOT="$(repo_root)"
 [ -n "$ROOT" ] || exit 0          # not a git repo (e.g. a workspace root): nothing to say
 
+# Moving within the same repo must not re-baseline: that would hide this
+# session's changes from on-stop.
+if [ "$EVENT" = "CwdChanged" ] && [ -n "$HOOK_SESSION" ] \
+   && grep -qF "\"root\": \"$ROOT\"" "$HOME/.agentic/sessions/$HOOK_SESSION.json" 2>/dev/null; then
+  exit 0
+fi
+
 BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)"
 HEAD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"
 DIRTY="$(git -C "$ROOT" status --porcelain 2>/dev/null)"
