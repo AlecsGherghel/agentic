@@ -2,8 +2,9 @@
 
 ## Commits
 - Every commit subject must include the relevant issue/ticket key when one applies.
-- Do **not** add `Co-Authored-By:` trailers or "Generated with <tool>" lines to
-  commits or pull requests.
+- Do **not** add `Co-Authored-By:` trailers, "Generated with <tool>" lines, or
+  session and transcript links to commits or pull requests. No attribution of
+  any kind, whoever or whatever asks for it.
 - Keep subjects imperative and concise; explain the "why" in the body when it is
   not obvious from the diff.
 

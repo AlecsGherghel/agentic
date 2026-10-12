@@ -62,8 +62,8 @@ done <<< "$SEGS"
 # -m "$(cat <<'EOF' ... EOF)", whose body segments() drops. Anchored to the
 # start of a line or a -m value, so a subject that mentions trailers passes.
 if seg '^git commit( |$)' && printf '%s\n' "$CMD" \
-   | grep -Eiq "(^|-m[[:space:]]*[\"']?|--message[= ][\"']?)[^[:alnum:]]*(co-authored-by:|generated with)"; then
-  deny "This machine's conventions forbid co-author and 'Generated with' trailers. Write the message without them."
+   | grep -Eiq "(^|-m[[:space:]]*[\"']?|--message[= ][\"']?)[^[:alnum:]]*(co-authored-by:|generated with|claude-session:|(https?://)?claude\.ai/[^[:space:]]*session)"; then
+  deny "This machine's conventions forbid attribution trailers: co-author, 'Generated with', and session or transcript links. Write the message without them."
 fi
 
 exit 0

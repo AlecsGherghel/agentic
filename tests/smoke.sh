@@ -135,6 +135,11 @@ cases = {
     "branchD":    bash("git branch -D feature"),
     "trailer":    bash('git commit -m "fix: x\n\nCo-Authored-By: Someone <a@b.c>"'),
     "heretrailer": bash('git commit -m "$(cat <<\'EOF\'\nfix: x\n\nCo-Authored-By: Someone <a@b.c>\nEOF\n)"'),
+    "sessiontrailer": bash('git commit -m "fix: x\n\nClaude-Session: https://claude.ai/code/session_01ABC"'),
+    "sessionurl":  bash('git commit -m "fix: x\n\nhttps://claude.ai/code/session_01ABC"'),
+    "namesrule":   bash('git commit -m "Forbid session links and attribution trailers"'),
+    "othersession": bash('git commit -m "fix: x\n\nSee https://example.com/sessions/42 for the trace."'),
+    "otherurl":    bash('git commit -m "fix: x\n\nhttps://example.com/sessions/42"'),
     "forcemain":  bash("git push --force origin main"),
     "lease":      bash("git push --force-with-lease origin feature"),
     "gitstatus":  bash("git status --short"),
@@ -157,6 +162,13 @@ ck "guard-git denies clean -fd"           '[ "$(den guard-git.sh clean)" = "1" ]
 ck "guard-git denies branch -D"           '[ "$(den guard-git.sh branchD)" = "1" ]'
 ck "guard-git denies co-author trailer"   '[ "$(den guard-git.sh trailer)" = "1" ]'
 ck "guard-git denies trailer in heredoc"  '[ "$(den guard-git.sh heretrailer)" = "1" ]'
+ck "guard-git denies a session trailer"   '[ "$(den guard-git.sh sessiontrailer)" = "1" ]'
+ck "guard-git denies a bare session link" '[ "$(den guard-git.sh sessionurl)" = "1" ]'
+ck "a subject naming the rule passes"     '[ -z "$(h guard-git.sh namesrule)" ]'
+ck "an unrelated /sessions URL passes"    '[ -z "$(h guard-git.sh othersession)" ]'
+# A bare URL on its own line is the shape the trailer takes, so this is the
+# case that tells a scoped pattern from one that denies any /session link.
+ck "a bare non-Claude URL line passes"    '[ -z "$(h guard-git.sh otherurl)" ]'
 ck "guard-git denies force-push to main"  '[ "$(den guard-git.sh forcemain)" = "1" ]'
 ck "guard-git allows force-with-lease"    '[ -z "$(h guard-git.sh lease)" ]'
 ck "guard-git silent on git status"       '[ -z "$(h guard-git.sh gitstatus)" ]'
