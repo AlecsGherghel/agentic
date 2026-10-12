@@ -72,6 +72,14 @@ cases = {
     "jiraread": {"tool_name": "mcp__plugin_productivity_atlassian__getJiraIssue", "tool_input": {}},
     "slackread": {"tool_name": "mcp__claude_ai_Slack__slack_read_channel", "tool_input": {}},
     "chrome": {"tool_name": "mcp__claude-in-chrome__computer", "tool_input": {}},
+    "prefixread": {"tool_name": "mcp__gateway__splunk_get_search_status", "tool_input": {}},
+    "prefixlist": {"tool_name": "mcp__gateway__splunk_list_indexes", "tool_input": {}},
+    "prefixdel": {"tool_name": "mcp__gateway__splunk_delete_saved_search", "tool_input": {}},
+    "getorcreate": {"tool_name": "mcp__Amplitude__get_or_create_group_types", "tool_input": {}},
+    "noverb": {"tool_name": "mcp__gateway__splunk_indexes", "tool_input": {}},
+    "startread": {"tool_name": "mcp__gateway__splunk_start_search", "tool_input": {}},
+    "startwrite": {"tool_name": "mcp__gateway__start_deploy", "tool_input": {}},
+    "cancelsearch": {"tool_name": "mcp__gateway__splunk_cancel_search", "tool_input": {}},
 }
 for k, v in cases.items():
     (d / f"fix-{k}.json").write_text(json.dumps(v))
@@ -93,6 +101,17 @@ ck "silent on camelCase read tool"       '[ -z "$(g zohoread)" ]'
 ck "silent on jira read"                 '[ -z "$(g jiraread)" ]'
 ck "silent on slack read"                '[ -z "$(g slackread)" ]'
 ck "silent on browser tools"             '[ -z "$(g chrome)" ]'
+# A product prefix (splunk_, ZohoMail_) is not a verb, so the verb may be any
+# word in the name — but a write verb anywhere outranks a later read one.
+ck "silent on a prefixed read tool"      '[ -z "$(g prefixread)" ]'
+ck "silent on a prefixed list tool"      '[ -z "$(g prefixlist)" ]'
+ck "asks on a prefixed delete tool"      '[ -n "$(g prefixdel)" ]'
+ck "write verb beats a later read verb"  '[ -n "$(g getorcreate)" ]'
+ck "asks when no verb is recognised"     '[ -n "$(g noverb)" ]'
+# start and run only say work is beginning, so a read verb elsewhere decides.
+ck "silent on start_search (a read)"     '[ -z "$(g startread)" ]'
+ck "asks on start_deploy (no read verb)" '[ -n "$(g startwrite)" ]'
+ck "asks on cancel_search (a write)"     '[ -n "$(g cancelsearch)" ]'
 
 echo "== phase 1 hooks"
 REPO="$SANDBOX/repo"

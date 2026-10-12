@@ -6,17 +6,29 @@ set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-outbound && exit 0
 
-# Allow-lists of read verbs, not deny-lists of write verbs: a deny-list let
-# calendar invites, Jira comments and `gh label create` through because their
-# verbs were not on it. Leading words that repeat the server name are skipped.
+# A tool name carries a prefix that is not a verb (splunk_, ZohoMail_, amp_),
+# so judging the first word alone made every mcp__gateway__splunk_* read ask.
+# Any word can decide instead, writes first: splunk_delete_saved_search must
+# not pass on the later word "search", and get_or_create must not pass on
+# "get". A name with no verb we know asks.
+#
+# start and run are in neither list on purpose. They only say that something
+# is being kicked off, not whether it writes: splunk_start_search is a read,
+# start_deploy is not. Left unlisted they decide nothing, so the name passes
+# only when it also carries a read verb, and asks otherwise.
+# Space separated, and matched with in_list: a "|" coming from a variable is a
+# literal character to case, not a pattern separator, so these cannot be case
+# patterns.
+WRITE_VERBS='create add new insert delete remove destroy drop purge clear update edit modify set put patch replace rename move copy duplicate send post reply forward comment share invite publish upload import apply execute trigger stop cancel close reopen merge approve reject assign transition schedule archive restore trash untrash star unstar pin unpin flag unflag label unlabel mark unmark subscribe unsubscribe grant revoke authenticate complete manage write save sync rotate reset install uninstall enable disable use'
+READ_VERBS='get list search read query fetch find lookup view browse show describe download export render count status diff log history preview info'
+
+in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
 read_only() {
-  local server="${1#mcp__}" word
-  server="_$(printf '%s' "${server%%__*}" | tr '[:upper:]' '[:lower:]' | tr '-' '_')_"
-  for word in $(printf '%s' "${1##*__}" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]' | tr '_' ' '); do
-    case "$server" in *"_${word}_"*) continue ;; esac
-    case "$word" in get|list|search|read|query|fetch|find|lookup|view|download|export|render) return 0 ;; esac
-    return 1
-  done
+  local words word
+  words="$(printf '%s' "${1##*__}" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]' | tr '_' ' ')"
+  for word in $words; do in_list "$word" "$WRITE_VERBS" && return 1; done
+  for word in $words; do in_list "$word" "$READ_VERBS" && return 0; done
   return 1
 }
 
