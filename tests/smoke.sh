@@ -478,6 +478,38 @@ ck "worktree excludes are written"        'grep -q "^/.agentic/$" "$(git -C "$WT
 P5="$SANDBOX/proj5"; git init -q "$P5"; node "$REPO_ROOT/lib/projects.mjs" update "$P5" --only=exclude >/dev/null 2>&1
 ck "--only=exclude creates no .agentic/"  '[ ! -e "$P5/.agentic" ]'
 
+echo "== growth budget at session end"
+GR="$SANDBOX/grow"; git init -q -b main "$GR"; mkdir -p "$GR/.agentic" "$GR/.docs"
+( cd "$GR" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+: > "$GR/.docs/SESSION.md"
+# Dated ahead so every case below counts as having a fresh handoff, leaving the
+# growth question as the only thing the hook can raise.
+python3 -c 'import os,sys,time; t=time.time()+3600; os.utime(sys.argv[1],(t,t))' "$GR/.docs/SESSION.md"
+gev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$GR" "$2" > "$SANDBOX/gr-$1-$2.json"; }
+gbase() { gev "$1" SessionStart; bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/gr-$1-SessionStart.json" >/dev/null; }
+gstop() { gev "$1" Stop; bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/gr-$1-Stop.json"; }
+glines() { python3 -c "print('line\n'*$1)" > "$GR/$2"; }
+
+printf 'budget:\n  lines: ~\n' > "$GR/.agentic/harness.yml"
+gbase g1; glines 400 big.py
+ck "over the default budget, asks once"   'gstop g1 | grep -q "300-line budget"'
+ck "and stays quiet after asking"         '[ -z "$(gstop g1)" ]'
+rm "$GR/big.py"
+gbase g2; glines 50 small.py
+ck "under the budget, silent"             '[ -z "$(gstop g2)" ]'
+rm "$GR/small.py"
+printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
+gbase g3; glines 40 mid.py
+ck "an explicit budget is honoured"       'gstop g3 | grep -q "10-line budget"'
+rm "$GR/mid.py"
+printf 'budget:\n  lines: 0\n' > "$GR/.agentic/harness.yml"
+gbase g4; glines 400 big.py
+ck "budget 0 switches it off"             '[ -z "$(gstop g4)" ]'
+rm "$GR/big.py"
+printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
+gbase g5; mkdir -p "$GR/.docs/d"; glines 400 .docs/d/note.md
+ck "harness files are not growth"         '[ -z "$(gstop g5)" ]'
+
 echo "== conventions size cap"
 CAP="$SANDBOX/capped"; mkdir -p "$CAP"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$CAP/"
 ck "current conventions fit the cap"      'node "$CAP/lib/build.mjs" >/dev/null 2>&1'

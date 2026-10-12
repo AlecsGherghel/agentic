@@ -73,7 +73,7 @@ except the two guards, which a repo's own files cannot switch off.
 | `format-on-edit.sh` | after Edit / Write | Formats the edited file with the project's own formatter (prettier, biome, ruff, black, gofmt, rustfmt). Silent when none is configured; never blocks. |
 | `watch-deps.sh` | after Edit / Write | When a dependency manifest gains an entry compared with `HEAD`, asks the agent to justify it against the lean-code ladder. Once per dependency per session; never blocks. |
 | `session-context.sh` | session start, directory change | Injects branch, uncommitted work, recent commits, the previous handoff note, and any in-progress track handovers. Records a session baseline outside the repo. |
-| `on-stop.sh` | session end | If the session changed files and no handoff note was written, says so once. Never twice, never when nothing changed. |
+| `on-stop.sh` | session end | Asks once a session when the diff grows past `budget.lines` (300 by default, `0` to switch off), and once when the session changed files without a handoff note. Never twice, never when nothing changed. |
 
 ## Skills
 

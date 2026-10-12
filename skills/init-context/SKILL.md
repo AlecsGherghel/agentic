@@ -74,7 +74,8 @@ hooks:
     # - format-on-edit
 stop_check: false          # true runs check.quick when a session stops, once
 budget:
-  lines: ~                 # optional; /check warns when a change adds more
+  lines: ~                 # ~ or absent = 300; 0 = no budget. /check and the
+                           # stop hook warn when a session adds more
 sources:                   # staleness detection — file: sha256 of first 4096 bytes
   package.json: <hash>
 review: .agentic/review.md # optional, project invariants for /review
