@@ -2,7 +2,7 @@
 name: review
 description: Review a pull request or the current branch against this project's own invariants, then general correctness, tests, and code that should not exist, and report severity-bucketed findings with file:line anchors. With `repo` or a path, audit existing code the same way. Read-only — never edits, comments, or pushes. Use when asked to review a PR, check a branch before opening one, give feedback on proposed changes, audit a codebase, or find bloat and dead code.
 argument-hint: "[PR number or URL, a branch, `repo`, or a path] (defaults to the current branch)"
-allowed-tools: Bash(gh pr view:*), Bash(gh pr diff:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git merge-base:*), Read, Grep, Glob, AskUserQuestion
+allowed-tools: Bash(gh pr view:*), Bash(gh pr diff:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git merge-base:*), Read, Grep, Glob, Agent, AskUserQuestion
 ---
 
 # review
