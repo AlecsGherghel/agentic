@@ -8,7 +8,7 @@ fails=0
 ck() { if eval "$2"; then echo "  pass  $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
 
 export HOME="$SANDBOX" AGENTIC_TOOLS="claude,codex"
-unset AGENTIC_CLAUDE_DIRS AGENTIC_HOOKS
+unset AGENTIC_CLAUDE_DIRS AGENTIC_HOOKS CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR
 # Three config dirs: the default, a discovered one, and one opted out.
 mkdir -p "$SANDBOX/.claude" "$SANDBOX/.claude-work"
 echo '{"theme":"dark"}' > "$SANDBOX/.claude/settings.json"
@@ -80,11 +80,20 @@ cases = {
     "startread": {"tool_name": "mcp__gateway__splunk_start_search", "tool_input": {}},
     "startwrite": {"tool_name": "mcp__gateway__start_deploy", "tool_input": {}},
     "cancelsearch": {"tool_name": "mcp__gateway__splunk_cancel_search", "tool_input": {}},
+    "analyze": {"tool_name": "mcp__datadog__analyze_datadog_logs", "tool_input": {}},
+    "runreport": {"tool_name": "mcp__gateway__mode_run_report", "tool_input": {}},
+    "allowedrun": {"tool_name": "mcp__gateway__mode_run_report", "tool_input": {}, "cwd": str(d / "proj")},
+    "allowedserver": {"tool_name": "mcp__nr__create_dashboard", "tool_input": {}, "cwd": str(d / "proj")},
+    "allowedslack": {"tool_name": "mcp__claude_ai_Slack__slack_send_message", "tool_input": {}, "cwd": str(d / "proj")},
 }
 for k, v in cases.items():
     (d / f"fix-{k}.json").write_text(json.dumps(v))
+(d / "proj/.claude").mkdir(parents=True)
+(d / "proj/.claude/settings.local.json").write_text(json.dumps({"permissions": {"allow": [
+    "mcp__gateway__mode_run_report", "mcp__nr__*", "mcp__claude_ai_Slack"]}}))
 PYEOF
-g() { bash "$REPO_ROOT/hooks/guard-outbound.sh" < "$SANDBOX/fix-$1.json"; }
+# From the sandbox, so a fixture without cwd never reads this repo's .claude/.
+g() { ( cd "$SANDBOX" && bash "$REPO_ROOT/hooks/guard-outbound.sh" < "$SANDBOX/fix-$1.json" ); }
 ck "asks on gh pr comment"               '[ -n "$(g comment)" ]'
 ck "asks on git push"                    '[ -n "$(g push)" ]'
 ck "asks through bash -c"                '[ -n "$(g wrapped)" ]'
@@ -112,6 +121,13 @@ ck "asks when no verb is recognised"     '[ -n "$(g noverb)" ]'
 ck "silent on start_search (a read)"     '[ -z "$(g startread)" ]'
 ck "asks on start_deploy (no read verb)" '[ -n "$(g startwrite)" ]'
 ck "asks on cancel_search (a write)"     '[ -n "$(g cancelsearch)" ]'
+ck "silent on analyze_* (a read)"        '[ -z "$(g analyze)" ]'
+# "Don't ask again" writes an allow rule; the hook has to honour it, except
+# for tools that reach other people.
+ck "asks on run_report when not allowed" '[ -n "$(g runreport)" ]'
+ck "silent on an allowed tool"           '[ -z "$(g allowedrun)" ]'
+ck "silent on an allowed server wildcard" '[ -z "$(g allowedserver)" ]'
+ck "asks on slack send even if allowed"  '[ -n "$(g allowedslack)" ]'
 
 echo "== phase 1 hooks"
 REPO="$SANDBOX/repo"

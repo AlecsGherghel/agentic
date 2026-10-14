@@ -20,16 +20,30 @@ disabled guard-outbound && exit 0
 # literal character to case, not a pattern separator, so these cannot be case
 # patterns.
 WRITE_VERBS='create add new insert delete remove destroy drop purge clear update edit modify set put patch replace rename move copy duplicate send post reply forward comment share invite publish upload import apply execute trigger stop cancel close reopen merge approve reject assign transition schedule archive restore trash untrash star unstar pin unpin flag unflag label unlabel mark unmark subscribe unsubscribe grant revoke authenticate complete manage write save sync rotate reset install uninstall enable disable use'
-READ_VERBS='get list search read query fetch find lookup view browse show describe download export render count status diff log history preview info'
+READ_VERBS='get list search read query fetch find lookup view browse show describe download export render count status diff log history preview info analyze aggregate load check whoami guide inspect validate'
+# These reach other people, so they ask even when permissions.allow has the
+# tool: the outbound rule in context/AGENTS.md wants a yes every time.
+PEOPLE_VERBS='send post reply forward comment share invite publish schedule'
 
 in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
-read_only() {
-  local words word
-  words="$(printf '%s' "${1##*__}" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]' | tr '_' ' ')"
-  for word in $words; do in_list "$word" "$WRITE_VERBS" && return 1; done
-  for word in $words; do in_list "$word" "$READ_VERBS" && return 0; done
+has_verb() {
+  local word
+  for word in $(printf '%s' "${1##*__}" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]' | tr '_' ' '); do
+    in_list "$word" "$2" && return 0
+  done
   return 1
+}
+
+read_only() { ! has_verb "$1" "$WRITE_VERBS" && has_verb "$1" "$READ_VERBS"; }
+
+# A hook's ask fires even after "don't ask again", which only writes an allow
+# rule; without this every unlisted tool asked on every call, forever.
+allowed() {
+  local proj="${CLAUDE_PROJECT_DIR:-$(repo_root)}" f
+  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.local.json"; do
+    [ -f "$f" ] && jq -r '.permissions.allow[]?' "$f" 2>/dev/null
+  done | grep -Fqx -e "$1" -e "${1%__*}" -e "${1%__*}__*"
 }
 
 forge_reads() {
@@ -62,7 +76,9 @@ TOOL="$(jqr '.tool_name')"
 case "$TOOL" in
   mcp__claude-in-chrome__*) exit 0 ;;   # the extension asks per site itself
   mcp__*)
-    read_only "$TOOL" || ask "${TOOL} can act outside this machine. Confirm the target and the content first."
+    read_only "$TOOL" && exit 0
+    has_verb "$TOOL" "$PEOPLE_VERBS" && ask "${TOOL} reaches other people. Confirm the target and the content first."
+    allowed "$TOOL" || ask "${TOOL} can act outside this machine. Confirm the target and the content first. \"Don't ask again\" stops this prompt for it."
     exit 0 ;;
 esac
 
