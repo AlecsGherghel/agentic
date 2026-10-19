@@ -254,9 +254,17 @@ On yes: <push <branch> to <remote>, open PR against <base> | push <default> | me
 On yes: run `/create-pr "<summary>"`; on the default branch, push `<default>`
 to `<remote>` instead (not pre-granted), then `stage: merged`. Say that
 `guard-outbound` still prompts at the push, as the backstop for this same
-decision. Anything but yes → nothing outbound; record it in the Log.
+decision. An answer asking for more work on this task is the front-gate yes
+for that delta: Log `more work — <one line>`, add it to `What you asked`,
+walk `flow.stages` from `implement` to `pr` again, minus skipped ones, over
+the delta only (`implement` as quick does, `/review` on the delta, K/N
+counting the re-walk), nothing outbound, then write and print this gate
+again; with `pr:` set its `On yes:` is `push <branch>`, a merge waits for
+the next gate. A question → answer it and wait here. Unrelated work → say
+so; it is its own `/flow` run. A plain no → nothing outbound; a drop →
+`stage: abandoned`; record either in the Log.
 
-Whatever the answer, then run `/handoff` so `SESSION.md` points at
+After a yes, a no or a drop, run `/handoff` so `SESSION.md` points at
 `REPORT.md`, and `/journal` only when `HISTORY.md`, `JOURNAL.md` or
 `CHANGELOG.local.md` exists at the repo root. Same after every re-entry.
 
