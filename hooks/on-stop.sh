@@ -31,18 +31,18 @@ Fix it, or say you are leaving it red on purpose — this will not ask again."
   fi
 fi
 
-LEAD=""; MIDRUN=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
+LEAD=""; MIDRUN=""; UPDATED=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
 if [ -n "$TASK" ]; then
-  STAGE="$(tfield stage "$TASK")"
+  STAGE="$(tfield stage "$TASK")"; UPDATED="$(tfield updated_at "$TASK")"
   LEAD="Task $(tfield key "$TASK") is at stage $STAGE ($(tfield tier "$TASK") tier). "
-  case "$STAGE" in implementing|checked|reviewed) MIDRUN=1 ;; esac
+  case "$STAGE" in sized|planned|implementing|checked|reviewed|committed) MIDRUN=1 ;; esac
 fi
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" <<'PY' 2>/dev/null
-import json, os, re, subprocess, sys
-p, lead, midrun = sys.argv[1], sys.argv[2], sys.argv[3]
+REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" <<'PY' 2>/dev/null
+import datetime, json, os, re, subprocess, sys
+p, lead, midrun, updated = sys.argv[1:5]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -94,10 +94,17 @@ if comparable and budget and added > budget and not b.get("growth_flagged"):
                  "Say whether that size is needed, or name what could come out — the lean pass "
                  "in /review finds specifics. This will not ask again.")
 
-# Mid-run under /flow a turn ends at every subagent spawn, and /flow runs
-# /handoff itself at its end gate, so the nudge waits and keeps its one shot.
+# From the brief to the end gate a /flow run ends a turn at every subagent
+# spawn and at both gates, and /flow runs /handoff itself after the end gate,
+# so the nudge waits and keeps its one shot for between runs. Only for a task
+# this session advanced: one left at a gate must not silence later sessions.
+try:
+    advanced = datetime.datetime.strptime(updated, "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=datetime.timezone.utc).timestamp() >= int(float(b.get("started", 0)))
+except ValueError:
+    advanced = False
 note = os.path.join(root, ".docs", "SESSION.md")
-if not midrun and not (os.path.exists(note) and os.path.getmtime(note) >= float(b.get("started", 0))) and not b.get("nudged"):
+if not (midrun and advanced) and not (os.path.exists(note) and os.path.getmtime(note) >= float(b.get("started", 0))) and not b.get("nudged"):
     n_commits = len([l for l in git("log", "--oneline", f"{base}..HEAD").splitlines() if l]) if comparable else 0
     bits = []
     if n_commits: bits.append(f"{n_commits} new commit(s)")

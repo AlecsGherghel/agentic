@@ -558,7 +558,7 @@ cases = {
     "nodocs": run({"skill": "check"}, nd),
     "nonrepo": run({"skill": "check"}, "/"),
 }
-for sid in ("s1", "s2", "s3", "sx"):
+for sid in ("s1", "s2", "s3", "s4", "sx"):
     cases[f"start-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "SessionStart"}
     cases[f"stop-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "Stop", "stop_hook_active": False}
 for k, v in cases.items():
@@ -605,12 +605,21 @@ ck "non-repo cwd is a no-op"              'fquiet nonrepo'
 
 git -C "$FX" switch -q -c feat/a
 fctx s2 >/dev/null; : > "$FX/new-a.txt"
+ftask() { printf -- '---\nkey: a\ntier: standard\nstage: %s\nbranch: feat/a\npr: %s\nupdated_at: %s\n---\n## Log\n- t planned\n' "$1" "$2" "$3" > "$FX/.docs/a/TASK.md"; }
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ftask "implementing   # c" null "$NOW"
 ck "mid-run task: no handoff nudge"       'out="$(fl on-stop.sh stop-s2)" && [ -z "$out" ]'
 ck "mid-run task: nudged stays unset"     'grep -q "\"nudged\": false" "$SANDBOX/.agentic/sessions/s2.json"'
-printf -- '---\nkey: a\ntier: standard\nstage: committed\nbranch: feat/a\npr: null\n---\n## Log\n- t planned\n' > "$FX/.docs/a/TASK.md"
+ftask committed null "$NOW"
+ck "end gate: still no handoff nudge"     'out="$(fl on-stop.sh stop-s2)" && [ -z "$out" ]'
+ftask in-pr 7 "$NOW"
 FR="$(freason s2)"
-ck "stop nudge leads with the stage"      'case "$FR" in "Task a is at stage committed (standard tier). "*) true ;; *) false ;; esac'
+ck "stop nudge leads with the stage"      'case "$FR" in "Task a is at stage in-pr (standard tier). "*) true ;; *) false ;; esac'
 ck "stop nudge still asks for /handoff"   'printf "%s" "$FR" | grep -q "Run /handoff"'
+fctx s4 >/dev/null; : > "$FX/new-a2.txt"
+ftask committed null 2020-01-01T00:00:00Z
+FR="$(freason s4)"
+ck "task left at a gate: later session is nudged" 'case "$FR" in "Task a is at stage committed (standard tier). "*) true ;; *) false ;; esac'
 git -C "$FX" switch -q feat/none
 fctx s3 >/dev/null; : > "$FX/new-none.txt"
 FR="$(freason s3)"
