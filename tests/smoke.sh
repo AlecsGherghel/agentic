@@ -605,8 +605,11 @@ ck "non-repo cwd is a no-op"              'fquiet nonrepo'
 
 git -C "$FX" switch -q -c feat/a
 fctx s2 >/dev/null; : > "$FX/new-a.txt"
+ck "mid-run task: no handoff nudge"       'out="$(fl on-stop.sh stop-s2)" && [ -z "$out" ]'
+ck "mid-run task: nudged stays unset"     'grep -q "\"nudged\": false" "$SANDBOX/.agentic/sessions/s2.json"'
+printf -- '---\nkey: a\ntier: standard\nstage: committed\nbranch: feat/a\npr: null\n---\n## Log\n- t planned\n' > "$FX/.docs/a/TASK.md"
 FR="$(freason s2)"
-ck "stop nudge leads with the stage"      'case "$FR" in "Task a is at stage implementing (standard tier). "*) true ;; *) false ;; esac'
+ck "stop nudge leads with the stage"      'case "$FR" in "Task a is at stage committed (standard tier). "*) true ;; *) false ;; esac'
 ck "stop nudge still asks for /handoff"   'printf "%s" "$FR" | grep -q "Run /handoff"'
 git -C "$FX" switch -q feat/none
 fctx s3 >/dev/null; : > "$FX/new-none.txt"

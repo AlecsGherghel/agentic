@@ -31,14 +31,18 @@ Fix it, or say you are leaving it red on purpose — this will not ask again."
   fi
 fi
 
-LEAD=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
-[ -n "$TASK" ] && LEAD="Task $(tfield key "$TASK") is at stage $(tfield stage "$TASK") ($(tfield tier "$TASK") tier). "
+LEAD=""; MIDRUN=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
+if [ -n "$TASK" ]; then
+  STAGE="$(tfield stage "$TASK")"
+  LEAD="Task $(tfield key "$TASK") is at stage $STAGE ($(tfield tier "$TASK") tier). "
+  case "$STAGE" in implementing|checked|reviewed) MIDRUN=1 ;; esac
+fi
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-REASON="$(python3 - "$BASE" "$LEAD" <<'PY' 2>/dev/null
+REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" <<'PY' 2>/dev/null
 import json, os, re, subprocess, sys
-p, lead = sys.argv[1], sys.argv[2]
+p, lead, midrun = sys.argv[1], sys.argv[2], sys.argv[3]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -90,8 +94,10 @@ if comparable and budget and added > budget and not b.get("growth_flagged"):
                  "Say whether that size is needed, or name what could come out — the lean pass "
                  "in /review finds specifics. This will not ask again.")
 
+# Mid-run under /flow a turn ends at every subagent spawn, and /flow runs
+# /handoff itself at its end gate, so the nudge waits and keeps its one shot.
 note = os.path.join(root, ".docs", "SESSION.md")
-if not (os.path.exists(note) and os.path.getmtime(note) >= float(b.get("started", 0))) and not b.get("nudged"):
+if not midrun and not (os.path.exists(note) and os.path.getmtime(note) >= float(b.get("started", 0))) and not b.get("nudged"):
     n_commits = len([l for l in git("log", "--oneline", f"{base}..HEAD").splitlines() if l]) if comparable else 0
     bits = []
     if n_commits: bits.append(f"{n_commits} new commit(s)")
