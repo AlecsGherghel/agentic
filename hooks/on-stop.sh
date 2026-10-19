@@ -49,9 +49,9 @@ fi
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" <<'PY' 2>/dev/null
+REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" <<'PY' 2>/dev/null
 import datetime, json, os, re, subprocess, sys
-p, lead, midrun, updated = sys.argv[1:5]
+p, lead, midrun, updated, hook_dir = sys.argv[1:6]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -102,6 +102,23 @@ if comparable and budget and added > budget and not b.get("growth_flagged"):
                  f"({new} of them new) since this session started, over the {budget}-line budget. "
                  "Say whether that size is needed, or name what could come out — the lean pass "
                  "in /review finds specifics. This will not ask again.")
+
+if not b.get("comments_flagged"):
+    sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
+    sys.path.insert(0, hook_dir)
+    try:
+        import _comments
+        ac, at, bc, bt = _comments.measure(root)
+    except Exception:
+        ac = at = bc = bt = 0   # a broken measure must not cost the handoff nudge below
+    base_share = bc / bt if bt else 0
+    # With no baseline the doubling test is always true, so a share floor stands in for it.
+    if at and ac / at > 2 * base_share and ac - 2 * base_share * at > 10 and (base_share or ac / at >= 0.10):
+        b["comments_flagged"] = True; save = True
+        parts.append(f"Comments are {ac / at:.0%} of the lines added since HEAD ({ac} of {at}), against "
+                     f"{base_share:.0%} in those files at HEAD ({bc} of {bt}). Keep a comment only when "
+                     "the code cannot say it: why the obvious way is wrong, a workaround, an invariant, "
+                     "or a deliberate deviation; delete the rest. This will not ask again.")
 
 # From the brief to the end gate a /flow run ends a turn at every subagent
 # spawn and at both gates, and /flow runs /handoff itself after the end gate,

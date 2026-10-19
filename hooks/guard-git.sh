@@ -66,6 +66,136 @@ if seg '^git commit( |$)' && printf '%s\n' "$CMD" \
   deny "This machine's conventions forbid attribution trailers: co-author, 'Generated with', and session or transcript links. Write the message without them."
 fi
 
+# Read from the raw command: segments() flattens newlines and drops $( )
+# bodies, which is where a multi-line message lives. A function, not $( ) around
+# the heredoc, because bash 3.2 misparses a quoted heredoc inside $( ).
+# shortcut: a commit inside `bash -c "..."` is not parsed; parse that string too if agents start committing that way.
+commit_message_problem() { python3 - "$HOOK_DIR" "$HOOK_CWD" "$CMD" <<'PY'
+import os, re, shlex, sys
+sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
+sys.path.insert(0, sys.argv[1])
+from _segments import ASSIGN, GIT_ARG_OPTS, HEREDOC, WRAPPERS
+cwd, cmd = sys.argv[2], sys.argv[3]
+PUNCT = "();<>|&\n"
+HEREDOC_BODY = re.compile(r"\$\(\s*cat\s+<<-?\s*([\x22\x27]?)(\w+)\1[ \t]*\n(.*?)\n\s*\2\s*\)\s*$", re.S)
+LONG = {"--message": "m", "--file": "F", "--reuse-message": "C", "--reedit-message": "c"}
+
+# A top-level heredoc body is data, not commands, so it is dropped. One inside
+# $( ) is the message itself: kept, but copied without reading its quotes.
+def drop_heredoc_bodies(text):
+    out, stack, pending, i, n = [], [], [], 0, len(text)
+    while i < n:
+        c, top = text[i], (stack[-1] if stack else None)
+        if top == "'":
+            if c == "'": stack.pop()
+        elif c == "\\":
+            out.append(text[i:i + 2]); i += 2; continue
+        elif text.startswith("$(", i):
+            stack.append("("); out.append("$("); i += 2; continue
+        elif top == '"':
+            if c == '"': stack.pop()
+        elif c in "'\"":
+            stack.append(c)
+        elif c == ")" and top == "(":
+            stack.pop()
+        elif text.startswith("<<", i) and not text.startswith("<<<", i) and HEREDOC.match(text, i):
+            m = HEREDOC.match(text, i)
+            pending.append((m.group(3), m.group(1) == "-"))
+            out.append(text[i:m.end()] if stack else " "); i = m.end(); continue
+        elif c == "\n" and pending:
+            out.append(c); i += 1
+            for delim, tabs in pending:
+                while i < n:
+                    end = text.find("\n", i)
+                    end = n if end < 0 else end + 1
+                    line = text[i:end]; i = end
+                    if stack: out.append(line)
+                    if (line.lstrip("\t") if tabs else line).strip() == delim: break
+            pending = []
+            continue
+        out.append(c); i += 1
+    return "".join(out)
+
+def commands(text):
+    lx = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
+    lx.whitespace, lx.whitespace_split = " \t\r", True
+    cur = []
+    for t in lx:
+        if t and all(ch in PUNCT for ch in t):
+            if cur: yield cur
+            cur = []
+        else:
+            cur.append(t)
+    if cur: yield cur
+
+def commits(text):
+    here = cwd
+    for c in commands(text):
+        while c and (ASSIGN.match(c[0]) or c[0] in WRAPPERS or c[0].isdigit()):
+            c = c[1:]
+        if len(c) > 1 and c[0] == "cd":
+            here = os.path.join(here, os.path.expanduser(c[1]))
+        if not c or os.path.basename(c[0]) != "git":
+            continue
+        k, gdir = 1, here
+        while k < len(c) and c[k].startswith("-"):
+            if c[k] == "-C" and k + 1 < len(c):
+                gdir = os.path.join(gdir, os.path.expanduser(c[k + 1]))
+            k += 2 if c[k] in GIT_ARG_OPTS else 1
+        if k < len(c) and c[k] == "commit":
+            yield c[k + 1:], gdir
+
+def message(args, base):
+    parts, i = [], 0
+    while i < len(args):
+        a = args[i]; i += 1
+        if a == "--": break
+        if a.startswith("--"):
+            name, eq, val = a.partition("=")
+            kind = LONG.get(name)
+            if not kind: continue
+        elif a.startswith("-") and len(a) > 1:
+            # -S and -u take an attached optional value, so the rest of the cluster is theirs.
+            j = next((k for k in range(1, len(a)) if a[k] in "mFCcSu"), None)
+            if j is None or a[j] in "Su": continue
+            kind, val, eq = a[j], a[j + 1:], a[j + 1:]
+        else:
+            continue
+        if not eq:
+            val = args[i] if i < len(args) else ""; i += 1
+        if kind in "Cc":
+            return None
+        if kind == "F":
+            # shortcut: -F - reads stdin, which the hook cannot see, so it passes; check in a commit-msg hook if it gets used.
+            if val == "-": return None
+            try: val = open(os.path.join(base, os.path.expanduser(val)), encoding="utf-8", errors="replace").read()
+            except OSError: return None
+        else:
+            m = HEREDOC_BODY.match(val)
+            if m: val = m.group(3)
+        parts.append(val)
+    return "\n\n".join(parts) if parts else None
+
+def problem(text):
+    lines = [l.rstrip() for l in (text or "").splitlines() if l.strip()]
+    why = []
+    if len(lines) > 1: why.append(f"has {len(lines)} non-empty lines")
+    if lines and len(lines[0]) > 72: why.append(f"has a {len(lines[0])}-character subject")
+    return why
+
+try:
+    found = list(commits(drop_heredoc_bodies(cmd)))
+except ValueError:
+    raise SystemExit   # unbalanced quotes leave no message to judge, so the commit goes through
+for args, base in found:
+    why = problem(message(args, base))
+    if why:
+        print("This commit message " + " and ".join(why) + ". Commits on this machine are one subject line"
+              " of at most 72 characters with no body; design notes belong in .docs, not in history.")
+        break
+PY
+}
+
 # The gate reads the task of the repo being committed to (a -C or cd target, else the cwd),
 # resets at every implement line so a more-work pass needs /check and /review again, and
 # skips a stage the project's flow.stages leaves out.
@@ -75,6 +205,8 @@ flow_stages() {
     | sed -E "s/^[[:space:]]*(-|stages:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" | grep -E '^[a-z-]+$'
 }
 if seg '^git commit( |$)'; then
+  WHY="$(commit_message_problem 2>/dev/null)"
+  [ -n "$WHY" ] && deny "$WHY"
   T="$(printf '%s' "$CMD" | sed -nE 's/.*git +-C +([^ ;&|]+).*/\1/p' | head -1)"
   [ -n "$T" ] || T="$(printf '%s' "$CMD" | sed -nE 's/(^|.*[;&|(][[:space:]]*)cd +([^ ;&|)]+).*/\2/p' | head -1)"
   GROOT="$ROOT"; [ -z "$T" ] || GROOT="$(cd "$HOOK_CWD" 2>/dev/null && git -C "$T" rev-parse --show-toplevel 2>/dev/null)"
@@ -83,10 +215,13 @@ if seg '^git commit( |$)'; then
     implementing|checked|reviewed|committed)
       NEED="$(flow_stages "$GROOT")"
       need() { [ -z "$NEED" ] || printf '%s\n' "$NEED" | grep -qx "$1"; }
-      awk -v needc="$(need check && echo 1 || echo 0)" -v needr="$(need review && echo 1 || echo 0)" '
+      # Only the exact line skill-run.sh appends counts: a hand-typed "ran /check — pass" does not.
+      TS='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
+      awk -v needc="$(need check && echo 1 || echo 0)" -v needr="$(need review && echo 1 || echo 0)" \
+          -v ran="^- $TS ran /" '
         BEGIN { c = !needc; r = !needr } /^## Log/ { L = 1; next } !L { next }
-        / step [0-9]+\/[0-9]+ implement( |$)/ { c = !needc; r = !needr; next }
-        / ran \/check( |$)/ { c = 1 } / ran \/review( |$)/ { r = 1 }
+        /^- [^ ]+ (step [0-9]+\/[0-9]+ )?implement/ { c = !needc; r = !needr; next }
+        $0 ~ (ran "check$") { c = 1 } $0 ~ (ran "review$") { r = 1 }
         END { exit !(c && r) }' "$TASK" \
       || deny "Task $(tfield key "$TASK") is open on this branch and its Log has no 'ran /check' and 'ran /review' since the last implement stage. Run /check and /review through the Skill tool first, or close the task (stage: merged or abandoned)." ;;
   esac

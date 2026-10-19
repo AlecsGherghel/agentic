@@ -164,6 +164,11 @@ def bash(cmd, sid="s1"):
 def edit(path):
     return {"session_id": "s1", "cwd": repo, "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_input": {"file_path": path}}
+(d / "msg").mkdir()
+(d / "msg/multi.txt").write_text("Subject\n\nBody line\n")
+(d / "msg/one.txt").write_text("Subject\n")
+def msg(cmd):
+    return dict(bash(cmd), cwd=str(d / "msg"))
 cases = {
     "reset":      bash("git reset --hard HEAD~1"),
     "clean":      bash("git clean -fd"),
@@ -175,6 +180,19 @@ cases = {
     "namesrule":   bash('git commit -m "Forbid session links and attribution trailers"'),
     "othersession": bash('git commit -m "fix: x\n\nSee https://example.com/sessions/42 for the trace."'),
     "otherurl":    bash('git commit -m "fix: x\n\nhttps://example.com/sessions/42"'),
+    "msg2m":       bash('git commit -m "Subject" -m "Body"'),
+    "msgnl":       bash('git commit -m "Subject\n\nBody line"'),
+    "msghere":     bash('git commit -m "$(cat <<\'EOF\'\nSubject\n\nBody line\nEOF\n)"'),
+    "msgfile":     msg("git commit -F multi.txt"),
+    "msgfileone":  msg("git commit -F one.txt"),
+    "msgnofile":   msg("git commit -F missing.txt"),
+    "msg73":       bash('git commit -m "' + "a" * 73 + '"'),
+    "msg72":       bash('git commit -m "' + "a" * 72 + '"'),
+    "msgamend":    bash("git commit --amend --no-edit"),
+    "msgreuse":    bash("git commit -C HEAD"),
+    "msgchain":    bash('git commit -m "One" && git commit -m "Two" -m "Body"'),
+    "msgdoc":      bash('cat > doc.md <<\'EOF2\'\ngit commit -m "S" -m "B"\nEOF2\ngit -C r commit -m "Add doc"'),
+    "msgdocapos":  bash('cat > doc.md <<\'EOF2\'\nDon\'t run git commit -m "S" -m "B"\nEOF2\ngit -C r commit -m "Add doc"'),
     "forcemain":  bash("git push --force origin main"),
     "lease":      bash("git push --force-with-lease origin feature"),
     "gitstatus":  bash("git status --short"),
@@ -204,10 +222,25 @@ ck "guard-git denies trailer in heredoc"  '[ "$(den guard-git.sh heretrailer)" =
 ck "guard-git denies a session trailer"   '[ "$(den guard-git.sh sessiontrailer)" = "1" ]'
 ck "guard-git denies a bare session link" '[ "$(den guard-git.sh sessionurl)" = "1" ]'
 ck "a subject naming the rule passes"     '[ -z "$(h guard-git.sh namesrule)" ]'
-ck "an unrelated /sessions URL passes"    '[ -z "$(h guard-git.sh othersession)" ]'
+# Both have a body, which the one-line rule denies; these check only the trailer rule.
+ck "an unrelated /sessions URL passes"    '! h guard-git.sh othersession | grep -q attribution'
 # A bare URL on its own line is the shape the trailer takes, so this is the
 # case that tells a scoped pattern from one that denies any /session link.
-ck "a bare non-Claude URL line passes"    '[ -z "$(h guard-git.sh otherurl)" ]'
+ck "a bare non-Claude URL line passes"    '! h guard-git.sh otherurl | grep -q attribution'
+ck "guard-git denies a second -m"         '[ "$(den guard-git.sh msg2m)" = "1" ]'
+ck "guard-git denies a newline in -m"     '[ "$(den guard-git.sh msgnl)" = "1" ]'
+ck "guard-git denies a heredoc body"      '[ "$(den guard-git.sh msghere)" = "1" ]'
+ck "the deny gives the line count"        'h guard-git.sh msghere | grep -q "has 2 non-empty lines.*belong in .docs"'
+ck "guard-git denies a multi-line -F file" '[ "$(den guard-git.sh msgfile)" = "1" ]'
+ck "a one-line -F file passes"            '[ -z "$(h guard-git.sh msgfileone)" ]'
+ck "an unreadable -F file passes"         '[ -z "$(h guard-git.sh msgnofile)" ]'
+ck "guard-git denies a 73-char subject"   'h guard-git.sh msg73 | grep -q "73-character subject"'
+ck "a 72-char subject passes"             '[ -z "$(h guard-git.sh msg72)" ]'
+ck "amend --no-edit passes"               '[ -z "$(h guard-git.sh msgamend)" ]'
+ck "a reused message passes"              '[ -z "$(h guard-git.sh msgreuse)" ]'
+ck "the second commit in a chain is checked" '[ "$(den guard-git.sh msgchain)" = "1" ]'
+ck "a heredoc body is not a commit"       '[ -z "$(h guard-git.sh msgdoc)" ]'
+ck "an apostrophe in a heredoc body passes" '[ -z "$(h guard-git.sh msgdocapos)" ]'
 ck "guard-git denies force-push to main"  '[ "$(den guard-git.sh forcemain)" = "1" ]'
 ck "guard-git allows force-with-lease"    '[ -z "$(h guard-git.sh lease)" ]'
 ck "guard-git silent on git status"       '[ -z "$(h guard-git.sh gitstatus)" ]'
@@ -552,6 +585,45 @@ rm "$GR/big.py"
 printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
 gbase g5; mkdir -p "$GR/.docs/d"; glines 400 .docs/d/note.md
 ck "harness files are not growth"         '[ -z "$(gstop g5)" ]'
+rm -rf "$GR/.docs/d"
+
+echo "== comment share at session end"
+CM="$SANDBOX/cmt"; git init -q -b main "$CM"
+( cd "$CM" && printf '# c\nx = 1\n' > m.py && git add m.py && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf 'def f():\n    """doc\n    more"""\n    return "# not a comment"\n' >> "$CM/m.py"
+printf '// a\ncode\n' > "$CM/n.js"; mkdir -p "$CM/.docs"; printf '# x\n' > "$CM/.docs/x.md"
+ck "comment counts use tokenize and HEAD" '[ "$(python3 "$REPO_ROOT/hooks/_comments.py" "$CM")" = "3 6 1 2" ]'
+
+printf 'budget:\n  lines: 0\n' > "$GR/.agentic/harness.yml"
+gcode() { python3 -c "print('# note\n' * $1 + 'x = 1\n' * $2, end='')" > "$GR/$3"; }
+gbase c1; gcode 30 20 heavy.py
+ck "a comment-heavy diff is flagged"      'gstop c1 | grep -q "Comments are 60% of the lines added"'
+ck "and only once a session"              '[ -z "$(gstop c1)" ]'
+rm "$GR/heavy.py"
+gbase c2; gcode 2 48 lean.py
+ck "a lean diff is silent"                '[ -z "$(gstop c2)" ]'
+rm "$GR/lean.py"
+gbase c3; gcode 8 32 small.py
+ck "a new file under the floor is silent" '[ -z "$(gstop c3)" ]'
+rm "$GR/small.py"
+gbase c4; gcode 11 489 long.py
+ck "a new file at 2% comments is silent"  '[ -z "$(gstop c4)" ]'
+rm "$GR/long.py"
+gbase c5; gcode 30 20 SKILL.md
+ck "prose files are not measured"         '[ -z "$(gstop c5)" ]'
+rm "$GR/SKILL.md"
+gbase c6; gcode 12 28 fresh.py
+ck "a new file at 30% comments is flagged" 'gstop c6 | grep -q "Comments are 30% of the lines added"'
+rm "$GR/fresh.py"
+gcode 12 10 keep.py; ( cd "$GR" && git add keep.py && git -c user.email=t@t -c user.name=t commit -qm keep ) >/dev/null 2>&1
+gbase c7; git -C "$GR" mv keep.py moved.py
+ck "a git mv is not new comments"         '[ -z "$(gstop c7)" ]'
+git -C "$GR" mv moved.py keep.py
+cp -R "$REPO_ROOT/hooks" "$SANDBOX/hk"; printf 'def measure(root):\n    raise RuntimeError\n' > "$SANDBOX/hk/_comments.py"
+printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
+gbase c8; glines 400 big.py; gev c8 Stop
+ck "a failing measure keeps other nudges" 'bash "$SANDBOX/hk/on-stop.sh" < "$SANDBOX/gr-c8-Stop.json" | grep -q "over the 10-line budget"'
+rm "$GR/big.py"
 
 echo "== /flow task state"
 FX="$SANDBOX/flow"; git init -q -b main "$FX"
@@ -686,6 +758,12 @@ flog reviewed "$IMPL$CHK$REV"
 ck "commit allowed after check and review" '[ -z "$(fl guard-git.sh commit)" ]'
 flog implementing "$IMPL$CHK$REV- $NOW more work — x\n- $NOW step 1/4 implement — again\n"
 ck "a new implement stage resets the gate" 'fden guard-git.sh commit'
+flog reviewed "$IMPL- $NOW ran /check — pass: all green\n$REV"
+ck "a hand-typed ran /check does not count" 'fden guard-git.sh commit'
+flog reviewed "$CHK$REV- $NOW implemented — x\n"
+ck "an implemented line resets the gate"  'fden guard-git.sh commit'
+flog reviewed "$CHK$REV- $NOW implementing — x\n"
+ck "an implementing line resets the gate" 'fden guard-git.sh commit'
 flog reviewed "$CHK$REV"
 ck "no implement line: check and review anywhere" '[ -z "$(fl guard-git.sh commit)" ]'
 flog in-pr "$IMPL$CHK$REV"
