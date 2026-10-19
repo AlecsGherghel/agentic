@@ -72,6 +72,38 @@ Tracks still open:"
   done <<< "$HANDOVERS"
 fi
 
+TASKS=""; MINE="$(task_for_branch "$ROOT")"
+while IFS= read -r f; do
+  stage="$(tfield stage "$f")"; tier="$(tfield tier "$f")"
+  case "$stage" in ''|merged|abandoned) continue ;; esac
+  case "$stage" in
+    sized) [ "$tier" = quick ] && next=edit || next=/workon ;;
+    planned) next=implement ;; implementing) next=check ;; checked) next=review ;;
+    reviewed) next=commit ;; committed) next=pr ;; in-pr) next=ci ;; ci-red) next=/fix-ci ;;
+    ci-green) next="comments or merge" ;; review-requested) next=/address-review ;;
+    *) next="" ;;
+  esac
+  pr="$(tfield pr "$f")"; case "$pr" in ''|null|'~') pr=none ;; esac
+  line="  ${f#"$ROOT"/} — $(tfield key "$f") · $tier · stage $stage · pr $pr${next:+ · next: $next}"
+  if [ "$tier" = steps ]; then
+    step="$(tfield step "$f")"
+    rows="$(awk -F'|' '/^## Steps/ { s = 1; next } /^## / { s = 0 }
+      s && /^\|/ && $2 !~ /^[[:space:]]*-/ { if (n++) { k = $2; gsub(/^[ \t]+|[ \t]+$/, "", k); print k } }' "$f")"
+    k="$([ -n "$step" ] && printf '%s\n' "$rows" | grep -nxF -- "$step" | head -1 | cut -d: -f1)"
+    [ -n "$k" ] && line="$line · step $k of $(printf '%s\n' "$rows" | grep -c .): $step"
+  elif [ "$f" = "$MINE" ]; then
+    line="$line (this branch)"
+  fi
+  TASKS="$TASKS
+$line"
+done < <(ls -t "$ROOT"/.docs/*/TASK.md 2>/dev/null)
+if [ -n "$TASKS" ]; then
+  OUT="$OUT
+
+Open /flow tasks:$TASKS
+Resume with /flow."
+fi
+
 if [ -n "$HOOK_SESSION" ]; then
   mkdir -p "$HOME/.agentic/sessions"
   python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" <<'PY' 2>/dev/null || true

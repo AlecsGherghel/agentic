@@ -31,11 +31,14 @@ Fix it, or say you are leaving it red on purpose — this will not ask again."
   fi
 fi
 
+LEAD=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
+[ -n "$TASK" ] && LEAD="Task $(tfield key "$TASK") is at stage $(tfield stage "$TASK") ($(tfield tier "$TASK") tier). "
+
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-REASON="$(python3 - "$BASE" <<'PY' 2>/dev/null
+REASON="$(python3 - "$BASE" "$LEAD" <<'PY' 2>/dev/null
 import json, os, re, subprocess, sys
-p = sys.argv[1]
+p, lead = sys.argv[1], sys.argv[2]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -96,7 +99,7 @@ if not (os.path.exists(note) and os.path.getmtime(note) >= float(b.get("started"
     if n_dirty: bits.append(f"{n_dirty} uncommitted file(s)")
     if bits:
         b["nudged"] = True; save = True
-        parts.append(os.path.basename(root) + " now has " + " and ".join(bits) +
+        parts.append(lead + os.path.basename(root) + " now has " + " and ".join(bits) +
                      " since this session started (from here or elsewhere), and .docs/SESSION.md "
                      "was not updated. Run /handoff so the next session (or the next tool) starts "
                      "from where you stopped. If the handoff is not wanted here, say so and finish "

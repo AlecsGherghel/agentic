@@ -61,6 +61,26 @@ seg() { printf '%s\n' "$SEGS" | grep -Eq "$1"; }
 
 repo_root() { git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null; }
 
+tfield() {
+  awk -v k="$1" 'NR==1 { if ($0 !~ /^---[[:space:]]*$/) exit; next }
+    /^---[[:space:]]*$/ { exit }
+    index($0, k ":") == 1 { v = substr($0, length(k) + 2); sub(/^[ \t]+/, "", v); sub(/^#.*$/, "", v)
+      sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "$2" 2>/dev/null
+}
+
+# A goal (tier: steps) never wins: its step's TASK.md owns the branch. A
+# TASK.md with no stage: is not open.
+task_for_branch() {
+  local branch f
+  branch="$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ -n "$branch" ] || return 0
+  while IFS= read -r f; do
+    [ "$(tfield tier "$f")" = steps ] && continue
+    case "$(tfield stage "$f")" in ''|merged|abandoned) continue ;; esac
+    [ "$(tfield branch "$f")" = "$branch" ] && { printf '%s\n' "$f"; return 0; }
+  done < <(ls -t "$1"/.docs/*/TASK.md 2>/dev/null)
+  return 0
+}
+
 # The two guards cannot be switched off from a repo: harness.yml can be
 # committed by anyone, and the agent itself can write it.
 disabled() {

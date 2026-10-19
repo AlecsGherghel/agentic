@@ -31,6 +31,14 @@ ck "permission baseline applied"         'grep -q "gh pr create" "$SANDBOX/.clau
 ck "codex native skill linked"           '[ -L "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
 ck "gemini skipped by default"           '[ ! -d "$SANDBOX/.gemini/commands" ]'
+ck "implementer agent linked"            '[ -L "$SANDBOX/.claude/agents/implementer.md" ]'
+skill_hook() { python3 - "$1" <<'PYEOF'
+import json, sys
+groups = json.load(open(sys.argv[1]))["hooks"].get("PostToolUse", [])
+sys.exit(not any(g.get("matcher") == "Skill" and any(h["command"].endswith("hooks/skill-run.sh'") for h in g["hooks"]) for g in groups))
+PYEOF
+}
+ck "skill-run hook registered on Skill"  'skill_hook "$SANDBOX/.claude-work/settings.json"'
 
 echo "== doctor (installed)"
 bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1
@@ -526,9 +534,116 @@ printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
 gbase g5; mkdir -p "$GR/.docs/d"; glines 400 .docs/d/note.md
 ck "harness files are not growth"         '[ -z "$(gstop g5)" ]'
 
+echo "== /flow task state"
+FX="$SANDBOX/flow"; git init -q -b main "$FX"
+( cd "$FX" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && git switch -q -c feat/g-step-1 ) >/dev/null 2>&1
+mkdir -p "$FX/.docs/a" "$FX/.docs/old" "$FX/.docs/g" "$FX/.docs/g-step-1" "$FX/.docs/notes"
+# Two of these end without a newline: skill-run must supply one before appending.
+printf -- '---\nkey: a\ntier: standard\nstage: implementing   # c\nbranch: feat/a\npr: null\n---\n## Log\n- t planned\n' > "$FX/.docs/a/TASK.md"
+printf -- '---\nkey: old\ntier: standard\nstage: merged\nbranch: feat/g-step-1\npr: 3\n---\n## Log\n' > "$FX/.docs/old/TASK.md"
+printf -- '---\nkey: g\ntier: steps\nstage: planned\nbranch: feat/g-step-1\npr: null\nstep: g-step-2\n---\n## Steps\n| key | stage | branch | pr |\n|---|---|---|---|\n| g-step-1 | in-pr | feat/g-step-1 | 12 |\n| g-step-2 | planned | null | null |\n| g-step-3 | planned | null | null |\n\n## Log\n- t sized' > "$FX/.docs/g/TASK.md"
+printf -- '---\nkey: g-step-1\ntier: standard\nstage: in-pr\nbranch: feat/g-step-1\npr: 12\nparent: g\n---\n## Log\n- t x' > "$FX/.docs/g-step-1/TASK.md"
+printf 'just notes\n' > "$FX/.docs/notes/TASK.md"
+ND="$SANDBOX/flow-nodocs"; git init -q -b main "$ND"
+python3 - "$SANDBOX" "$FX" "$ND" <<'PYEOF'
+import json, sys, pathlib
+d, fx, nd = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+def run(inp, cwd=fx):
+    return {"session_id": "sr", "cwd": cwd, "hook_event_name": "PostToolUse", "tool_name": "Skill", "tool_input": inp}
+cases = {
+    "check":  run({"skill": "check"}),
+    "slash":  run({"skill": "/check"}),
+    "name":   run({"name": "review"}),
+    "empty":  run({}),
+    "nodocs": run({"skill": "check"}, nd),
+    "nonrepo": run({"skill": "check"}, "/"),
+}
+for sid in ("s1", "s2", "s3", "sx"):
+    cases[f"start-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "SessionStart"}
+    cases[f"stop-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "Stop", "stop_hook_active": False}
+for k, v in cases.items():
+    (d / f"fl-{k}.json").write_text(json.dumps(v))
+PYEOF
+fl() { bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/fl-$2.json"; }
+fctx() { fl session-context.sh "start-$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])'; }
+freason() { fl on-stop.sh "stop-$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["reason"])' 2>/dev/null; }
+fhash() { cat "$FX"/.docs/*/TASK.md | shasum; }
+fquiet() { local out; out="$(fl skill-run.sh "$1")" && [ -z "$out" ]; }
+fnoop() { local before; before="$(fhash)"; fquiet "$1" && [ "$before" = "$(fhash)" ]; }
+
+FCTX="$(fctx s1)"
+has() { printf '%s' "$FCTX" | grep -qF -- "$1"; }
+ck "open tasks are listed"                'has "Open /flow tasks:" && has "Resume with /flow."'
+ck "this branch's step is marked"         'has ".docs/g-step-1/TASK.md — g-step-1 · standard · stage in-pr · pr 12 · next: ci (this branch)"'
+ck "goal shows its step position"         'has "g · steps · stage planned · pr none · next: implement · step 2 of 3: g-step-2"'
+ck "stage comment is stripped"            'has "a · standard · stage implementing · pr none · next: check"'
+ck "merged task is not listed"            '! has "old ·"'
+ck "TASK.md with no frontmatter is skipped" '! has ".docs/notes/"'
+
+for t in a old g; do cp "$FX/.docs/$t/TASK.md" "$SANDBOX/fl-$t.copy"; done
+ck "skill-run prints nothing"             'fquiet check'
+ck "skill run is logged on the step"      'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran /check$"'
+ck "missing newline is supplied first"    '[ "$(tail -2 "$FX/.docs/g-step-1/TASK.md" | head -1)" = "- t x" ]'
+ck "other TASK.md files untouched"        'cmp -s "$SANDBOX/fl-a.copy" "$FX/.docs/a/TASK.md" && cmp -s "$SANDBOX/fl-old.copy" "$FX/.docs/old/TASK.md" && cmp -s "$SANDBOX/fl-g.copy" "$FX/.docs/g/TASK.md"'
+fquiet slash
+ck "leading slash is stripped"            '[ "$(grep -cE "^- [0-9T:-]+Z ran /check$" "$FX/.docs/g-step-1/TASK.md")" = 2 ]'
+fquiet name
+ck "tool_input.name is the fallback"      'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran /review$"'
+ck "no skill name, nothing written"       'fnoop empty'
+
+git -C "$FX" switch -q -c feat/none
+ck "no matching branch, nothing written"  'fnoop check'
+git -C "$FX" switch -q feat/g-step-1
+mkdir -p "$FX/.agentic"; printf 'hooks:\n  disable: [skill-run]\n' > "$FX/.agentic/harness.yml"
+ck "skill-run can be disabled"            'fnoop check'
+rm -rf "$FX/.agentic"
+mv "$FX/.docs/g-step-1/TASK.md" "$SANDBOX/fl-step.md"
+ck "a goal or merged task never matches"  'fnoop check'
+mv "$SANDBOX/fl-step.md" "$FX/.docs/g-step-1/TASK.md"
+ck "repo with no .docs is left alone"     'fquiet nodocs && [ ! -e "$ND/.docs" ]'
+ck "non-repo cwd is a no-op"              'fquiet nonrepo'
+
+git -C "$FX" switch -q -c feat/a
+fctx s2 >/dev/null; : > "$FX/new-a.txt"
+FR="$(freason s2)"
+ck "stop nudge leads with the stage"      'case "$FR" in "Task a is at stage implementing (standard tier). "*) true ;; *) false ;; esac'
+ck "stop nudge still asks for /handoff"   'printf "%s" "$FR" | grep -q "Run /handoff"'
+git -C "$FX" switch -q feat/none
+fctx s3 >/dev/null; : > "$FX/new-none.txt"
+FR="$(freason s3)"
+ck "no matching task, no stage line"      'printf "%s" "$FR" | grep -q "Run /handoff" && ! printf "%s" "$FR" | grep -q "is at stage"'
+
+git -C "$FX" switch -q -c feat/x; mkdir -p "$FX/.docs/x"
+printf -- '---\nkey: x\ntier: standard\nbranch: feat/x\n---\n## Log\n' > "$FX/.docs/x/TASK.md"
+ck "stage-less TASK.md gets no skill run" 'fnoop check'
+FCTX="$(fctx sx)"; : > "$FX/new-x.txt"
+ck "stage-less TASK.md is not listed"     '! has ".docs/x/TASK.md"'
+FR="$(freason sx)"
+ck "stage-less TASK.md, no stage line"    'printf "%s" "$FR" | grep -q "Run /handoff" && ! printf "%s" "$FR" | grep -q "is at stage"'
+
+TB="$SANDBOX/flow-tfb"; git init -q -b main "$TB"
+( cd "$TB" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && git switch -q -c feat/t ) >/dev/null 2>&1
+for t in t1:standard t2:standard tg:steps; do
+  mkdir -p "$TB/.docs/${t%%:*}"
+  printf -- '---\nkey: %s\ntier: %s\nstage: planned\nbranch: feat/t\n---\n## Log\n' "${t%%:*}" "${t#*:}" > "$TB/.docs/${t%%:*}/TASK.md"
+done
+touch -t 202601010000 "$TB/.docs/t1/TASK.md"; touch -t 202602010000 "$TB/.docs/t2/TASK.md"; touch -t 202603010000 "$TB/.docs/tg/TASK.md"
+tfb() { bash -c '. "$1/hooks/_common.sh" </dev/null; task_for_branch "$2"' _ "$REPO_ROOT" "$TB"; }
+ck "newest open non-goal task wins"       '[ "$(tfb)" = "$TB/.docs/t2/TASK.md" ]'
+touch -t 202604010000 "$TB/.docs/t1/TASK.md"
+ck "a touched task takes over"            '[ "$(tfb)" = "$TB/.docs/t1/TASK.md" ]'
+git -C "$TB" switch -q -c feat/other
+ck "no task on this branch prints nothing" 'out="$(tfb)" && [ -z "$out" ]'
+
 echo "== conventions size cap"
 CAP="$SANDBOX/capped"; mkdir -p "$CAP"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$CAP/"
 ck "current conventions fit the cap"      'node "$CAP/lib/build.mjs" >/dev/null 2>&1'
+ck "implementer agent has no tools line"  '! grep -q "^tools:" "$CAP/agents/implementer.md"'
+cp "$CAP/agents/implementer.md" "$SANDBOX/implementer.md"
+awk '/^model:/ { print; print "tools: Bash(bash:*)"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+node "$CAP/lib/build.mjs" > "$SANDBOX/impl.log" 2>&1; IMPLRC=$?
+ck "a blanket grant on implementer fails" '[ "$IMPLRC" -ne 0 ] && grep -q "lint agents/implementer.md" "$SANDBOX/impl.log"'
+cp "$SANDBOX/implementer.md" "$CAP/agents/implementer.md"
 for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?
 ck "oversized conventions fail the build" '[ "$CAPRC" -ne 0 ] && grep -q "the cap is 120" "$SANDBOX/cap.log"'
