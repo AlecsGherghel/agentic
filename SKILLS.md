@@ -45,22 +45,27 @@ a plain "fix X" request.
   one PR per step, steps run one at a time).
 - **Front gate**: a brief with tier, plan, tracks and their models, the stages
   that will run and the ones skipped with why (no remote, no `gh`/`glab`, no CI
-  config, work on the default branch). One yes covers the commits.
+  config, work on the default branch), and a `Sized:` line with the scout's
+  file and line counts or why it was skipped. One yes covers the commits.
 - **Middle**: no questions. One line per stage, `step K/N <stage> — <result>`.
   A question a skill would ask takes the plan's default or becomes an open
   item. `/flow` runs `/check`, `/review` and `/commit` itself after the tracks
   return. The `sync` stage runs `/sync-branch` only when the branch is behind
-  its base; a conflict stops the stage and becomes an open item.
+  its base; a conflict stops the stage and becomes an open item. In Claude,
+  `guard-ask` refuses questions mid-run and `guard-git` refuses a commit
+  before `/check` and `/review` ran; `on-stop` blocks an unknown stage or a
+  Log out of order.
 - **End gate**: writes `.docs/<KEY>/REPORT.md` (changes, checks, review,
-  growth, open items) and proposes the exact outbound action: the commits, PR
-  title and body, or a push of the default branch, or a merge. It acts only on
-  yes; `guard-outbound` still prompts at the push. Then `/handoff`, and
-  `/journal` when the repo keeps a journal.
+  growth, an `Agents:` line, open items) and proposes the exact outbound
+  action: the commits, PR title and body, or a push of the default branch, or
+  a merge. It acts only on yes; `guard-outbound` still prompts at the push.
+  Then `/handoff`, and `/journal` when the repo keeps a journal.
 - **State**: `.docs/<KEY>/TASK.md` holds key, tier, stage, branch and PR plus a
   Log. A steps goal has its own `TASK.md` with a `## Steps` table; each step's
-  `TASK.md` names it in `parent:`. The `session-context`, `skill-run` and
-  `on-stop` hooks read them: `skill-run` and `on-stop` use the one whose
-  `branch:` matches, `session-context` lists every open one.
+  `TASK.md` names it in `parent:`. The `session-context`, `skill-run`,
+  `on-stop`, `guard-ask` and `guard-git` hooks read them: all but
+  `session-context` use the one whose `branch:` matches, `session-context`
+  lists every open one, and `skill-run` also logs Agent spawns.
 - **Config**: an optional `flow:` key in `.agentic/harness.yml` sets
   `tracks` (default BE, FE, INFRA, QA), `models` (implementer `sonnet`,
   implementer_high `opus` for `complexity: high`, reviewer `opus`, scout
