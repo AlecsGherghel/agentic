@@ -68,25 +68,31 @@ except the two guards, which a repo's own files cannot switch off.
 | Hook | Runs on | What it does |
 |---|---|---|
 | `guard-outbound.sh` | before Bash / MCP | Asks first for `git push`, any `gh`/`glab` command that is not a read, writing `gh api` calls, `git send-email`, data sent to a non-local host with `curl`/`wget`/`httpie`, and MCP tools that are not reads. Matches each command as it would run, so `bash -c`, `git -C`, `timeout`, `$(…)` and `&&` chains are caught. |
-| `guard-git.sh` | before Bash | Refuses `reset --hard`, forced `clean`, force-deleting a branch, discarding the whole tree with `checkout` or `restore` on a dirty tree, force-pushing the default branch, and commit messages carrying a co-author or "Generated with" trailer. `--force-with-lease` on your own branch is fine. |
+| `guard-git.sh` | before Bash | Refuses `reset --hard`, forced `clean`, force-deleting a branch, discarding the whole tree with `checkout` or `restore` on a dirty tree, force-pushing the default branch, and commit messages carrying a co-author or "Generated with" trailer, or a claude.ai session link. `--force-with-lease` on your own branch is fine. |
 | `protect-files.sh` | before Edit / Write | Refuses edits to `.env*` and `.envrc` (but not `.env.example`), lockfiles, anything inside `.git/` other than `info/exclude`, and globs listed under `protected` in the repo's harness config. |
 | `format-on-edit.sh` | after Edit / Write | Formats the edited file with the project's own formatter (prettier, biome, ruff, black, gofmt, rustfmt). Silent when none is configured; never blocks. |
 | `watch-deps.sh` | after Edit / Write | When a dependency manifest gains an entry compared with `HEAD`, asks the agent to justify it against the lean-code ladder. Once per dependency per session; never blocks. |
-| `session-context.sh` | session start, directory change | Injects branch, uncommitted work, recent commits, the previous handoff note, and any in-progress track handovers. Records a session baseline outside the repo. |
-| `on-stop.sh` | session end | Asks once a session when the diff grows past `budget.lines` (300 by default, `0` to switch off), and once when the session changed files without a handoff note. Never twice, never when nothing changed. |
+| `session-context.sh` | session start, directory change | Injects branch, uncommitted work, recent commits, the previous handoff note, any in-progress track handovers, and open `/flow` tasks with their stage and next step. Records a session baseline outside the repo. |
+| `skill-run.sh` | after Skill | Appends `ran /<skill>` to the Log of the open `.docs/<KEY>/TASK.md` whose `branch:` is the current branch. Silent otherwise. |
+| `on-stop.sh` | every turn end (Stop) | Asks once a session when the diff grows past `budget.lines` (300 by default, `0` to switch off), and once when the session changed files without a handoff note, naming the branch's `/flow` task and its stage in that nudge. Never twice, never when nothing changed. With `stop_check: true` in harness.yml, it also runs the quick check at the session's first turn end, changed or not, and blocks on failure. |
 
 ## Skills
 
 Invoked as `/<name>` in any tool after install. See **[SKILLS.md](SKILLS.md)** for
 full details — config, scope, and behavior.
 
-Fourteen skills cover the loop from `/workon` to `/create-pr`; the table and
-details are in [SKILLS.md](SKILLS.md).
+Skills cover the loop from `/workon` planning through `/create-pr`, then CI fixes
+(`/fix-ci`) and review comments (`/address-review`). `/flow` drives that loop for
+any change: one brief to approve, one line per stage, a report at the end, and a
+push, PR or merge only on an explicit yes there. Every skill still runs alone. The
+table and details are in [SKILLS.md](SKILLS.md).
 
 ### Subagents
 
-Linked into every config dir as `agents/`. `reviewer` reviews read-only. The
-build lints its tool grants the same way it lints skills.
+Linked into every config dir as `agents/`. `reviewer` reviews read-only, on `opus`.
+`implementer` executes one `/workon` track under `/flow`: it edits code and
+writes the track's tests, runs no checks, and inherits the session's tools. The
+build lints agent tool grants the same way it lints skills.
 
 ### Per-project commands
 

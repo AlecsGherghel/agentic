@@ -48,7 +48,8 @@ a human sees them, across five or six parallel projects. Each open phase's
   files, permission allowlists, `create-pr` answers, `.docs/` and every
   tracked file survive an update untouched. Uninstall is equally narrow.
 - **Every skill stays a standalone `/command`**, usable alone, in any order,
-  in any repo. The loop is a composition, not a state machine.
+  in any repo. The loop is a composition; state lives in
+  `.docs/<KEY>/TASK.md`.
 - **Skills degrade gracefully.** No `harness.yml` in a repo means today's
   behavior; verification features activate only when it exists.
 - **Hooks are selectable** per config dir via `AGENTIC_HOOKS` and per repo
@@ -62,11 +63,12 @@ a human sees them, across five or six parallel projects. Each open phase's
 ## The loop
 
 ```
+/flow drives: /workon → /implement ×N → /check → /review → /commit → /sync-branch → /create-pr …
 /workon → /implement → /check → /review → /create-pr → CI → /fix-ci · /address-review → merge
               /sync-branch keeps the branch current        /handoff closes every session
 
 hooks underneath every step:
-  guard-outbound · guard-git · protect-files · format-on-edit · session-context · on-stop
+  guard-outbound · guard-git · protect-files · format-on-edit · watch-deps · session-context · skill-run · on-stop
 ```
 
 ---
@@ -217,13 +219,15 @@ produces one justification prompt; `/check` prints the growth line; and
 
 Secret scan on commit; context trust check for unseen `CLAUDE.md` and
 `.mcp.json` files; permission profiles per config dir; anti-loop hook on
-repeated command failure; cross-config-dir `agentic resume`; per-skill
-model and effort routing; pre-compaction auto-handoff (hook event not
-confirmed). Worktrees: dropped.
+repeated command failure; cross-config-dir `agentic resume`;
+pre-compaction auto-handoff (hook event not confirmed). Worktrees: dropped.
+Model routing is per role instead (implementer, reviewer, scout), set under
+`flow.models` in `harness.yml`.
 
 ## Deliberately out of scope
 
-- No orchestrator or workflow engine in this repo.
+- No workflow engine. `/flow` is a skill that composes the others; its state
+  is a file.
 - No MCP servers shipped here; they are per-project.
 - No Gemini work unless Gemini CLI gets installed.
 - No edits to team-owned files in company repos from hooks or skills.

@@ -6,10 +6,14 @@ any of them as `/<name>` — in any tool, in any repo.
 
 Every skill follows the shared conventions in `context/AGENTS.md`, and the
 hooks in the README's [Guardrails](README.md#guardrails) hold underneath them.
-Skills grant only read-only `gh`/`git` sub-commands; nothing grants a push.
+Skills grant named `gh`/`git` sub-commands only, never a blanket `git` or `gh`.
+Some are writes: `commit`, `create-pr` and `address-review` stage and commit,
+`sync-branch` rebases, `flow` switches branches and stages, `address-review`
+calls `gh api`. Nothing grants a push. The build enforces both.
 
 | Skill | Does | Invoke |
 |-------|------|--------|
+| [`/flow`](#flow) | Drive a change from brief to PR proposal through the other skills | `/flow [ticket \| "description"]` |
 | [`/workon`](#workon) | Scope a ticket (or a plain feature description) into a plan + per-track handover docs | `/workon <ISSUE_KEY_OR_URL \| "description">` |
 | [`/create-pr`](#create-pr) | Create a PR following the repo's conventions | `/create-pr [--reconfigure] [summary]` |
 | [`/new-skill`](#new-skill) | Scaffold a new skill from a questionnaire | `/new-skill [name or description]` |
@@ -27,10 +31,50 @@ Skills grant only read-only `gh`/`git` sub-commands; nothing grants a push.
 
 ---
 
+## flow
+The entry point for any request that changes a repo, from a one-line fix to a
+goal that needs several PRs. It composes the other skills by name and asks
+twice: once at the front, once at the end. The agent starts it on its own for
+a plain "fix X" request.
+
+- **Tiers**, chosen in the brief: **quick** (one concern, no design choice,
+  under about 5 files and 150 lines, no new dependency; no plan docs),
+  **standard** (one PR; `/workon` plans it, one `implementer` subagent per
+  ready track, in parallel; tracks sharing `files:` run in turn), **steps**
+  (more than one PR's worth; `/workon` epic mode writes one folder per step,
+  one PR per step, steps run one at a time).
+- **Front gate**: a brief with tier, plan, tracks and their models, the stages
+  that will run and the ones skipped with why (no remote, no `gh`/`glab`, no CI
+  config, work on the default branch). One yes covers the commits.
+- **Middle**: no questions. One line per stage, `step K/N <stage> — <result>`.
+  A question a skill would ask takes the plan's default or becomes an open
+  item. `/flow` runs `/check`, `/review` and `/commit` itself after the tracks
+  return. The `sync` stage runs `/sync-branch` only when the branch is behind
+  its base; a conflict stops the stage and becomes an open item.
+- **End gate**: writes `.docs/<KEY>/REPORT.md` (changes, checks, review,
+  growth, open items) and proposes the exact outbound action: the commits, PR
+  title and body, or a push of the default branch, or a merge. It acts only on
+  yes; `guard-outbound` still prompts at the push. Then `/handoff`, and
+  `/journal` when the repo keeps a journal.
+- **State**: `.docs/<KEY>/TASK.md` holds key, tier, stage, branch and PR plus a
+  Log. A steps goal has its own `TASK.md` with a `## Steps` table; each step's
+  `TASK.md` names it in `parent:`. The `session-context`, `skill-run` and
+  `on-stop` hooks read them: `skill-run` and `on-stop` use the one whose
+  `branch:` matches, `session-context` lists every open one.
+- **Config**: an optional `flow:` key in `.agentic/harness.yml` sets
+  `tracks` (default BE, FE, INFRA, QA), `models` (implementer `sonnet`,
+  implementer_high `opus` for `complexity: high`, reviewer `opus`, scout
+  `haiku`) and the ordered `stages` (implement, check, review, commit, sync,
+  pr, ci, comments, merge). A `{ skill: <name> }` entry runs that skill at its
+  position. Without the key the defaults apply and the brief says so.
+- **Re-entry**: `/flow` with no argument, or `/loop 10m /flow`, reads CI and
+  review state for the branch's PR and offers the stages after `pr`: `/fix-ci`,
+  `/address-review`, any configured skill, a merge.
+
 ## workon
 Scope a ticket — or a plain feature description when there's no ticket — into
 a local implementation plan and per-track handover docs. Plans only, never
-executes or launches work agents itself.
+launches work itself; `/flow` does, after this skill returns.
 
 - **Ticket mode**: fetches it via `gh` (GitHub) or whichever Jira/Linear MCP
   tool is actually connected; asks which system it's from if ambiguous, or
@@ -46,15 +90,18 @@ executes or launches work agents itself.
 - **Epic mode**: for an epic, or a plan split into numbered steps with their
   own tickets, writes one `.docs/<STEP_KEY>/` per step ticket, each linked to
   the epic plan and naming the earlier steps it requires. `/implement` checks
-  those are done first.
+  those are done first. A free-text goal too big for one PR gets the same
+  split, with step keys `<slug>-step-<N>`.
 - The agent may start it itself, e.g. to turn a plan you just agreed into
   handovers.
 - Grounds scope in the real codebase, then asks clarifying questions —
-  including which tracks (BE/FE/INFRA/QA) actually apply — before writing
-  anything.
+  including which tracks apply — before writing anything. Track names come
+  from `flow.tracks` in `harness.yml`, else from the codebase's shape
+  (BE/FE/INFRA/QA is only the example).
 - Writes `.docs/<KEY>/IMPLEMENTATION_PLAN.md` plus one `HANDOVER_<TRACK>.md`
   per applicable track, each self-contained with status frontmatter (`status`,
-  `depends_on`, `blocked_reason`) and an append-only status log, so a fresh
+  `depends_on`, `blocked_reason`, `files:` globs the track alone edits,
+  including its tests, and `complexity: low | high`) and an append-only status log, so a fresh
   agent session can pick up a single track independently.
 - `.docs/` is kept out of git via `.git/info/exclude`, never the tracked
   `.gitignore`. Re-running on an existing `.docs/<KEY>/` confirms before
@@ -73,7 +120,8 @@ Create a pull request that follows the conventions configured for the current re
 - **Global defaults** — `~/.agentic/create-pr.defaults.yml`; new repos inherit the
   constants and usually only need their issue-key prefix + base branch.
 - **Gate** — always previews and asks before pushing / opening the PR, regardless
-  of the `push` setting.
+  of the `push` setting. Under `/flow`, the end-gate report is that preview and
+  its yes the approval; after opening, the PR number goes into `TASK.md`.
 
 ## new-skill
 Bootstrap a new skill so you don't hand-write `SKILL.md` files.
@@ -92,8 +140,8 @@ Write the repo's agent context into `.agentic/`, without adding a tracked file.
 
 - Writes exactly three local-only paths: `.agentic/context.md` (a sourced
   description of the project), `.agentic/harness.yml` (the check, test and
-  format commands, protected paths, disabled hooks) and a one-line
-  `CLAUDE.local.md` shim. All three are hidden through `.git/info/exclude`.
+  format commands, protected paths, disabled hooks, a commented `flow:` block)
+  and a one-line `CLAUDE.local.md` shim. All three are hidden through `.git/info/exclude`.
 - A command is recorded only if it was confirmed to exist; anything unconfirmed
   is dropped or marked `# unverified`.
 - Mines `git log`, `CONTRIBUTING.md` and PR templates for the repo's commit
@@ -139,15 +187,18 @@ project's conventions, and runs only what it wrote.
 
 ## implement
 The other half of `/workon`. Reads one `HANDOVER_<TRACK>.md`, does the work,
-runs `/check`, appends to the status log, and sets the track's status. Edits
-only its own track's file.
+runs `/check`, `/test` where needed and the `reviewer` subagent, appends to the
+status log, and sets the track's status. Edits only its own track's file.
+**Flow mode**, used by the `implementer` agent under `/flow`: edits and writes
+tests only inside the handover's `files:`, runs no checks or review (`/flow`
+does), and sets `blocked` with a `blocked_reason` instead of asking.
 
 ## review
 Read-only. Anchors the diff to its stated intent, checks the project's own
 invariants from `.agentic/context.md` first, then correctness, then tests,
 then lean (code that should not exist or should be smaller). Every finding
 carries a `file:line` and a concrete case, and is verified before it is
-written. Fans out to the `reviewer` subagent on a wide diff. `/create-pr` runs
+written. Fans out to the `reviewer` subagent (on `opus`) on a wide diff. `/create-pr` runs
 it before the push gate. `/review repo` or `/review <path>` audits existing
 code instead of a diff: maps it first, ranks, at most 20 findings.
 

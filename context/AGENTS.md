@@ -33,6 +33,8 @@ contradicts them.
 
 ## How to work
 - Plan before non-trivial edits; say what you are about to change and why.
+- A request that changes the repo runs step by step through `/flow`: a brief
+  first, one readable line per stage, a report last.
 - Run the project's checks before calling anything done. Report failures with
   their real output — never imply a check ran when it did not.
 - Smallest change that solves the problem. No drive-by refactoring.
