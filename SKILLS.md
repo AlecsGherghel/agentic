@@ -113,7 +113,7 @@ launches work itself; `/flow` does, after this skill returns.
 Create a pull request that follows the conventions configured for the current repo.
 
 - **Self-configuring** — first run in a repo asks setup questions (issue-key
-  pattern, commit/PR format, co-author policy, base branch, draft/labels/reviewers,
+  pattern, commit/PR format, base branch, draft/labels/reviewers,
   push, tool) and saves them to `<repo>/.agentic/create-pr.local.yml`, kept out of
   git via `.git/info/exclude` (no tracked files touched). Later runs read the saved
   config and skip the questions. `--reconfigure` re-runs setup.
