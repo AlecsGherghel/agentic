@@ -76,6 +76,8 @@ Derive the **issue key**:
 - If `required` is true and no key is found, stop and ask the user for one.
   Never invent a key.
 
+Under `/flow`, the base is the one its end gate named.
+
 ## 4. Pre-flight: check and review before anything is committed
 
 In this order:
@@ -89,7 +91,12 @@ In this order:
 
 Say plainly if either step was skipped and why.
 
+When `/flow` runs this skill after its end-gate yes in this turn, skip this
+section: check and review already ran.
+
 ## 4b. Commit
+
+Under `/flow`, as above, skip this section when nothing is uncommitted.
 
 - If there are uncommitted changes, commit them with `/commit`, passing the
   summary. It applies `commit.format` and the issue key from this config.
@@ -104,6 +111,10 @@ Before any outward-facing step, show a preview and get explicit permission —
 - the branch, the commit(s) to be pushed, and the target base branch;
 - the PR title and body, plus draft / labels / reviewers.
 
+When `/flow` runs this skill after its end-gate yes in this turn, that report
+was the preview and the yes is the approval; do not ask again. A `TASK.md`
+alone never counts as approval.
+
 Only after the user approves:
 - When `push` is true, push the branch to `remote`, setting upstream if needed.
 - Open the PR with the configured `tool`:
@@ -113,6 +124,9 @@ Only after the user approves:
   - `glab` → the equivalent `glab mr create` flags.
   - `none` → print the exact title, body, and the command the user should run.
 - Report the resulting PR/MR URL.
+- When a `TASK.md` matches the current branch, re-read it and use Edit to set
+  `pr: <number>`, `stage: in-pr` and `updated_at` and append a Log line;
+  never rewrite it whole.
 
 If the user declines, stop without pushing or opening the PR; the commit stays local.
 

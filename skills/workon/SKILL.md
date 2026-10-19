@@ -1,16 +1,16 @@
 ---
 name: workon
-description: Scope a ticket (GitHub issue, Jira, or Linear), an epic split into steps, or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track (BE/FE/INFRA/QA) handover docs so independent agent sessions can pick up each track later. Builds on an existing plan document such as PLAN.md instead of re-asking what it already decides. Use when the user runs "/workon <ticket>" or "/workon <description>", asks to start planning/scoping a ticket, epic, or feature, or wants an agreed plan turned into handovers for /implement.
+description: Plan a change without making it. Scope a ticket (GitHub issue, Jira, or Linear), an epic split into steps, or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track handover docs (track names from flow.tracks or the codebase) for /flow or /implement to execute. Builds on an existing plan document such as PLAN.md instead of re-asking what it already decides. Use when the user runs "/workon <ticket>" or "/workon <description>", or asks only to plan, scope or write handovers for a ticket, epic, or feature. A request to make a change goes to /flow, which runs this skill when the task needs a plan.
 argument-hint: "<ISSUE_KEY_OR_URL | \"feature description\">"
-allowed-tools: Bash(gh issue view:*), Bash(gh repo view:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch
+allowed-tools: Bash(gh issue view:*), Bash(gh repo view:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch, Agent
 ---
 
 # workon
 
 Scope a ticket or a free-text feature description, clarify what's actually
 being asked, and produce a local implementation plan plus per-track handover
-docs. This skill only plans — it never executes or launches work agents
-itself.
+docs. This skill only plans: it never launches work itself; `/flow` does,
+after this skill returns.
 
 ## 1. Identify the ticket or feature
 
@@ -28,9 +28,10 @@ description — a ticket isn't required.
   kebab-case slug you derive from the description (3-5 words, e.g.
   `dark-mode-toggle`) — propose it during step 4 and let the user override it
   before anything gets written.
-- **Epic mode**: the ticket is an epic, or the plan found in step 3 is split
-  into numbered steps with their own ticket keys. Planning covers every step;
-  step 6 writes one folder per step ticket.
+- **Epic mode**: the ticket is an epic, the plan found in step 3 is split
+  into numbered steps with their own ticket keys, or a free-text goal is too
+  big for one PR. Planning covers every step; step 6 writes one folder per
+  step.
 - If no argument was given, ask: "Give me a ticket reference (GitHub/Jira/
   Linear), or describe the feature/task in a sentence or two."
 
@@ -58,7 +59,9 @@ Skip this step entirely in feature mode — there's nothing to fetch.
 Before planning, do a quick read/grep pass over the areas the ticket or
 feature touches (existing endpoints, components, infra configs, tests) so the
 plan reflects what's really there, not just the ticket text or description. A
-short Explore-style pass is enough — don't do a full audit.
+short pass is enough — don't do a full audit. It may run as the built-in
+`Explore` agent with `model` set to `flow.models.scout` from
+`.agentic/harness.yml` (default `haiku`).
 
 Look for a plan that already exists: a file named in `$ARGUMENTS` or in the
 conversation, or a `PLAN.md` / `.docs/**/PLAN*.md` that mentions the `KEY`.
@@ -69,11 +72,12 @@ again, and check its claims about the code in the same pass.
 ## 4. Clarify before writing anything
 
 Identify what's ambiguous or missing: edge cases, non-functional requirements,
-and — importantly — **which tracks actually apply** (not every ticket/feature
-touches all four of BE/FE/INFRA/QA). With an existing plan, ask only what it
-leaves open; in epic mode, also confirm the step to ticket mapping. Ask via
-AskUserQuestion. Do not create
-any files until this is resolved.
+and — importantly — **which tracks actually apply**. Take the track names from
+`flow.tracks` in `.agentic/harness.yml` when present, otherwise propose them
+from the codebase's shape (e.g. BE, FE, INFRA, QA); not every ticket touches
+every track. With an existing plan, ask only what it leaves open; in epic
+mode, also confirm the step list and its ticket mapping when there is one.
+Ask via AskUserQuestion. Do not create any files until this is resolved.
 
 In **feature mode**, go further — there's no ticket to fall back on, so
 explicitly confirm the problem being solved, expected behavior, and
@@ -104,15 +108,17 @@ Otherwise create `<repo-root>/.docs/<KEY>/` and write:
   plan, link it at the top and summarise rather than copy it — it stays the
   source of the overall decisions.
 
-- **`HANDOVER_<TRACK>.md`** (one per applicable track only — `BE`, `FE`,
-  `INFRA`, `QA`), each self-contained enough that a fresh agent with zero
-  conversation context can execute from it alone. Start with frontmatter:
+- **`HANDOVER_<TRACK>.md`** (one per applicable track), each self-contained
+  enough that a fresh agent with zero conversation context can execute from
+  it alone. Start with frontmatter:
   ```yaml
   ---
   track: BE
   status: not_started   # not_started | in_progress | blocked | done
   depends_on: []         # other track names this one is blocked on
   blocked_reason: null
+  files: []   # path globs this track alone edits
+  complexity: low   # low | high; high runs on the stronger model
   updated_at: <ISO date>
   ---
   ```
@@ -121,21 +127,25 @@ Otherwise create `<repo-root>/.docs/<KEY>/` and write:
   any interface/contract this track exposes or consumes (so a dependent track
   never needs to read another track's full context), that track's definition
   of done, and an empty `## Status Log` section for append-only dated updates.
+  `files:` includes the test paths the track must write. Keep it a
+  single-line list (`/flow` greps it); tracks whose `files:` overlap will run
+  one after another.
 
-**Epic mode**: write one `<repo-root>/.docs/<STEP_KEY>/` per step ticket, each
-with its own plan and handovers as above. Steps that share a ticket share its
-folder, with the plan listing them in order and the checklists keeping that
-order. A step with no ticket of its own uses `<EPIC_KEY>-step-<N>`. Each
-step's `IMPLEMENTATION_PLAN.md` opens with `Step <N> of <M>` of the epic, a link
-to the epic plan, and a `Requires:` line naming the folders of earlier steps
-it builds on (or `none`).
+**Epic mode**: write one `<repo-root>/.docs/<STEP_KEY>/` per step, each with
+its own plan and handovers as above. Steps that share a ticket share its folder,
+with the plan listing them in order and the checklists keeping that order. A
+step with no ticket of its own uses `<KEY>-step-<N>`, `KEY` being the epic
+ticket's key or, for a free-text goal, its slug. Each step's
+`IMPLEMENTATION_PLAN.md` opens with `Step <N> of <M>` of the epic, a link to
+the epic plan, and a `Requires:` line naming the folders of earlier steps it
+builds on (or `none`).
 
 ## 7. Hand off
 
 Report which files were created and where. Tell the user how to resume each
 track independently later, e.g.:
 
-> Open a session in this repo and say: "pick up `.docs/<KEY>/HANDOVER_BE.md`."
+> Open a session in this repo and say: "pick up `.docs/<KEY>/HANDOVER_<TRACK>.md`."
 
 In epic mode, list the step folders in order and say to finish one step's
 tracks before starting the next.
@@ -147,8 +157,8 @@ tracks before starting the next.
   mutable status file multiple agents write to; an aggregate view, if wanted,
   is produced by reading all the handover files, not by maintaining shared
   state.
-- This skill never launches BE/FE/INFRA/QA work itself — planning and
-  execution are deliberately separate steps.
+- This skill never launches work itself; `/flow` does, after this skill
+  returns.
 - A vague ticket or feature description is not a license to invent scope —
   when in doubt, ask (step 4) rather than assume.
 - Feature mode has no external ticket to reconcile against later. If one gets

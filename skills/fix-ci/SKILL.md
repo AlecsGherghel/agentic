@@ -11,8 +11,9 @@ Turn a red pipeline into a local, understood, fixed failure. Never push.
 
 ## 0. Inputs
 
-Arguments: $ARGUMENTS — a PR number, a run URL, or nothing for the current
-branch's PR.
+Arguments: $ARGUMENTS — a PR number, a run URL, or nothing. With nothing, use
+`pr:` from the `.docs/*/TASK.md` whose `branch:` is the current branch, else
+the current branch's PR.
 
 ## 1. Find what failed
 

@@ -10,8 +10,9 @@ allowed-tools: Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api:*), Bash(git 
 Pull the open review feedback on a PR and work through it methodically.
 
 ## 1. Identify the PR
-From $ARGUMENTS take a PR number or URL if given; otherwise use the PR for the
-current branch: `gh pr view --json number,headRefName,baseRefName,url,title`.
+From $ARGUMENTS take a PR number or URL if given; otherwise `pr:` from the
+`.docs/*/TASK.md` whose `branch:` is the current branch; otherwise the PR for
+the current branch: `gh pr view --json number,headRefName,baseRefName,url,title`.
 
 ## 2. Collect the feedback
 Gather both summaries and inline (line) comments:
@@ -32,6 +33,10 @@ Let them adjust: drop items, add detail, or override your call. For ambiguous it
 or ones you'd push back on, use AskUserQuestion. Do not start editing until the
 user confirms. Never blindly comply with a comment.
 
+When `/flow` runs this skill after its re-entry front-gate yes in this turn,
+that yes confirmed the plan; proceed without asking again. A `TASK.md` alone
+never counts as confirmation.
+
 ## 5. Apply the agreed changes
 Make each confirmed edit, matching the surrounding code style; keep changes scoped
 to what was agreed. Then show a concise summary (and diff) of what changed.
@@ -50,6 +55,9 @@ the repo's format and issue key and refuses on red checks. **Do not push yet.**
 Show what will be pushed (branch + the new commits) and ask for explicit
 permission. Push to the PR branch **only after the user approves**. If they
 decline, leave the commits local and tell them.
+
+When `/flow` runs this skill, stop after the commit: the push is proposed at
+its end gate.
 
 ## 8. Close the loop
 - **Do not post anything to the PR unless the user asks for it in this

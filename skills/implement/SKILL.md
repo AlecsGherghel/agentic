@@ -79,6 +79,20 @@ when you are stuck, and say exactly what would unblock it.
 Say what was implemented, what the checks returned, what changed in the
 handover, and what remains. Do not commit unless asked; `/commit` does that.
 
+## Flow mode
+
+When the prompt says "flow mode" (the `implementer` agent under `/flow`), these
+rules override the steps above:
+- Run no `/check`, no `/test` and no `reviewer`; `/flow` does that after every
+  track returns. Write the tests the track asks for without running them.
+- Never ask. Where step 0, 1 or 3 would ask or stop, set `status: blocked`
+  with a `blocked_reason` and stop.
+- Edit only paths matching the handover's `files:`; tests go where `files:`
+  puts them.
+- `done` means every task is implemented and its tests are written; log
+  "Verified: none run (flow mode; /flow checks)".
+- No `/handoff`.
+
 ## Notes
 - **Single writer per file**: your track's handover is yours alone.
 - Interface changes that other tracks consume are the one thing to surface
