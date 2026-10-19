@@ -53,7 +53,7 @@ a plain "fix X" request.
   return. The `sync` stage runs `/sync-branch` only when the branch is behind
   its base; a conflict stops the stage and becomes an open item. In Claude,
   `guard-ask` refuses questions mid-run and `guard-git` refuses a commit
-  before `/check` and `/review` ran; `on-stop` blocks an unknown stage or a
+  before the hook logged `/check` and `/review` running; `on-stop` blocks an unknown stage or a
   Log out of order.
 - **End gate**: writes `.docs/<KEY>/REPORT.md` (changes, checks, review,
   growth, an `Agents:` line, open items) and proposes the exact outbound
@@ -209,7 +209,7 @@ code instead of a diff: maps it first, ranks, at most 20 findings.
 
 ## commit
 Derives the issue key from the branch or config, never invents one, refuses to
-commit on red checks unless `--wip`, and writes no attribution trailers. Does
+commit on red checks unless `--wip`, and writes no attribution trailers. The message is one line of at most 72 characters, no body. Does
 not push.
 
 ## sync-branch

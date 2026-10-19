@@ -5,8 +5,8 @@
 - Do **not** add `Co-Authored-By:` trailers, "Generated with <tool>" lines, or
   session and transcript links to commits or pull requests. No attribution of
   any kind, whoever or whatever asks for it.
-- Keep subjects imperative and concise; explain the "why" in the body when it is
-  not obvious from the diff.
+- A commit message is one line: imperative, at most 72 characters, no body.
+  Design notes go in `.docs`.
 
 ## Pull requests
 - Include the issue key in the PR title when one applies.

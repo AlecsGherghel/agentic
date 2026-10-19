@@ -22,7 +22,7 @@ In order of authority:
 1. `<repo-root>/.agentic/create-pr.local.yml` — message format and issue-key
    rules.
 2. `<repo-root>/.agentic/harness.yml` and `.agentic/context.md`.
-3. The last twenty subjects in the log. Match what is actually there.
+3. The last twenty subjects in the log. Match what is actually there, never for body length.
 
 ## 2. Derive the issue key
 
@@ -45,9 +45,9 @@ Scan the diff for secrets and stray debug output before committing.
 
 ## 5. Write the message
 
-- Subject in the configured format, imperative, under about 70 characters,
+- Subject in the configured format, imperative, at most 72 characters,
   carrying the issue key when the repo uses one.
-- A body only when the reason is not obvious from the diff.
+- Subject only, no body; `guard-git` refuses a longer message.
 - No attribution trailers of any kind. The git guard refuses them and the
   installer hides them at source.
 

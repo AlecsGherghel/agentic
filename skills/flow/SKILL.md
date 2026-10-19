@@ -165,8 +165,9 @@ Walk `flow.stages` in order, minus skipped ones, up to `pr`'s proposal (`ci`, `c
 - `check`: run `/check`. Pass → `stage: checked`. Still red → record the command and a real
   output excerpt, skip to the end gate.
 - `review`: run `/review` on the branch diff, fanning out on `reviewer` with `model:
-  flow.models.reviewer`. Fix every Blocking finding, re-run `/check` if code changed, `stage:
-  reviewed`. Should-fix and Lean go in the report.
+  flow.models.reviewer`. Fix every Blocking finding and apply comment-only Lean findings
+  (docstrings, restating comments, banners, narration); re-run `/check` if code changed, `stage:
+  reviewed`. Should-fix and structural Lean go in the report.
 - `commit`: per done track (quick: once) `git add` its changed files inside its `files:` and
   `/commit "<summary>"`, then one `/commit` for the rest outside blocked tracks (shared review
   fixes); the uncommittable and a blocked track's edits are Open items. `stage: committed`. In
