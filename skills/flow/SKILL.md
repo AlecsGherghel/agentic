@@ -2,7 +2,7 @@
 name: flow
 description: Entry point for any request that changes files in a repo (code, config, docs or tests), from a one-line fix to a multi-PR goal. Prints a short brief and waits for one yes, runs each stage (plan, implement, check, review, commit, sync, PR) showing one line per stage, and ends with a report and the exact push or PR proposal. Use whenever the user asks to fix, change, add, remove, rename, refactor or configure something, or runs /flow; with no argument it resumes this branch's task. Not for questions, explanations or reviews that change nothing.
 argument-hint: "[ticket | \"description\"] (none resumes this branch's task)"
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git remote:*), Bash(git merge-base:*), Bash(git switch:*), Bash(git fetch:*), Bash(git add:*), Bash(gh pr view:*), Bash(gh pr checks:*), Bash(which:*), Bash(bin/agentic debt:*), Bash(agentic debt:*), Read, Write, Edit, Grep, Glob, Agent
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git remote:*), Bash(git merge-base:*), Bash(git switch:*), Bash(git fetch:*), Bash(git add:*), Bash(gh pr view:*), Bash(gh pr checks:*), Bash(which:*), Bash(date:*), Bash(bin/agentic debt:*), Bash(agentic debt:*), Read, Write, Edit, Grep, Glob, Agent
 ---
 
 # flow
@@ -125,7 +125,9 @@ Permission mode: <mode> (in default mode tool prompts may still appear; I never 
 Edits → apply, reprint the brief, wait again. "go" or any clear yes → the
 middle.
 
-`TASK.md`, plain values, no inline comments:
+`TASK.md`, plain values, no inline comments. Every `<ISO>` below, and every
+timestamp this skill writes anywhere, is the output of
+`date -u +%Y-%m-%dT%H:%M:%SZ` taken at that moment, never typed from memory:
 
 ```
 ---
@@ -156,7 +158,8 @@ updated_at: <ISO>
 The goal stays `planned` while any step is open and becomes `merged` when
 every row is. `## Log` stays last: the skill-run hook appends at the end of
 the file. Every stage change re-reads `TASK.md` and uses Edit to update
-`stage:` and `updated_at:` and append one Log line; never rewrite it whole.
+`stage:` and `updated_at:` (a fresh `date -u` value) and append one Log line;
+never rewrite it whole.
 
 ## 6. The middle rule
 
