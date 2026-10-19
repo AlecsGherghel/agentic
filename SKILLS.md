@@ -40,6 +40,15 @@ executes or launches work agents itself.
   clarifying questions go further (problem, expected behavior, acceptance
   criteria all confirmed explicitly), and the `.docs/` folder is keyed by a
   short slug derived from the description instead of a ticket key.
+- **Existing plan**: if a plan already covers the ticket (a file you name, or a
+  `PLAN.md` mentioning the key), it is read first and its decisions are not
+  asked again; the new plan links back to it.
+- **Epic mode**: for an epic, or a plan split into numbered steps with their
+  own tickets, writes one `.docs/<STEP_KEY>/` per step ticket, each linked to
+  the epic plan and naming the earlier steps it requires. `/implement` checks
+  those are done first.
+- The agent may start it itself, e.g. to turn a plan you just agreed into
+  handovers.
 - Grounds scope in the real codebase, then asks clarifying questions —
   including which tracks (BE/FE/INFRA/QA) actually apply — before writing
   anything.

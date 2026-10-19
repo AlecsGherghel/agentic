@@ -23,7 +23,8 @@ Prefer any track already marked `in_progress`.
 
 Read the handover file in full, then its `IMPLEMENTATION_PLAN.md`. Note the
 track's `depends_on`: if a dependency is not `done`, say so and ask whether to
-proceed on assumptions or stop. Read `.agentic/context.md` if present, and the
+proceed on assumptions or stop. Do the same for a `Requires:` line in the
+plan: every handover in each folder it names should be `done`. Read `.agentic/context.md` if present, and the
 real code the task touches. The handover is a claim about the codebase; verify
 it before trusting it.
 

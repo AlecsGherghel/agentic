@@ -1,9 +1,8 @@
 ---
 name: workon
-description: Scope a ticket (GitHub issue, Jira, or Linear) or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track (BE/FE/INFRA/QA) handover docs so independent agent sessions can pick up each track later. Use when the user runs "/workon <ticket>" or "/workon <description>", or asks to start planning/scoping a ticket, issue, or feature that has no ticket yet.
+description: Scope a ticket (GitHub issue, Jira, or Linear), an epic split into steps, or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track (BE/FE/INFRA/QA) handover docs so independent agent sessions can pick up each track later. Builds on an existing plan document such as PLAN.md instead of re-asking what it already decides. Use when the user runs "/workon <ticket>" or "/workon <description>", asks to start planning/scoping a ticket, epic, or feature, or wants an agreed plan turned into handovers for /implement.
 argument-hint: "<ISSUE_KEY_OR_URL | \"feature description\">"
 allowed-tools: Bash(gh issue view:*), Bash(gh repo view:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch
-disable-model-invocation: true
 ---
 
 # workon
@@ -29,6 +28,9 @@ description — a ticket isn't required.
   kebab-case slug you derive from the description (3-5 words, e.g.
   `dark-mode-toggle`) — propose it during step 4 and let the user override it
   before anything gets written.
+- **Epic mode**: the ticket is an epic, or the plan found in step 3 is split
+  into numbered steps with their own ticket keys. Planning covers every step;
+  step 6 writes one folder per step ticket.
 - If no argument was given, ask: "Give me a ticket reference (GitHub/Jira/
   Linear), or describe the feature/task in a sentence or two."
 
@@ -58,11 +60,19 @@ feature touches (existing endpoints, components, infra configs, tests) so the
 plan reflects what's really there, not just the ticket text or description. A
 short Explore-style pass is enough — don't do a full audit.
 
+Look for a plan that already exists: a file named in `$ARGUMENTS` or in the
+conversation, or a `PLAN.md` / `.docs/**/PLAN*.md` that mentions the `KEY`.
+If there is one, read it in full. What it decides — approach, steps, step to
+ticket mapping, out of scope — is settled; carry it over rather than asking
+again, and check its claims about the code in the same pass.
+
 ## 4. Clarify before writing anything
 
 Identify what's ambiguous or missing: edge cases, non-functional requirements,
 and — importantly — **which tracks actually apply** (not every ticket/feature
-touches all four of BE/FE/INFRA/QA). Ask via AskUserQuestion. Do not create
+touches all four of BE/FE/INFRA/QA). With an existing plan, ask only what it
+leaves open; in epic mode, also confirm the step to ticket mapping. Ask via
+AskUserQuestion. Do not create
 any files until this is resolved.
 
 In **feature mode**, go further — there's no ticket to fall back on, so
@@ -90,7 +100,9 @@ Otherwise create `<repo-root>/.docs/<KEY>/` and write:
   stated plainly as having no ticket behind it), scope, the chosen approach, a
   task breakdown per applicable track, an explicit dependency graph between
   tracks (e.g. `FE depends on BE's API contract`), what's explicitly out of
-  scope, and the resolved answers from step 4.
+  scope, and the resolved answers from step 4. When step 3 found an existing
+  plan, link it at the top and summarise rather than copy it — it stays the
+  source of the overall decisions.
 
 - **`HANDOVER_<TRACK>.md`** (one per applicable track only — `BE`, `FE`,
   `INFRA`, `QA`), each self-contained enough that a fresh agent with zero
@@ -110,12 +122,23 @@ Otherwise create `<repo-root>/.docs/<KEY>/` and write:
   never needs to read another track's full context), that track's definition
   of done, and an empty `## Status Log` section for append-only dated updates.
 
+**Epic mode**: write one `<repo-root>/.docs/<STEP_KEY>/` per step ticket, each
+with its own plan and handovers as above. Steps that share a ticket share its
+folder, with the plan listing them in order and the checklists keeping that
+order. A step with no ticket of its own uses `<EPIC_KEY>-step-<N>`. Each
+step's `IMPLEMENTATION_PLAN.md` opens with `Step <N> of <M>` of the epic, a link
+to the epic plan, and a `Requires:` line naming the folders of earlier steps
+it builds on (or `none`).
+
 ## 7. Hand off
 
 Report which files were created and where. Tell the user how to resume each
 track independently later, e.g.:
 
 > Open a session in this repo and say: "pick up `.docs/<KEY>/HANDOVER_BE.md`."
+
+In epic mode, list the step folders in order and say to finish one step's
+tracks before starting the next.
 
 ## Notes
 
