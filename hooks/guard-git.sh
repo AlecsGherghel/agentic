@@ -66,4 +66,30 @@ if seg '^git commit( |$)' && printf '%s\n' "$CMD" \
   deny "This machine's conventions forbid attribution trailers: co-author, 'Generated with', and session or transcript links. Write the message without them."
 fi
 
+# The gate reads the task of the repo being committed to (a -C or cd target, else the cwd),
+# resets at every implement line so a more-work pass needs /check and /review again, and
+# skips a stage the project's flow.stages leaves out.
+flow_stages() {
+  local f="$1/.agentic/harness.yml"; [ -f "$f" ] || return 0
+  sed -n '/^flow:/,/^[^[:space:]#]/p' "$f" | sed -n '/^[[:space:]]*stages:/,$p' | tr ',[]' '\n\n\n' \
+    | sed -E "s/^[[:space:]]*(-|stages:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" | grep -E '^[a-z-]+$'
+}
+if seg '^git commit( |$)'; then
+  T="$(printf '%s' "$CMD" | sed -nE 's/.*git +-C +([^ ;&|]+).*/\1/p' | head -1)"
+  [ -n "$T" ] || T="$(printf '%s' "$CMD" | sed -nE 's/(^|.*[;&|(][[:space:]]*)cd +([^ ;&|)]+).*/\2/p' | head -1)"
+  GROOT="$ROOT"; [ -z "$T" ] || GROOT="$(cd "$HOOK_CWD" 2>/dev/null && git -C "$T" rev-parse --show-toplevel 2>/dev/null)"
+  TASK="$([ -n "$GROOT" ] && task_for_branch "$GROOT")"
+  case "$([ -n "$TASK" ] && tfield stage "$TASK")" in
+    implementing|checked|reviewed|committed)
+      NEED="$(flow_stages "$GROOT")"
+      need() { [ -z "$NEED" ] || printf '%s\n' "$NEED" | grep -qx "$1"; }
+      awk -v needc="$(need check && echo 1 || echo 0)" -v needr="$(need review && echo 1 || echo 0)" '
+        BEGIN { c = !needc; r = !needr } /^## Log/ { L = 1; next } !L { next }
+        / step [0-9]+\/[0-9]+ implement( |$)/ { c = !needc; r = !needr; next }
+        / ran \/check( |$)/ { c = 1 } / ran \/review( |$)/ { r = 1 }
+        END { exit !(c && r) }' "$TASK" \
+      || deny "Task $(tfield key "$TASK") is open on this branch and its Log has no 'ran /check' and 'ran /review' since the last implement stage. Run /check and /review through the Skill tool first, or close the task (stage: merged or abandoned)." ;;
+  esac
+fi
+
 exit 0

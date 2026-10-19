@@ -28,6 +28,11 @@ case "$FILE" in
   */.git/*) deny "That is inside .git/. Use git commands rather than editing repository internals." ;;
 esac
 
+case "$FILE" in
+  */.claude/settings*.json|*/.claude-*/settings*.json)
+    deny "$BASE holds permissions and hooks. Change it yourself; the agent never edits settings." ;;
+esac
+
 # git reports the resolved root (/private/tmp, not /tmp), so resolve the file's
 # directory the same way or a protected glob never matches through a symlink.
 DIR="${FILE%/*}"

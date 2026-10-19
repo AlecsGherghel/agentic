@@ -33,9 +33,18 @@ fi
 
 LEAD=""; MIDRUN=""; UPDATED=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
 if [ -n "$TASK" ]; then
-  STAGE="$(tfield stage "$TASK")"; UPDATED="$(tfield updated_at "$TASK")"
-  LEAD="Task $(tfield key "$TASK") is at stage $STAGE ($(tfield tier "$TASK") tier). "
+  KEY="$(tfield key "$TASK")"; STAGE="$(tfield stage "$TASK")"; UPDATED="$(tfield updated_at "$TASK")"
+  LEAD="Task $KEY is at stage $STAGE ($(tfield tier "$TASK") tier). "
   case "$STAGE" in sized|planned|implementing|checked|reviewed|committed) MIDRUN=1 ;; esac
+  STAGES="sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned"
+  case " $STAGES " in
+    *" $STAGE "*) ;;
+    *) block "Task $KEY: stage '$STAGE' is not a /flow stage ($STAGES). Fix stage: in $TASK before stopping." ;;
+  esac
+  TS='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
+  BACK="$(awk -v ts="^- $TS " '/^## Log/ { L = 1; next } !L || $0 !~ ts { next }
+    $2 < prev { print NR ": " $0; exit } { prev = $2 }' "$TASK")"
+  [ -n "$BACK" ] && block "Task $KEY: Log timestamps run backwards at line ${BACK%%: *}: ${BACK#*: }. Every timestamp comes from date -u; fix $TASK before stopping."
 fi
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,

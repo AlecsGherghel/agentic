@@ -35,14 +35,25 @@ ck "implementer agent linked"            '[ -L "$SANDBOX/.claude/agents/implemen
 skill_hook() { python3 - "$1" <<'PYEOF'
 import json, sys
 groups = json.load(open(sys.argv[1]))["hooks"].get("PostToolUse", [])
-sys.exit(not any(g.get("matcher") == "Skill" and any(h["command"].endswith("hooks/skill-run.sh'") for h in g["hooks"]) for g in groups))
+sys.exit(not any(g.get("matcher") == "Skill|Agent" and any(h["command"].endswith("hooks/skill-run.sh'") for h in g["hooks"]) for g in groups))
 PYEOF
 }
-ck "skill-run hook registered on Skill"  'skill_hook "$SANDBOX/.claude-work/settings.json"'
+ck "skill-run hook registered on Skill and Agent" 'skill_hook "$SANDBOX/.claude-work/settings.json"'
 
 echo "== doctor (installed)"
 bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1
 ck "doctor reports no MISS"              '! grep -q "MISS" "$SANDBOX/doctor1.log"'
+cp "$SANDBOX/.claude-work/settings.json" "$SANDBOX/sw.bak"
+python3 - "$SANDBOX/.claude-work/settings.json" <<'PYEOF'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+for g in d["hooks"]["PostToolUse"]:
+    if g.get("matcher") == "Skill|Agent": g["matcher"] = "Skill"
+json.dump(d, open(p, "w"))
+PYEOF
+bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor2.log" 2>&1
+ck "doctor flags a stale matcher"         'grep -q "MISS PostToolUse skill-run.sh" "$SANDBOX/doctor2.log"'
+mv "$SANDBOX/sw.bak" "$SANDBOX/.claude-work/settings.json"
 
 echo "== uninstall"
 bash "$REPO_ROOT/install.sh" --uninstall >"$SANDBOX/uninstall.log" 2>&1
@@ -171,6 +182,10 @@ cases = {
     "envexample": edit(repo + "/.env.example"),
     "lockfile":   edit(repo + "/package-lock.json"),
     "srcfile":    edit(repo + "/src/app.ts"),
+    "settings":   edit(repo + "/.claude/settings.json"),
+    "settingslocal": edit(repo + "/.claude/settings.local.json"),
+    "usersettings": edit(str(d / ".claude-work/settings.json")),
+    "claudecmd":  edit(repo + "/.claude/commands/x.md"),
     "sessionstart": {"session_id": "sess-test", "cwd": repo, "hook_event_name": "SessionStart"},
     "stop":       {"session_id": "sess-test", "cwd": repo, "hook_event_name": "Stop", "stop_hook_active": False},
 }
@@ -200,6 +215,10 @@ ck "protect-files denies .env"            '[ "$(den protect-files.sh envfile)" =
 ck "protect-files allows .env.example"    '[ -z "$(h protect-files.sh envexample)" ]'
 ck "protect-files denies lockfile"        '[ "$(den protect-files.sh lockfile)" = "1" ]'
 ck "protect-files allows source file"     '[ -z "$(h protect-files.sh srcfile)" ]'
+ck "protect-files denies .claude settings" '[ "$(den protect-files.sh settings)" = "1" ]'
+ck "protect-files denies settings.local"  '[ "$(den protect-files.sh settingslocal)" = "1" ]'
+ck "protect-files denies a config dir's settings" '[ "$(den protect-files.sh usersettings)" = "1" ]'
+ck "protect-files allows other .claude files" '[ -z "$(h protect-files.sh claudecmd)" ]'
 
 ck "session-context injects branch"       'h session-context.sh sessionstart | grep -q "on branch main"'
 ck "session-context writes baseline"      '[ -f "$SANDBOX/.agentic/sessions/sess-test.json" ]'
@@ -557,8 +576,19 @@ cases = {
     "empty":  run({}),
     "nodocs": run({"skill": "check"}, nd),
     "nonrepo": run({"skill": "check"}, "/"),
+    "ask":    {"session_id": "s5", "cwd": fx, "hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": []}},
+    "ask-nobase": {"session_id": "nobase", "cwd": fx, "hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": []}},
+    "commit": {"session_id": "sr", "cwd": fx, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m x"}},
+    "commit-C": {"session_id": "sr", "cwd": fx, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": f"git -C {nd} commit -m x"}},
+    "commit-cd": {"session_id": "sr", "cwd": fx, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": f"cd {nd} && git commit -m x"}},
+    "commit-Cself": {"session_id": "sr", "cwd": "/", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": f"git -C {fx} commit -m x"}},
+    "spawn":  {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent",
+               "tool_input": {"subagent_type": "implementer", "model": "sonnet", "prompt": "p"}},
+    "spawn-nomodel": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent",
+                      "tool_input": {"subagent_type": "Explore", "prompt": "p"}},
+    "spawn-plain": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_input": {"prompt": "p"}},
 }
-for sid in ("s1", "s2", "s3", "s4", "sx"):
+for sid in ("s1", "s2", "s3", "s4", "s5", "sx"):
     cases[f"start-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "SessionStart"}
     cases[f"stop-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "Stop", "stop_hook_active": False}
 for k, v in cases.items():
@@ -620,6 +650,78 @@ fctx s4 >/dev/null; : > "$FX/new-a2.txt"
 ftask committed null 2020-01-01T00:00:00Z
 FR="$(freason s4)"
 ck "task left at a gate: later session is nudged" 'case "$FR" in "Task a is at stage committed (standard tier). "*) true ;; *) false ;; esac'
+
+# Stamped at write time: on-stop and guard-ask compare updated_at to the session start.
+flog() { printf -- '---\nkey: a\ntier: standard\nstage: %s\nbranch: feat/a\npr: null\nupdated_at: %s\n---\n## Log\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$FX/.docs/a/TASK.md"; printf '%b' "$2" >> "$FX/.docs/a/TASK.md"; }
+fden() { fl "$1" "$2" | grep -q '"permissionDecision":"deny"'; }
+fctx s5 >/dev/null; : > "$FX/new-a3.txt"
+for st in implementing checked reviewed; do
+  ftask "$st" null "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  ck "guard-ask denies at $st"              "fden guard-ask.sh ask"
+done
+ftask implementing null "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ck "guard-ask names the task and stage"   'fl guard-ask.sh ask | grep -qF "Task a is mid-run (stage implementing)"'
+ck "guard-ask silent without a session baseline" '[ -z "$(fl guard-ask.sh ask-nobase)" ]'
+ftask implementing null 2020-01-01T00:00:00Z
+ck "an earlier session's mid-run task is not this one's" '[ -z "$(fl guard-ask.sh ask)" ]'
+ftask planned null "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ck "guard-ask silent at planned"          '[ -z "$(fl guard-ask.sh ask)" ]'
+ftask committed null "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ck "guard-ask silent at committed"        '[ -z "$(fl guard-ask.sh ask)" ]'
+ftask implementing null "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+git -C "$FX" switch -q feat/none
+ck "guard-ask silent with no branch task" '[ -z "$(fl guard-ask.sh ask)" ]'
+git -C "$FX" switch -q feat/a
+mkdir -p "$FX/.agentic"; printf 'hooks:\n  disable: [guard-ask]\n' > "$FX/.agentic/harness.yml"
+ck "guard-ask can be disabled"            '[ -z "$(fl guard-ask.sh ask)" ]'
+rm -rf "$FX/.agentic"
+
+IMPL="- $NOW step 1/4 implement — done\n"; CHK="- $NOW ran /check\n"; REV="- $NOW ran /review\n"
+flog implementing '- t planned\n'
+ck "commit denied with no check or review" 'fden guard-git.sh commit'
+ck "commit deny names ran /check"         'fl guard-git.sh commit | grep -qF "ran /check"'
+flog implementing "$IMPL$CHK"
+ck "commit denied without a review"       'fden guard-git.sh commit'
+flog reviewed "$IMPL$CHK$REV"
+ck "commit allowed after check and review" '[ -z "$(fl guard-git.sh commit)" ]'
+flog implementing "$IMPL$CHK$REV- $NOW more work — x\n- $NOW step 1/4 implement — again\n"
+ck "a new implement stage resets the gate" 'fden guard-git.sh commit'
+flog reviewed "$CHK$REV"
+ck "no implement line: check and review anywhere" '[ -z "$(fl guard-git.sh commit)" ]'
+flog in-pr "$IMPL$CHK$REV"
+ck "commit allowed at in-pr after both"   '[ -z "$(fl guard-git.sh commit)" ]'
+flog planned '- t planned\n'
+ck "a declined brief does not gate commits" '[ -z "$(fl guard-git.sh commit)" ]'
+flog implementing '- t planned\n'
+ck "commit elsewhere via -C is not gated" '[ -z "$(fl guard-git.sh commit-C)" ]'
+ck "commit elsewhere via cd is not gated" '[ -z "$(fl guard-git.sh commit-cd)" ]'
+ck "commit via -C into this repo is gated" 'fden guard-git.sh commit-Cself'
+mkdir -p "$FX/.agentic"; printf 'flow:\n  stages: [implement, check, commit]\n' > "$FX/.agentic/harness.yml"
+flog implementing "$IMPL$CHK"
+ck "review left out of flow.stages is not required" '[ -z "$(fl guard-git.sh commit)" ]'
+flog implementing "$IMPL"
+ck "check is still required"              'fden guard-git.sh commit'
+rm -rf "$FX/.agentic"
+flog implementing '- t planned\n'
+git -C "$FX" switch -q feat/none
+ck "commit allowed with no branch task"   '[ -z "$(fl guard-git.sh commit)" ]'
+git -C "$FX" switch -q feat/a
+
+flog implementing "$IMPL"
+ck "agent spawn prints nothing"           'fquiet spawn'
+ck "agent spawn is logged with its model" 'tail -1 "$FX/.docs/a/TASK.md" | grep -Eq "^- [0-9T:-]+Z spawned implementer \(sonnet\)$"'
+fquiet spawn-nomodel
+ck "no model, no parentheses"             'tail -1 "$FX/.docs/a/TASK.md" | grep -Eq "^- [0-9T:-]+Z spawned Explore$"'
+fquiet spawn-plain
+ck "no subagent_type is general-purpose"  'tail -1 "$FX/.docs/a/TASK.md" | grep -Eq "^- [0-9T:-]+Z spawned general-purpose$"'
+
+ftask implemented null "$NOW"
+ck "on-stop blocks an unknown stage"      'freason s5 | grep -qF "stage '"'"'implemented'"'"' is not a /flow stage"'
+flog implementing '- 2026-01-02T00:00:00Z sized — x\n- 2026-01-01T00:00:00Z planned — y\n'
+ck "on-stop blocks a backwards Log"       'freason s5 | grep -qF "at line 11: - 2026-01-01T00:00:00Z planned"'
+flog implementing '- 2026-01-01T00:00:00Z sized — x\n- 2026-01-01T00:00:00Z planned — y\n- t legacy\n'
+ck "equal and untimed Log lines pass"     'out="$(fl on-stop.sh stop-s5)" && [ -z "$out" ]'
+ftask committed null 2020-01-01T00:00:00Z
 git -C "$FX" switch -q feat/none
 fctx s3 >/dev/null; : > "$FX/new-none.txt"
 FR="$(freason s3)"
