@@ -31,6 +31,7 @@ Prerequisites, what gets touched, updating, roles and uninstall are in
 | `lib/projects.mjs`, `lib/debt.mjs` | The per-project commands and `agentic debt`. |
 | `agents/<name>.md` | Subagents linked into every Claude config dir. |
 | `bench/run.sh` | Measures one section of `context/AGENTS.md` with paired headless runs on six small tasks. Costs about $6 a run. |
+| `bench/flow/` | Headless eval of `/flow` on the demo-shop fixture: two arms, real cost. About $2 per run per arm; refuses to spend without `--yes`. |
 | `tests/smoke.sh` | Install → doctor → uninstall → reinstall against a throwaway HOME, plus hook behaviour. |
 | `install.sh`, `bin/agentic` | Installer + CLI (`build` / `install` / `uninstall` / `doctor` / `test`). |
 | `SKILLS.md`, `INSTALL.md` | Per-skill reference and install guide. |

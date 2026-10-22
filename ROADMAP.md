@@ -1,9 +1,9 @@
 # Roadmap — from skill installer to developer harness
 
 **Status:** Phases 0 to 3 landed 2026-09-24/25; Phase 4 is ongoing by design;
-Phase 5 (lean code) started 2026-10-09. Blocked: Codex hook wiring and the
-plugin spike. `bin/agentic test` is the acceptance suite; `bin/agentic doctor`
-verifies an install.
+Phase 5 (lean code) started 2026-10-09; Phase 6 (maturity) started 2026-10-22.
+Blocked: Codex hook wiring and the plugin spike. `bin/agentic test` is the
+acceptance suite; `bin/agentic doctor` verifies an install.
 
 This repo started as "write a skill once, install it everywhere". It is now a
 **harness**: it enforces conventions deterministically, verifies work before
@@ -227,6 +227,26 @@ produces one justification prompt; `/check` prints the growth line; and
 
 ---
 
+## Phase 6 — Maturity
+
+*Goal: the graph is built; this phase makes it robust: failure edges,
+routing in hooks, subagent policy, bloat gates and evidence.*
+
+- [x] **6.1 Eval mode.** *Done 2026-10-22:* `bench/flow/` runs `/flow` headless
+  on the demo-shop fixture, two arms, three tasks with hidden checks.
+- [ ] 6.2 Failure edges: ended-red stage, retry budget, resume from the tree.
+- [ ] 6.3 Routing in hooks: Stop router, order gates on Skill/Agent, `files:`
+  ownership gate, HANDOVER and REPORT shape checks.
+- [ ] 6.4 Subagent policy: criteria for high, one escalation re-spawn,
+  parallel cap, scout error from Sized vs numstat.
+- [ ] 6.5 Bloat gates: Sized as the commit-gate budget, reviewer-written
+  REVIEW.md, unreferenced new files in Growth.
+- [ ] 6.6 Language idiom sheets under `references/` and the
+  style-versus-practice split in AGENTS.md.
+- [ ] 6.7 `agentic` on PATH so `/check` splits code and tests outside this repo.
+
+---
+
 ## Open proposals (not scheduled; pick any time)
 
 - **`agentic status`** across repos, reading the Phase 2b registry.
@@ -259,3 +279,4 @@ Model routing is per role instead (implementer, reviewer, scout), set under
 |-------|----------|-----------------|
 | 4 Package + measure | ongoing | Pruning, evals, one-line install per config dir |
 | 5 Lean code | 1–2 | Smaller diffs without cutting safety; bloat flagged in review and measured |
+| 6 Maturity | open | Failure edges, hook routing, subagent policy, bloat gates, evidence |
