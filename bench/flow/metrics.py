@@ -1,0 +1,67 @@
+import glob, json, os, re, subprocess, sys
+w, t, arm, n, armdir = sys.argv[1:6]
+
+def sh(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True).stdout
+    except OSError:
+        return ""
+
+def read(p):
+    try:
+        return open(p).read()
+    except OSError:
+        return ""
+
+def field(text, key):
+    m = re.search(rf"^{key}:[ \t]*(.*?)[ \t]*$", text, re.M)
+    return m.group(1) if m and m.group(1) else None
+
+base = sh("git", "-C", w, "rev-list", "--max-parents=0", "HEAD").split()
+base = base[0] if base else None
+commits = int(sh("git", "-C", w, "rev-list", "--count", f"{base}..HEAD").strip() or 0) if base else 0
+
+tasks = sorted(glob.glob(os.path.join(w, ".docs", "*", "TASK.md")), key=os.path.getmtime)
+task = read(tasks[-1]) if tasks else ""
+log = task.split("## Log", 1)[1].splitlines() if "## Log" in task else []
+spawned = [l for l in log if " spawned " in l]
+models = [m.group(1) for m in (re.search(r"\(([^)]*)\)", l) for l in spawned) if m]
+report_path = os.path.join(os.path.dirname(tasks[-1]), "REPORT.md") if tasks else ""
+has_report = bool(report_path) and os.path.exists(report_path)
+report = read(report_path) if has_report else ""
+
+
+def hook_ran(skill):
+    # Only a hook-written line counts, the same way the commit gate in guard-git reads it.
+    return any(re.match(rf"- \S+ ran /{skill}$", l.strip()) for l in log)
+
+def jload(p):
+    try:
+        return json.load(open(p))
+    except Exception:
+        return None
+
+j = [jload(f"{w}.{i}.json") for i in (1, 2)]
+rs = [x if isinstance(x, dict) else {} for x in j]
+brief = "/flow brief" in str(rs[0].get("result") or "")
+grow = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
+if base:
+    out = sh(sys.executable, os.path.join(armdir, "hooks", "_growth.py"), w, base)
+    m = re.search(r"Growth: code \+(\d+) [−-](\d+), tests \+(\d+) [−-](\d+)", out)
+    if m:
+        grow = dict(zip(grow, map(int, m.groups())))
+
+def total(key):
+    return sum(r.get(key) or 0 for r in rs)
+
+row = {"task": t, "arm": arm, "run": int(n), "pass": read(f"{w}.rc").strip() == "0",
+    "stage": field(task, "stage"), "tier": field(task, "tier"),
+    "spawned": len(spawned), "spawned_models": models,
+    "ran_check": hook_ran("check"), "ran_review": hook_ran("review"),
+    "commits": commits, "report": has_report,
+    "report_checks": field(report, "Checks"), "report_review": field(report, "Review"),
+    "report_growth": field(report, "Growth"), "brief": brief, **grow,
+    "cost": total("total_cost_usd"), "ms": total("duration_ms"), "turns": total("num_turns"),
+    "out_tokens": sum((r.get("usage") or {}).get("output_tokens") or 0 for r in rs),
+    "error": any(not isinstance(x, dict) or x.get("is_error") for x in j)}
+print(json.dumps(row))
