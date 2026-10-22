@@ -8,11 +8,11 @@ for r in rows:
 tasks = sorted({r["task"] for r in rows})
 
 def med(task, arm, key):
-    vals = [r[key] for r in by[(task, arm)] if r[key] is not None]
+    vals = [r.get(key) for r in by[(task, arm)] if r.get(key) is not None]
     return statistics.median(vals) if vals else None
 
 print(f"{len(rows)} runs\n")
-print(f"{'task':14} {'arm':8} {'pass':>5} {'code':>5} {'cmts':>5} {'tests':>6} {'files':>5} {'out_tok':>8} {'cost$':>6} {'sec':>5}")
+print(f"{'task':14} {'arm':8} {'pass':>5} {'code':>5} {'gz':>5} {'cmts':>5} {'tests':>6} {'files':>5} {'out_tok':>8} {'cost$':>6} {'sec':>5}")
 for t in tasks:
     for a in ("without", "with"):
         rs = by[(t, a)]
@@ -20,7 +20,8 @@ for t in tasks:
             continue
         p = sum(r["pass"] for r in rs)
         tw = sum(r["test_lines"] > 0 for r in rs)
-        print(f"{t:14} {a:8} {p}/{len(rs):<3} {med(t,a,'code'):>5} {med(t,a,'comments'):>5} {tw}/{len(rs):<4} {med(t,a,'files'):>5} "
+        gz = med(t, a, "gz"); gz = "-" if gz is None else gz
+        print(f"{t:14} {a:8} {p}/{len(rs):<3} {med(t,a,'code'):>5} {gz:>5} {med(t,a,'comments'):>5} {tw}/{len(rs):<4} {med(t,a,'files'):>5} "
               f"{med(t,a,'out_tokens'):>8} {med(t,a,'cost'):>6.3f} {med(t,a,'ms')/1000:>5.0f}")
 
 print("\nwith / without, geometric mean of per-task median ratios (below 1 = the section shrinks it):")
@@ -42,3 +43,6 @@ for a in ("without", "with"):
     print(f"\n{a}: pass {sum(r['pass'] for r in rs)}/{len(rs)}, wrote tests {sum(r['test_lines']>0 for r in rs)}/{len(rs)}, "
           f"comment lines total {sum(r['comments'] for r in rs)}, errors {sum(bool(r['error']) for r in rs)}, "
           f"cost total ${sum(r['cost'] or 0 for r in rs):.2f}")
+    need = [r for r in rs if r.get("needs_test") == "yes"]
+    if need:
+        print(f"  tested where needed: {sum(r['test_lines'] > 0 for r in need)}/{len(need)} (needs_test is a hand sort)")
