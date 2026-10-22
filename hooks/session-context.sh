@@ -116,7 +116,18 @@ if os.path.exists(path):
 entry = {"root": root, "branch": branch, "head": head, "ticket": ticket,
          "dirty": dirty, "started": prev.get("started", time.time()), "nudged": prev.get("nudged", False)}
 json.dump(entry, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+# The definitions index and the once-per-name files belong to the previous repo.
+if prev.get("root") and prev["root"] != root:
+    for ext in (".defs", ".dupes", ".removed", ".callers_done"):
+        try: os.remove(path[:-5] + ext)
+        except OSError: pass
 PY
+  if [ -d "$ROOT/.agentic" ] && [ -z "${AGENTIC_NO_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then
+    MAP="$(python3 "$HOOK_DIR/_defs.py" map "$ROOT" "$HOME/.agentic/sessions/$HOOK_SESSION.defs" 2>/dev/null)"
+    [ -n "$MAP" ] && OUT="$OUT
+
+$MAP"
+  fi
 fi
 
 if [ -d "$ROOT/.docs" ] && [ -n "$HOOK_SESSION" ]; then

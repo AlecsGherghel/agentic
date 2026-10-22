@@ -23,6 +23,7 @@ ck "opted-out dir untouched"             '[ ! -e "$SANDBOX/.claude-ignored/skill
 ck "conventions imported"                'grep -q "agentic" "$SANDBOX/.claude-work/CLAUDE.md"'
 ck "guard hook registered"               'grep -q "guard-outbound.sh" "$SANDBOX/.claude-work/settings.json"'
 ck "deps hook registered"                'grep -q "watch-deps.sh" "$SANDBOX/.claude-work/settings.json"'
+ck "defs hook registered"                'grep -q "watch-defs.sh" "$SANDBOX/.claude-work/settings.json"'
 ck "attribution hidden"                  'grep -q "attribution" "$SANDBOX/.claude/settings.json"'
 ck "pre-existing settings preserved"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agents linked in .claude"            '[ -L "$SANDBOX/.claude/agents/reviewer.md" ]'
@@ -586,6 +587,17 @@ printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
 gbase g5; mkdir -p "$GR/.docs/d"; glines 400 .docs/d/note.md
 ck "harness files are not growth"         '[ -z "$(gstop g5)" ]'
 rm -rf "$GR/.docs/d"
+gbase g6; glines 400 big.py
+ck "growth nudge weighs tests at half"    'gstop g6 | grep -q "tests count half"'
+rm "$GR/big.py"
+
+GW="$SANDBOX/growsplit"; git init -q -b main "$GW"; mkdir -p "$GW/.agentic" "$GW/tests"
+( cd "$GW" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf 'budget:\n  lines: 5\n' > "$GW/.agentic/harness.yml"
+printf 'a = 1\nb = 2\nc = 3\nd = 4\n' > "$GW/src.py"; cp "$GW/src.py" "$GW/tests/test_src.py"
+GWOUT="$(python3 "$REPO_ROOT/hooks/_growth.py" "$GW")"; GWRC=$?
+ck "growth splits code from tests"        '[ "$GWOUT" = "Growth: code +4 −0, tests +4 −0, in 2 files (2 new); budget 6/5" ]'
+ck "growth exits 2 over the budget"       '[ "$GWRC" -eq 2 ]'
 
 echo "== comment share at session end"
 CM="$SANDBOX/cmt"; git init -q -b main "$CM"
@@ -839,6 +851,104 @@ cp "$SANDBOX/implementer.md" "$CAP/agents/implementer.md"
 for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?
 ck "oversized conventions fail the build" '[ "$CAPRC" -ne 0 ] && grep -q "the cap is 120" "$SANDBOX/cap.log"'
+
+echo "== definitions: map, duplicates, removed callers"
+DF="$SANDBOX/defs"; git init -q -b main "$DF"; mkdir -p "$DF/.agentic" "$DF/lib"
+printf 'import os\n\n\ndef format_price(cents):\n    return cents\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
+printf 'from lib.money import format_price\nprint(format_price(3))\nload()\ntax_rate()\n' > "$DF/app.py"
+printf 'x = 1\n' > "$DF/lib/cart.py"; printf 'def load():\n    return 2\n' > "$DF/lib/other.py"
+( cd "$DF" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+DN="$SANDBOX/defs-bare"; git init -q -b main "$DN"; cp "$DF/app.py" "$DN/"; mkdir -p "$DN/lib"; cp "$DF/lib/money.py" "$DN/lib/"
+SC="$SANDBOX/defs-check"; git init -q -b main "$SC"; mkdir -p "$SC/.agentic" "$SC/.docs"
+printf 'x = 1\n' > "$SC/x.py"
+( cd "$SC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf 'stop_check: true\ncheck:\n  quick: echo ran >> %s\n' "$SANDBOX/quick.log" > "$SC/.agentic/harness.yml"
+python3 - "$SANDBOX" "$DF" "$DN" "$SC" <<'PYEOF'
+import json, pathlib, sys
+d, df, dn, sc = pathlib.Path(sys.argv[1]), *sys.argv[2:5]
+def ev(name, sid, repo, event):
+    (d / f"defs-{name}.json").write_text(json.dumps({"session_id": sid, "cwd": repo, "hook_event_name": event,
+                                                     "stop_hook_active": False}))
+def edit(name, sid, repo, rel, old, new):
+    (d / f"defs-{name}.json").write_text(json.dumps({
+        "session_id": sid, "cwd": repo, "hook_event_name": "PostToolUse", "tool_name": "Edit",
+        "tool_input": {"file_path": f"{repo}/{rel}", "old_string": old, "new_string": new}}))
+def tool(name, sid, repo, rel, tool_name, extra):
+    (d / f"defs-{name}.json").write_text(json.dumps({
+        "session_id": sid, "cwd": repo, "hook_event_name": "PostToolUse", "tool_name": tool_name,
+        "tool_input": {"file_path": f"{repo}/{rel}", **extra}}))
+ev("ss", "defs-1", df, "SessionStart"); ev("stop", "defs-1", df, "Stop")
+ev("bare", "defs-2", dn, "SessionStart")
+ev("scss", "defs-3", sc, "SessionStart"); ev("scstop", "defs-3", sc, "Stop")
+ev("ss4", "defs-4", df, "SessionStart"); ev("stop4", "defs-4", df, "Stop")
+edit("same", "defs-1", df, "lib/money.py", "x", "def formatPrice(c):\n    return c\n")
+edit("dupe", "defs-1", df, "lib/cart.py", "x = 1\n", "def formatPrice(c):\n    return c\n")
+edit("cls", "defs-1", df, "lib/cart.py", "x = 1\n", "class cart_total:\n    pass\n")
+edit("generic", "defs-1", df, "lib/cart.py", "x = 1\n", "def Load():\n    return 2\n")
+tool("write", "defs-1", df, "lib/new.py", "Write", {"content": "def applyDiscount(t):\n    return t\n"})
+tool("multi", "defs-1", df, "lib/cart.py", "MultiEdit",
+     {"edits": [{"old_string": "x = 1\n", "new_string": "def TaxRate():\n    return 0\n"}]})
+edit("remove", "defs-1", df, "lib/money.py", "def format_price(cents):\n    return cents\n", "")
+edit("remove2", "defs-1", df, "lib/money.py", "def load():\n    return 1\n", "")
+edit("remove3", "defs-4", df, "lib/money.py", "def tax_rate():\n    return 0\n", "")
+edit("sc", "defs-3", sc, "x.py", "x = 1\n", "x = 2\n")
+edit("scdocs", "defs-3", sc, ".docs/notes.md", "a", "b")
+PYEOF
+dh() { bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/defs-$2.json"; }
+DMAP="$(dh session-context.sh ss)"
+ck "map lists a known definition"         'printf "%s" "$DMAP" | grep -q "Codebase map" && printf "%s" "$DMAP" | grep -q "lib/: format_price"'
+ck "definitions cache is written"         'grep -q format_price "$SANDBOX/.agentic/sessions/defs-1.defs"'
+ck "no map without .agentic/"             '! dh session-context.sh bare | grep -q "Codebase map"'
+ck "a match in the same file is silent"   '[ -z "$(dh watch-defs.sh same)" ]'
+ck "a duplicate name is named"            'dh watch-defs.sh dupe | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
+ck "the same duplicate is not asked twice" '[ -z "$(dh watch-defs.sh dupe)" ]'
+ck "a generic name is silent"             '[ -z "$(dh watch-defs.sh generic)" ]'
+ck "a Write adding a known name is named" 'dh watch-defs.sh write | grep -q "applyDiscount. in lib/new.py; .apply_discount. exists at lib/money.py:12"'
+ck "a MultiEdit adding a known name is named" 'dh watch-defs.sh multi | grep -q "TaxRate. in lib/cart.py; .tax_rate. exists at lib/money.py:16"'
+ck "defs hook silent without python"      '[ -z "$(AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/watch-defs.sh" < "$SANDBOX/defs-cls.json")" ]'
+DCLS="$(dh watch-defs.sh cls)"
+ck "defs hook never blocks"               'printf "%s" "$DCLS" | grep -q "CartTotal" && ! printf "%s" "$DCLS" | grep -q "\"decision\""'
+printf 'import os\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
+dh watch-defs.sh remove >/dev/null
+ck "a removed definition is recorded"     'grep -q "^format_price	lib/money.py$" "$SANDBOX/.agentic/sessions/defs-1.removed"'
+ck "on-stop names the open caller"        'dh on-stop.sh stop | grep -q "Removed .format_price. still has callers: app.py:2"'
+ck "and only once for that name"          '! dh on-stop.sh stop | grep -q "Removed"'
+dh watch-defs.sh remove2 >/dev/null
+ck "a name still defined elsewhere is silent" '! dh on-stop.sh stop | grep -q "Removed"'
+dh session-context.sh ss4 >/dev/null
+printf 'import os\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"; dh watch-defs.sh remove3 >/dev/null
+ck "callers are checked for a file dirty at start" 'dh on-stop.sh stop4 | grep -q "Removed .tax_rate. still has callers: app.py:4"'
+
+dh session-context.sh scss >/dev/null; : > "$SANDBOX/quick.log"
+dh on-stop.sh scstop >/dev/null
+ck "stop_check runs the quick check"      '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 1 ] && grep -q "\"checked\": true" "$SANDBOX/.agentic/sessions/defs-3.json"'
+dh watch-defs.sh scdocs >/dev/null
+ck "an edit under .docs keeps checked"    'grep -q "\"checked\": true" "$SANDBOX/.agentic/sessions/defs-3.json"'
+dh on-stop.sh scstop >/dev/null
+ck "and not again without an edit"        '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 1 ]'
+printf 'x = 2\n' > "$SC/x.py"; dh watch-defs.sh sc >/dev/null
+ck "an edit resets checked"               'grep -q "\"checked\": false" "$SANDBOX/.agentic/sessions/defs-3.json"'
+dh on-stop.sh scstop >/dev/null
+ck "the next stop checks again"           '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 2 ]'
+
+echo "== never-cut lint, growth, bench metrics"
+NC="$SANDBOX/nevercut"; mkdir -p "$NC"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$NC/"
+sed -i.bak 's/grep every caller/grep each caller/' "$NC/context/AGENTS.md"
+node "$NC/lib/build.mjs" > "$SANDBOX/nc.log" 2>&1; NCRC=$?
+ck "a lost never-cut phrase fails the build" '[ "$NCRC" -ne 0 ] && grep -q "never-cut phrase missing: \"grep every caller\"" "$SANDBOX/nc.log"'
+GR="$SANDBOX/growth"; git init -q -b main "$GR"; mkdir -p "$GR/.agentic" "$GR/tests"
+( cd "$GR" && printf 'x\n' > README && git add -A && git -c user.email=t@t -c user.name=t commit -qm base )
+printf 'a = 1\nb = 2\nc = 3\nd = 4\n' > "$GR/mod.py"; printf 'def test_a():\n    assert 1\n' > "$GR/tests/test_mod.py"
+ck "growth splits code and tests"         '(cd "$GR" && "$REPO_ROOT/bin/agentic" growth) | grep -q "^Growth: code +4.*tests +2"'
+printf 'budget:\n  lines: 3\n' > "$GR/.agentic/harness.yml"
+( cd "$GR" && "$REPO_ROOT/bin/agentic" growth >/dev/null ); GRC=$?
+ck "agentic growth passes exit 2 through" '[ "$GRC" -eq 2 ]'
+BW="$SANDBOX/benchw"; git init -q -b main "$BW"; mkdir -p "$BW/tests"
+( cd "$BW" && printf 'x\n' > README && git add -A && git -c user.email=t@t -c user.name=t commit -qm base )
+printf 'a = 1\nb = 2\n' > "$BW/mod.py"; printf 'def test_a():\n    assert 1\n' > "$BW/tests/test_mod.py"
+echo '{}' > "$BW.json"; echo 0 > "$BW.rc"
+python3 -I "$REPO_ROOT/bench/metrics.py" "$BW" cents with 1 > "$SANDBOX/bench.json"
+ck "bench metrics report gz, tests and needs_test" 'python3 -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"gz\"]>0 and r[\"test_lines\"]>0 and r[\"needs_test\"]==\"yes\"))" "$SANDBOX/bench.json"'
 
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }

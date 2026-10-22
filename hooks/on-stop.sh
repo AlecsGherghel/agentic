@@ -50,7 +50,7 @@ fi
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
 REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" <<'PY' 2>/dev/null
-import datetime, json, os, re, subprocess, sys
+import datetime, json, os, subprocess, sys
 p, lead, midrun, updated, hook_dir = sys.argv[1:6]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
@@ -61,51 +61,52 @@ if not root or not os.path.isdir(root): raise SystemExit
 if not (os.path.isdir(os.path.join(root, ".docs")) or os.path.isdir(os.path.join(root, ".agentic"))):
     raise SystemExit
 
+sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
+sys.path.insert(0, hook_dir)
+try:
+    import _defs, _growth
+except Exception:
+    _defs = _growth = None
+parts, save = [], False
+
+# Before the nothing-changed exit below: that exit compares the dirty list with
+# the baseline, which misses an edit to a file that was already dirty at start.
+if _defs:
+    try:
+        refs = _defs.open_callers(root, p)
+    except Exception:
+        refs = []
+    tick = chr(96)   # a literal backtick inside this heredoc inside $( ) trips bash 3.2
+    for name, where in refs:
+        parts.append(f"Removed {tick}{name}{tick} still has callers: " + ", ".join(where) +
+                     ". Update them or say the removal is intended; this will not block again for that name.")
+
 def git(*a):
     return subprocess.run(["git", "-C", root, *a], capture_output=True, text=True).stdout
 
 base = b.get("head") or ""
 head, dirty = git("rev-parse", "HEAD").strip(), git("status", "--porcelain")
-if head == base and dirty.rstrip("\n") == (b.get("dirty") or "").rstrip("\n"): raise SystemExit
+if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").rstrip("\n"): raise SystemExit
 # After a rebase or a branch switch the baseline is not behind HEAD, so a diff
 # against it would measure commits from another branch.
 comparable = bool(base) and subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", base, "HEAD"],
                                            capture_output=True).returncode == 0
-parts, save = [], False
 
-added = removed = files = new = 0
-if comparable:
-    for line in git("diff", "--numstat", base, "--").splitlines():
-        cols = line.split("\t")
-        if len(cols) >= 2 and cols[0].isdigit():
-            added += int(cols[0]); removed += int(cols[1] or 0); files += 1
-    for rel in git("ls-files", "--others", "--exclude-standard").splitlines():
-        if rel.startswith((".agentic/", ".docs/")): continue   # ours, not the project growing
-        try:
-            blob = open(os.path.join(root, rel), "rb").read(1 << 20)
-        except OSError:
-            continue
-        if b"\0" in blob: continue
-        added += blob.count(b"\n") + (1 if blob and not blob.endswith(b"\n") else 0)
-        files += 1; new += 1
-
-budget = 300
-hy = os.path.join(root, ".agentic", "harness.yml")
-if os.path.exists(hy):
-    m = re.search(r"^budget:[ \t]*\n(?:[ \t]*#.*\n)*[ \t]+lines:[ \t]*([0-9]+|~)", open(hy).read(), re.M)
-    if m and m.group(1) != "~": budget = int(m.group(1))
-    if budget == 0: budget = None   # the only way to switch this off
-
-if comparable and budget and added > budget and not b.get("growth_flagged"):
-    b["growth_flagged"] = True; save = True
-    parts.append(f"{os.path.basename(root)} grew by +{added} -{removed} lines across {files} file(s) "
-                 f"({new} of them new) since this session started, over the {budget}-line budget. "
-                 "Say whether that size is needed, or name what could come out — the lean pass "
-                 "in /review finds specifics. This will not ask again.")
+if comparable and _growth:
+    try:
+        m, budget = _growth.measure(root, base), _growth.budget(root)
+    except Exception:
+        m = budget = None
+    if m and budget and _growth.weighted(m) > budget and not b.get("growth_flagged"):
+        b["growth_flagged"] = True; save = True
+        parts.append("{} grew code +{} −{}, tests +{} −{} across {} file(s) ({} new) since this session started: "
+                     "{} weighted lines over the {}-line budget (tests count half). Say whether that size is "
+                     "needed, or name what could come out — the lean pass in /review finds specifics. This will "
+                     "not ask again.".format(os.path.basename(root), m["code_added"], m["code_removed"],
+                                             m["test_added"], m["test_removed"], m["files"], m["new_files"],
+                                             _growth.weighted(m), budget))
 
 if not b.get("comments_flagged"):
-    sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
-    sys.path.insert(0, hook_dir)
     try:
         import _comments
         ac, at, bc, bt = _comments.measure(root)
