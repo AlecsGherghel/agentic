@@ -950,6 +950,40 @@ echo '{}' > "$BW.json"; echo 0 > "$BW.rc"
 python3 -I "$REPO_ROOT/bench/metrics.py" "$BW" cents with 1 > "$SANDBOX/bench.json"
 ck "bench metrics report gz, tests and needs_test" 'python3 -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"gz\"]>0 and r[\"test_lines\"]>0 and r[\"needs_test\"]==\"yes\"))" "$SANDBOX/bench.json"'
 
+echo "== flow eval runner (dry run)"
+bash "$REPO_ROOT/bench/flow/run.sh" --dry-run --out "$SANDBOX/fe" round-line-total > "$SANDBOX/fe.out" 2>&1; FERC=$?
+FW="$SANDBOX/fe/runs/round-line-total-worktree-1"
+ck "flow eval dry run exits 0"            '[ "$FERC" -eq 0 ]'
+ck "worktree arm registers its own hooks" 'grep -q "arm-worktree/hooks/watch-defs.sh" "$SANDBOX/fe/arm-worktree/settings.json"'
+ck "HEAD arm has settings"                '[ -f "$SANDBOX/fe/arm-HEAD/settings.json" ]'
+ck "fixture has a harness"                '[ -f "$FW/.agentic/harness.yml" ]'
+ck "fixture skills link into the arm"     '[ -L "$FW/.claude/skills/flow" ] && readlink "$FW/.claude/skills/flow" | grep -q "arm-worktree"'
+ck "fixture CLAUDE.md imports the arm"    'grep -qF "@$SANDBOX/fe/arm-worktree/context/AGENTS.md" "$FW/CLAUDE.md"'
+ck "fixture overlays leave status clean"  '[ -z "$(git -C "$FW" status --porcelain)" ]'
+ck "two claude turns per run, resumed"    '[ "$(grep -c "claude -p" "$SANDBOX/fe.out")" -eq 4 ] && [ "$(grep "claude -p" "$SANDBOX/fe.out" | grep -c -- "--resume")" -eq 2 ]'
+ck "hidden check fails on the seeded bug" '! node "$REPO_ROOT/bench/flow/tasks/round-line-total/hidden/check.js" "$FW" >/dev/null 2>&1'
+cp -R "$FW" "$FW-fixed"
+printf 'export function lineTotal(unitPrice, qty, discountPct) {\n  const gross = unitPrice * qty;\n  return Math.round(gross - gross * (discountPct / 100));\n}\n' > "$FW-fixed/src/pricing.js"
+printf 'import { test } from "node:test";\nimport assert from "node:assert";\nimport { lineTotal } from "../src/pricing.js";\ntest("rounds half up", () => { assert.equal(lineTotal(999, 1, 50), 500); });\n' > "$FW-fixed/test/round.test.js"
+ck "hidden check passes on a correct fix" 'node "$REPO_ROOT/bench/flow/tasks/round-line-total/hidden/check.js" "$FW-fixed" >/dev/null 2>&1'
+bash "$REPO_ROOT/bench/flow/run.sh" --out "$SANDBOX/fe2" round-line-total > "$SANDBOX/fe2.out" 2>&1; FE2RC=$?
+ck "flow eval refuses to spend without --yes" '[ "$FE2RC" -eq 2 ] && grep -q -- "--yes" "$SANDBOX/fe2.out"'
+FM="$SANDBOX/fe/runs/t-a-1"
+mkdir -p "$FM/test" "$FM/.docs/k"
+git -C "$FM" init -q -b main
+echo base > "$FM/README"
+git -C "$FM" add -A; git -C "$FM" -c user.name=t -c user.email=t@t commit -qm base
+printf 'a\nb\nc\n' > "$FM/mod.js"; printf 'x\ny\n' > "$FM/test/mod.test.js"
+git -C "$FM" add -A; git -C "$FM" -c user.name=t -c user.email=t@t commit -qm change
+printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran /check\n- 10:02 ran /review\n' > "$FM/.docs/k/TASK.md"
+printf 'Checks: pass\nReview: approve\nGrowth: x\n' > "$FM/.docs/k/REPORT.md"
+echo '{"result": "## /flow brief — k", "session_id": "s", "total_cost_usd": 0.5, "duration_ms": 1000, "num_turns": 3, "usage": {"output_tokens": 10}}' > "$FM.1.json"
+echo '{"result": "done", "session_id": "s", "total_cost_usd": 1.5, "duration_ms": 2000, "num_turns": 7, "usage": {"output_tokens": 20}}' > "$FM.2.json"
+echo 0 > "$FM.rc"
+python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM" add-coupon a 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row.json" 2>/dev/null
+ck "flow metrics row reads a run dir" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"pass\"] and r[\"stage\"]==\"committed\" and r[\"tier\"]==\"quick\" and r[\"spawned\"]==1 and r[\"spawned_models\"]==[\"sonnet\"] and r[\"ran_check\"] and r[\"ran_review\"] and r[\"commits\"]==1 and r[\"report\"] and r[\"brief\"] and r[\"code_added\"]==3 and r[\"test_added\"]==2 and r[\"cost\"]==2.0 and r[\"turns\"]==10 and r[\"out_tokens\"]==30 and not r[\"error\"]))" "$SANDBOX/fe/row.json"'
+ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out"'
+
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'

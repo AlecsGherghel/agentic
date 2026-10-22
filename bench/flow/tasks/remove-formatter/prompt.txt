@@ -1,0 +1,1 @@
+Remove the CartFormatter class from src/cart.js. formatCents must keep working as a plain function with the same output.

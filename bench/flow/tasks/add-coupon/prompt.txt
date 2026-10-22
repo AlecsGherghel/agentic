@@ -1,0 +1,1 @@
+Add applyCoupon(totalCents, code) to src/pricing.js: SAVE10 takes 10% off rounded half up, FREESHIP returns the total unchanged, any other code throws. Export it and test it.

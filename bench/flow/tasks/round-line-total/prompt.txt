@@ -1,0 +1,1 @@
+lineTotal returns fractional cents for some inputs, for example lineTotal(999, 1, 50) returns 499.5. Totals must be whole cents, rounded half up. Fix it and add a regression test.
