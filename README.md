@@ -35,9 +35,16 @@ Run again later, it picks the task up at CI, review comments and merge, each
 behind the same two gates. State lives in `.docs/<KEY>/TASK.md`, so any
 session or tool can resume it.
 
-```
-/flow: brief → /workon → /implement ×N → /check → /review → /commit → report
-later: /flow again → CI → /fix-ci · /address-review → merge
+```mermaid
+flowchart LR
+  workon["/workon"] --> brief(["brief: yes"])
+  brief --> implement["/implement ×N"] --> check["/check"]
+  check --> review["/review"] --> commit["/commit"]
+  commit --> report(["report: yes → push or PR"])
+  report -. "later: /flow again" .-> pr["PR: CI + reviews"]
+  pr -- red --> fixci["/fix-ci"] --> pr
+  pr -- comments --> address["/address-review"] --> pr
+  pr -- "green, approved" --> merge(["merge"])
 ```
 
 **Conventions** in `context/AGENTS.md`, loaded by every tool: commit and PR
