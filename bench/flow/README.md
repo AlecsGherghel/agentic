@@ -47,7 +47,8 @@ fixture is a throwaway repo.
 commits report report_checks report_review report_growth brief code_added
 code_removed test_added test_removed cost ms turns out_tokens error`.
 `ran_check` and `ran_review` count only hook-written Log lines, as the commit
-gate does.
+gate does. The code and test line counts come from the current repo's
+`hooks/_growth.py` for every arm, so an older arm is measured on the same scale.
 
 `python3 -I bench/flow/analyze.py $OUT/results.jsonl` prints one table per
 tier with one row per task and arm: pass k/n, the most common final stage,

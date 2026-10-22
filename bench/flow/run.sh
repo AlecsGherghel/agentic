@@ -48,7 +48,7 @@ for a in $ARM_LIST; do
   fi
   AGENTIC_HOOKS= HOME="$OUT/home-$name" node "$A/lib/settings.mjs" merge "$A/settings.json" "$A" >/dev/null \
     || die "arm $name: settings merge failed"
-  grep -q "$A/hooks/watch-defs.sh" "$A/settings.json" || die "arm $name: settings.json does not register its hooks"
+  grep -q "$A/hooks/guard-git.sh" "$A/settings.json" || die "arm $name: settings.json does not register its hooks"
 done
 
 for t in $TASKS; do
@@ -85,7 +85,8 @@ for t in $TASKS; do
       else
         echo 99 > "$W.rc"
       fi
-      python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$W" "$t" "$name" "$n" "$A" >> "$OUT/results.jsonl"
+      # Growth is measured with the current repo's tool, not the arm's, so two arms share one scale.
+      python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$W" "$t" "$name" "$n" "$REPO_ROOT" >> "$OUT/results.jsonl"
       n=$((n+1))
     done
   done
