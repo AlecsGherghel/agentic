@@ -58,9 +58,9 @@ tasks whose `needs_test` is `yes`.
 
 ## Cost and caveats
 
-About $2 per run, so a default two-arm run of one task is about $4. That
-figure is an uncalibrated guess.
+About $2 per run: the first run on 2026-10-22 measured $1.95 to $2.14 per
+quick-tier task, so a default two-arm run of one task is about $4.
 
 - The hooks write session files under the real `~/.agentic/sessions/`.
-- The first paid run must confirm that `claude -p "/flow ..."` invokes the
-  skill, and that a project skill named like a user skill wins.
+- Confirmed on 2026-10-22: `claude -p "/flow ..."` invokes the skill,
+  `--resume` continues it, and the arm's hooks load through `--settings`.
