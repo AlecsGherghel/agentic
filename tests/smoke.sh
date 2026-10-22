@@ -951,6 +951,7 @@ python3 -I "$REPO_ROOT/bench/metrics.py" "$BW" cents with 1 > "$SANDBOX/bench.js
 ck "bench metrics report gz, tests and needs_test" 'python3 -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"gz\"]>0 and r[\"test_lines\"]>0 and r[\"needs_test\"]==\"yes\"))" "$SANDBOX/bench.json"'
 
 echo "== flow eval runner (dry run)"
+ck "flow eval scripts are executable"    '[ -x "$REPO_ROOT/bench/flow/run.sh" ] && [ -x "$REPO_ROOT/bench/flow/fixture.sh" ]'
 bash "$REPO_ROOT/bench/flow/run.sh" --dry-run --out "$SANDBOX/fe" round-line-total > "$SANDBOX/fe.out" 2>&1; FERC=$?
 FW="$SANDBOX/fe/runs/round-line-total-worktree-1"
 ck "flow eval dry run exits 0"            '[ "$FERC" -eq 0 ]'
