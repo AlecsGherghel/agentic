@@ -1,7 +1,7 @@
 ---
 name: check
 description: Run this project's own lint, type, and test commands from .agentic/harness.yml, fix what fails within a bounded loop, and report the result honestly with real output. Use before claiming work is done, before opening a PR, and whenever the user asks to check, verify, or validate the current changes.
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*), Read, Edit, Write, Grep, Glob
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*), Bash(bin/agentic growth:*), Bash(agentic growth:*), Read, Edit, Write, Grep, Glob
 ---
 
 # check
@@ -46,20 +46,30 @@ State plainly which commands ran and what each returned, what you fixed in one
 line each, what is still failing with the **raw output** of the last failure,
 and anything you did not run and why.
 
-End with how much the change grew. The base is the merge base with the
-default branch, or `HEAD` when you are on the default branch:
+End with how much the change grew. When `bin/agentic` exists at the repo root
+run `bin/agentic growth`, else `agentic growth` when it is on PATH, and report
+its line, which has this shape:
+
+```
+Growth: code +A −R, tests +T −U, in N files (K new); budget W/B
+```
+
+W is code lines plus half the test lines. Add
+`new dependencies: <names or none>` from the diff of any package manifest. With
+neither command available, fall back to the diff against the merge base with
+the default branch (`HEAD` on the default branch):
 
 ```
 Growth: +<added> −<removed> lines in <n> files, <k> new files, new dependencies: <names or none>
 ```
 
-Take the line counts from `git diff --shortstat <base>`, new files from
+taking line counts from `git diff --shortstat <base>`, new files from
 `git status --porcelain` (`??` and `A`) plus `git diff --name-status <base>`
-(`A`), and dependencies from the diff of any package manifest. The budget is
-`budget.lines` in `harness.yml`, 300 when that is `~` or absent, and `0` means
-none; over it, add a line saying so. It is a warning, not a failure: say
-whether the size is needed, or what could be cut. The stop hook asks the same
-question once a session, so do not repeat it if it already has.
+(`A`). The budget is `budget.lines` in `harness.yml`, 300 when that is `~` or
+absent, and `0` means none; over it, add a line saying so. It is a warning,
+not a failure: say whether the size is needed, or what could be cut. The stop
+hook asks the same question once a session, so do not repeat it if it already
+has.
 
 Never report success for a command you did not actually run. If nothing could
 run, say exactly that. "Unverified" is a valid, useful answer.

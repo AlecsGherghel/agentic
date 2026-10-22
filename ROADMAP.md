@@ -139,10 +139,11 @@ should not exist, and growth is measured rather than guessed.*
 
 Adapted from [ponytail](https://github.com/dietrichgebert/ponytail) (MIT):
 its decision ladder, lean review category and `shortcut:` marker, ported as
-ideas rather than installed as a plugin. Ponytail is prompt-only; the
-deterministic signals in 5.3 are what this harness adds on top. Its benchmark
-is the reason to trust the direction: about half the code with more tests on
-risky logic, not fewer. That is why the never-cut list is part of the rule.
+ideas rather than installed as a plugin. Ponytail was prompt-only when 5.1 to
+5.3 were written and has since grown deterministic signals of its own, which
+5.7 ports as ideas. Its benchmark is the reason to trust the direction: about
+half the code with more tests on risky logic, not fewer. That is why the
+never-cut list is part of the rule.
 
 **Steps**
 
@@ -194,10 +195,30 @@ risky logic, not fewer. That is why the never-cut list is part of the rule.
       fixed. The code fixes carry 61 smoke checks that fail on the old code;
       the skill and doc fixes are prompt text and untested. Net −67 lines
       across 32 files, the roadmap itself −372.
+- [x] **5.7 Deterministic lean signals.** *Done 2026-10-22:*
+      - `hooks/watch-defs.sh` nudges once per name when an edit adds a
+        definition whose name was indexed at session start in another file,
+        in repos with `.agentic/`; generic names and methods never nudge.
+      - `session-context` injects a capped codebase map of existing
+        definitions in repos with `.agentic/`.
+      - `on-stop` blocks once per name when a removed definition still has
+        callers.
+      - Growth is sized as code in full plus tests at half, by
+        `hooks/_growth.py`, shared by `on-stop`, `/check` and
+        `bin/agentic growth`.
+      - Any edit resets `on-stop`'s once-per-session quick check.
+      - `lib/build.mjs` lints that the never-cut phrases stay in
+        `context/AGENTS.md`.
+      - `bench/metrics.py` records gzip bytes of added code and a per-task
+        `needs_test` flag; `bench/analyze.py` prints the tested-where-needed
+        rate. Its test-path rule changed with the shared one, so the 5.5
+        test split is not directly comparable with later runs.
 
 **Files:** `context/AGENTS.md`, `skills/{implement,review,check}/SKILL.md`,
-`agents/reviewer.md`, `hooks/{watch-deps.sh,_deps.py}` (new), `lib/debt.mjs`
-(new), `lib/settings.mjs`, `bin/agentic`, `tests/smoke.sh`.
+`agents/reviewer.md`, `hooks/{watch-deps.sh,_deps.py}` (new),
+`hooks/{watch-defs.sh,_defs.py,_growth.py}` (new), `lib/debt.mjs` (new),
+`lib/{settings,build}.mjs`, `bin/agentic`, `bench/{metrics,analyze}.py`,
+`tests/smoke.sh`.
 
 **Done when** a review of a deliberately bloated diff reports its lean
 findings with a concrete case each; adding a dependency in a session
