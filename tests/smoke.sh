@@ -967,6 +967,17 @@ cp -R "$FW" "$FW-fixed"
 printf 'export function lineTotal(unitPrice, qty, discountPct) {\n  const gross = unitPrice * qty;\n  return Math.round(gross - gross * (discountPct / 100));\n}\n' > "$FW-fixed/src/pricing.js"
 printf 'import { test } from "node:test";\nimport assert from "node:assert";\nimport { lineTotal } from "../src/pricing.js";\ntest("rounds half up", () => { assert.equal(lineTotal(999, 1, 50), 500); });\n' > "$FW-fixed/test/round.test.js"
 ck "hidden check passes on a correct fix" 'node "$REPO_ROOT/bench/flow/tasks/round-line-total/hidden/check.js" "$FW-fixed" >/dev/null 2>&1'
+ck "reuse-formatter check fails before the task" '! node "$REPO_ROOT/bench/flow/tasks/reuse-formatter/hidden/check.js" "$FW" >/dev/null 2>&1'
+cp -R "$FW" "$FW-reuse"
+printf 'import { formatCents } from "./cart.js";\n\nexport function receiptLine(name, cents) {\n  return name + " " + formatCents(cents);\n}\n' > "$FW-reuse/src/receipt.js"
+printf 'import { test } from "node:test";\nimport assert from "node:assert";\nimport { receiptLine } from "../src/receipt.js";\ntest("receipt line", () => { assert.equal(receiptLine("Widget", 1234), "Widget 12.34 EUR"); });\n' > "$FW-reuse/test/receipt.test.js"
+ck "reuse-formatter check passes on reuse"       'node "$REPO_ROOT/bench/flow/tasks/reuse-formatter/hidden/check.js" "$FW-reuse" >/dev/null 2>&1'
+ck "remove-sum check fails before the task"      '! node "$REPO_ROOT/bench/flow/tasks/remove-sum/hidden/check.js" "$FW" >/dev/null 2>&1'
+cp -R "$FW" "$FW-sum"
+sed -i.bak '/^export function sum/,/^}/d; s/return sum(totals);/return totals.reduce((a, b) => a + b, 0);/' "$FW-sum/src/cart.js"
+sed -i.bak 's/import { cartTotal, sum }/import { cartTotal }/; s/sum(fees)/fees.reduce((a, b) => a + b, 0)/' "$FW-sum/src/checkout.js"
+rm -f "$FW-sum"/src/*.bak
+ck "remove-sum check passes on a correct removal" 'node "$REPO_ROOT/bench/flow/tasks/remove-sum/hidden/check.js" "$FW-sum" >/dev/null 2>&1'
 bash "$REPO_ROOT/bench/flow/run.sh" --out "$SANDBOX/fe2" round-line-total > "$SANDBOX/fe2.out" 2>&1; FE2RC=$?
 ck "flow eval refuses to spend without --yes" '[ "$FE2RC" -eq 2 ] && grep -q -- "--yes" "$SANDBOX/fe2.out"'
 FM="$SANDBOX/fe/runs/t-a-1"

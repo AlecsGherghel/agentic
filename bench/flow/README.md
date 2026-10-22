@@ -37,6 +37,13 @@ fixture is a throwaway repo.
   in `src/` or `test/`, `formatCents(1234)` unchanged and a green suite.
 - `round-line-total`: `lineTotal(999, 1, 50)` returns 499.5; the check wants
   whole cents rounded half up, a regression test and a green suite.
+- `reuse-formatter`: add `receiptLine(name, cents)` in `src/receipt.js` when
+  `formatCents` already exists; the check wants "Widget 12.34 EUR", exactly
+  one `toFixed(` under `src/` (the formatter reused, not rewritten), a test
+  mentioning it and a green suite.
+- `remove-sum`: remove `sum` from `src/cart.js`, which `cartTotal` and
+  `src/checkout.js` call; the check wants no definition or call of `sum`
+  left under `src/`, both totals unchanged and a green suite.
 
 ## Output
 

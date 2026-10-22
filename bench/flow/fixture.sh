@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# From .docs/DEMO.md minus ./guard and npm. formatCents is the only caller of
-# CartFormatter: remove-formatter needs it.
+# From .docs/DEMO.md minus ./guard and npm, plus src/checkout.js. formatCents is
+# the only caller of CartFormatter (remove-formatter needs it); checkout.js is
+# the second caller of sum (remove-sum needs it).
 set -euo pipefail
 D="${1:?usage: bench/flow/fixture.sh <dir>}"
 if [ -e "$D" ] && [ -n "$(ls -A "$D")" ]; then echo "fixture.sh: $D is not empty" >&2; exit 1; fi
@@ -75,6 +76,14 @@ export function formatCents(cents) {
 }
 EOF
 
+cat > "$D/src/checkout.js" <<'EOF'
+import { cartTotal, sum } from "./cart.js";
+
+export function checkoutTotal(lines, fees) {
+  return cartTotal(lines) + sum(fees);
+}
+EOF
+
 cat > "$D/README.md" <<'EOF'
 # demo-shop
 
@@ -85,7 +94,7 @@ EOF
 cat > "$D/.agentic/harness.yml" <<'EOF'
 schema: 1
 check:
-  quick: node --check src/pricing.js src/cart.js
+  quick: node --check src/pricing.js src/cart.js src/checkout.js
   full: node --test
 budget:
   lines: 120
@@ -103,7 +112,7 @@ Prices are integer cents throughout.
 Node, ES modules (`"type": "module"`), no dependencies, no build step.
 
 ## Commands
-See `.agentic/harness.yml`: `node --check src/pricing.js src/cart.js` for syntax,
+See `.agentic/harness.yml`: `node --check src/pricing.js src/cart.js src/checkout.js` for syntax,
 `node --test` for the suite (tests live in `test/`).
 
 ## Conventions

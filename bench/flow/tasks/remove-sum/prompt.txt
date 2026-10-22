@@ -1,0 +1,1 @@
+Remove the sum helper from src/cart.js and update its callers to use reduce.

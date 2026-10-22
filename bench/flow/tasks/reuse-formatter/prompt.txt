@@ -1,0 +1,1 @@
+Add src/receipt.js exporting receiptLine(name, cents) that returns the item name and its price, for example receiptLine("Widget", 1234) gives "Widget 12.34 EUR". Export and test it.
