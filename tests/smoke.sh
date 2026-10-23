@@ -23,7 +23,7 @@ ck "opted-out dir untouched"             '[ ! -e "$SANDBOX/.claude-ignored/skill
 ck "conventions imported"                'grep -q "agentic" "$SANDBOX/.claude-work/CLAUDE.md"'
 ck "guard hook registered"               'grep -q "guard-outbound.sh" "$SANDBOX/.claude-work/settings.json"'
 ck "deps hook registered"                'grep -q "watch-deps.sh" "$SANDBOX/.claude-work/settings.json"'
-ck "defs hook registered"                'grep -q "watch-defs.sh" "$SANDBOX/.claude-work/settings.json"'
+ck "defs hook not registered"            '! grep -q "watch-defs.sh" "$SANDBOX/.claude-work/settings.json"'
 ck "attribution hidden"                  'grep -q "attribution" "$SANDBOX/.claude/settings.json"'
 ck "pre-existing settings preserved"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agents linked in .claude"            '[ -L "$SANDBOX/.claude/agents/reviewer.md" ]'
@@ -867,73 +867,70 @@ SC="$SANDBOX/defs-check"; git init -q -b main "$SC"; mkdir -p "$SC/.agentic" "$S
 printf 'x = 1\n' > "$SC/x.py"
 ( cd "$SC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
 printf 'stop_check: true\ncheck:\n  quick: echo ran >> %s\n' "$SANDBOX/quick.log" > "$SC/.agentic/harness.yml"
-python3 - "$SANDBOX" "$DF" "$DN" "$SC" <<'PYEOF'
-import json, pathlib, sys
-d, df, dn, sc = pathlib.Path(sys.argv[1]), *sys.argv[2:5]
-def ev(name, sid, repo, event):
-    (d / f"defs-{name}.json").write_text(json.dumps({"session_id": sid, "cwd": repo, "hook_event_name": event,
-                                                     "stop_hook_active": False}))
-def edit(name, sid, repo, rel, old, new):
-    (d / f"defs-{name}.json").write_text(json.dumps({
-        "session_id": sid, "cwd": repo, "hook_event_name": "PostToolUse", "tool_name": "Edit",
-        "tool_input": {"file_path": f"{repo}/{rel}", "old_string": old, "new_string": new}}))
-def tool(name, sid, repo, rel, tool_name, extra):
-    (d / f"defs-{name}.json").write_text(json.dumps({
-        "session_id": sid, "cwd": repo, "hook_event_name": "PostToolUse", "tool_name": tool_name,
-        "tool_input": {"file_path": f"{repo}/{rel}", **extra}}))
-ev("ss", "defs-1", df, "SessionStart"); ev("stop", "defs-1", df, "Stop")
-ev("bare", "defs-2", dn, "SessionStart")
-ev("scss", "defs-3", sc, "SessionStart"); ev("scstop", "defs-3", sc, "Stop")
-ev("ss4", "defs-4", df, "SessionStart"); ev("stop4", "defs-4", df, "Stop")
-edit("same", "defs-1", df, "lib/money.py", "x", "def formatPrice(c):\n    return c\n")
-edit("dupe", "defs-1", df, "lib/cart.py", "x = 1\n", "def formatPrice(c):\n    return c\n")
-edit("cls", "defs-1", df, "lib/cart.py", "x = 1\n", "class cart_total:\n    pass\n")
-edit("generic", "defs-1", df, "lib/cart.py", "x = 1\n", "def Load():\n    return 2\n")
-tool("write", "defs-1", df, "lib/new.py", "Write", {"content": "def applyDiscount(t):\n    return t\n"})
-tool("multi", "defs-1", df, "lib/cart.py", "MultiEdit",
-     {"edits": [{"old_string": "x = 1\n", "new_string": "def TaxRate():\n    return 0\n"}]})
-edit("remove", "defs-1", df, "lib/money.py", "def format_price(cents):\n    return cents\n", "")
-edit("remove2", "defs-1", df, "lib/money.py", "def load():\n    return 1\n", "")
-edit("remove3", "defs-4", df, "lib/money.py", "def tax_rate():\n    return 0\n", "")
-edit("sc", "defs-3", sc, "x.py", "x = 1\n", "x = 2\n")
-edit("scdocs", "defs-3", sc, ".docs/notes.md", "a", "b")
-PYEOF
+dev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}\n' "$2" "$3" "$4" > "$SANDBOX/defs-$1.json"; }
+dev ss defs-1 "$DF" SessionStart; dev stop defs-1 "$DF" Stop; dev bare defs-2 "$DN" SessionStart
+dev scss defs-3 "$SC" SessionStart; dev scstop defs-3 "$SC" Stop; dev ss4 defs-4 "$DF" SessionStart; dev stop4 defs-4 "$DF" Stop
+dev ss5 defs-5 "$DF" SessionStart; dev stop5 defs-5 "$DF" Stop; dev ss6 defs-6 "$DF" SessionStart; dev stop6 defs-6 "$DF" Stop
 dh() { bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/defs-$2.json"; }
 DMAP="$(dh session-context.sh ss)"
 ck "map lists a known definition"         'printf "%s" "$DMAP" | grep -q "Codebase map" && printf "%s" "$DMAP" | grep -q "lib/: format_price"'
 ck "definitions cache is written"         'grep -q format_price "$SANDBOX/.agentic/sessions/defs-1.defs"'
 ck "no map without .agentic/"             '! dh session-context.sh bare | grep -q "Codebase map"'
-ck "a match in the same file is silent"   '[ -z "$(dh watch-defs.sh same)" ]'
-ck "a duplicate name is named"            'dh watch-defs.sh dupe | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
-ck "the same duplicate is not asked twice" '[ -z "$(dh watch-defs.sh dupe)" ]'
-ck "a generic name is silent"             '[ -z "$(dh watch-defs.sh generic)" ]'
-ck "a Write adding a known name is named" 'dh watch-defs.sh write | grep -q "applyDiscount. in lib/new.py; .apply_discount. exists at lib/money.py:12"'
-ck "a MultiEdit adding a known name is named" 'dh watch-defs.sh multi | grep -q "TaxRate. in lib/cart.py; .tax_rate. exists at lib/money.py:16"'
-ck "defs hook silent without python"      '[ -z "$(AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/watch-defs.sh" < "$SANDBOX/defs-cls.json")" ]'
-DCLS="$(dh watch-defs.sh cls)"
-ck "defs hook never blocks"               'printf "%s" "$DCLS" | grep -q "CartTotal" && ! printf "%s" "$DCLS" | grep -q "\"decision\""'
-printf 'import os\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
-dh watch-defs.sh remove >/dev/null
-ck "a removed definition is recorded"     'grep -q "^format_price	lib/money.py$" "$SANDBOX/.agentic/sessions/defs-1.removed"'
-ck "on-stop names the open caller"        'dh on-stop.sh stop | grep -q "Removed .format_price. still has callers: app.py:2"'
+cp "$DF/lib/money.py" "$SANDBOX/money.py"
+printf '\n\ndef formatPrice(c):\n    return c\n' >> "$DF/lib/money.py"
+ck "a match in the same file is silent"   '! dh on-stop.sh stop | grep -q "New definition"'
+cp "$SANDBOX/money.py" "$DF/lib/money.py"
+printf 'def formatPrice(c):\n    return c\n' > "$DF/lib/cart.py"
+ck "a Bash edit duplicating a name blocks" 'dh on-stop.sh stop | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
+ck "the same duplicate is not asked twice" '! dh on-stop.sh stop | grep -q "formatPrice"'
+printf 'class cart_total:\n    pass\n' > "$DF/lib/cart.py"
+ck "a renamed-case class is named"        'dh on-stop.sh stop | grep -q "cart_total. in lib/cart.py; .CartTotal. exists at lib/money.py:8"'
+printf 'def Load():\n    return 2\n' > "$DF/lib/cart.py"
+ck "a generic name is silent"             '! dh on-stop.sh stop | grep -q "New definition"'
+printf 'def TaxRate():\n    return 0\n' > "$DF/lib/new.py"
+ck "an untracked file counts"             'dh on-stop.sh stop | grep -q "TaxRate. in lib/new.py; .tax_rate. exists at lib/money.py:16"'
+printf 'import os\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
+ck "a removed name with a caller blocks"  'dh on-stop.sh stop | grep -q "Removed .format_price. still has callers: app.py:2"'
 ck "and only once for that name"          '! dh on-stop.sh stop | grep -q "Removed"'
-dh watch-defs.sh remove2 >/dev/null
+printf 'import os\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n' > "$DF/lib/money.py"
 ck "a name still defined elsewhere is silent" '! dh on-stop.sh stop | grep -q "Removed"'
 dh session-context.sh ss4 >/dev/null
-printf 'import os\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"; dh watch-defs.sh remove3 >/dev/null
+printf 'import os\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n' > "$DF/lib/money.py"
 ck "callers are checked for a file dirty at start" 'dh on-stop.sh stop4 | grep -q "Removed .tax_rate. still has callers: app.py:4"'
+dh session-context.sh ss5 >/dev/null
+printf 'class cart_total:\n    pass\n' > "$DF/lib/cart.py"; printf 'apply_discount(1)\n' >> "$DF/app.py"
+printf 'import os\n\n\nclass CartTotal:\n    pass\n' > "$DF/lib/money.py"
+dh on-stop.sh stop5 > "$SANDBOX/defs-5.out"
+ck "a session is blocked for its own findings" 'grep -q "New definition .cart_total." "$SANDBOX/defs-5.out" && grep -q "Removed .apply_discount. still has callers: app.py:5" "$SANDBOX/defs-5.out"'
+dh session-context.sh ss6 >/dev/null
+ck "a new session on that tree is not blocked again" '! dh on-stop.sh stop6 | grep -q "New definition\|Removed"'
+rm "$DF/lib/new.py"; printf 'def TaxRate():\n    return 0\n' > "$DF/lib/pricing.py"
+ck "a moved definition is not its own duplicate" '! dh on-stop.sh stop6 | grep -q "New definition\|Removed"'
+dev ss7 defs-7 "$DF" SessionStart; dev stop7 defs-7 "$DF" Stop
+dh session-context.sh ss7 >/dev/null; printf 'def tax_rate():\n    return 0\n' > "$DF/lib/cart.py"; dh session-context.sh ss7 >/dev/null
+ck "a repeated SessionStart keeps the start tree" 'dh on-stop.sh stop7 | grep -q "tax_rate. in lib/cart.py; .TaxRate. exists at lib/pricing.py:1"'
+dtree() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tree"])' "$SANDBOX/.agentic/sessions/$1.json"; }
+head -c 2097152 /dev/zero | tr '\0' x > "$DF/big.py"; printf 'y = 1\n' > "$DF/small.py"
+dev ss8 defs-8 "$DF" SessionStart; dh session-context.sh ss8 >/dev/null; DT="$(dtree defs-8)"
+ck "a large untracked file stays out of the tree" '! git -C "$DF" cat-file -e "$DT:big.py" 2>/dev/null && git -C "$DF" cat-file -e "$DT:small.py"'
+DZ="$SANDBOX/defs-nocommit"; git init -q -b main "$DZ"; mkdir -p "$DZ/.agentic" "$DZ/lib"; cp "$SANDBOX/money.py" "$DZ/lib/money.py"
+dev ss9 defs-9 "$DZ" SessionStart; dev stop9 defs-9 "$DZ" Stop; dh session-context.sh ss9 >/dev/null
+ck "a repo with no commits gets a tree"   '[ -n "$(dtree defs-9)" ]'
+printf 'def formatPrice(c):\n    return c\n' > "$DZ/lib/cart.py"
+ck "and its definitions are checked"      'dh on-stop.sh stop9 | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
 
 dh session-context.sh scss >/dev/null; : > "$SANDBOX/quick.log"
 dh on-stop.sh scstop >/dev/null
-ck "stop_check runs the quick check"      '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 1 ] && grep -q "\"checked\": true" "$SANDBOX/.agentic/sessions/defs-3.json"'
-dh watch-defs.sh scdocs >/dev/null
-ck "an edit under .docs keeps checked"    'grep -q "\"checked\": true" "$SANDBOX/.agentic/sessions/defs-3.json"'
+ck "stop_check runs the quick check"      '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 1 ] && grep -q "\"checked\": \"[0-9a-f]\{64\}\"" "$SANDBOX/.agentic/sessions/defs-3.json"'
 dh on-stop.sh scstop >/dev/null
 ck "and not again without an edit"        '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 1 ]'
-printf 'x = 2\n' > "$SC/x.py"; dh watch-defs.sh sc >/dev/null
-ck "an edit resets checked"               'grep -q "\"checked\": false" "$SANDBOX/.agentic/sessions/defs-3.json"'
-dh on-stop.sh scstop >/dev/null
-ck "the next stop checks again"           '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 2 ]'
+printf 'notes\n' > "$SC/.docs/notes.md"; dh on-stop.sh scstop >/dev/null
+ck "an edit under .docs does not re-run it" '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 1 ]'
+printf 'x = 2\n' > "$SC/x.py"; dh on-stop.sh scstop >/dev/null
+ck "a Bash edit re-runs it at the next stop" '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 2 ]'
+printf 'y = 1\n' > "$SC/y.py"; dh on-stop.sh scstop >/dev/null
+printf 'y = 2\n' >> "$SC/y.py"; dh on-stop.sh scstop >/dev/null
+ck "an edit to an untracked file re-runs it" '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 4 ]'
 
 echo "== never-cut lint, growth, bench metrics"
 NC="$SANDBOX/nevercut"; mkdir -p "$NC"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$NC/"
@@ -959,7 +956,7 @@ ck "flow eval scripts are executable"    '[ -x "$REPO_ROOT/bench/flow/run.sh" ] 
 bash "$REPO_ROOT/bench/flow/run.sh" --dry-run --out "$SANDBOX/fe" round-line-total > "$SANDBOX/fe.out" 2>&1; FERC=$?
 FW="$SANDBOX/fe/runs/round-line-total-worktree-1"
 ck "flow eval dry run exits 0"            '[ "$FERC" -eq 0 ]'
-ck "worktree arm registers its own hooks" 'grep -q "arm-worktree/hooks/watch-defs.sh" "$SANDBOX/fe/arm-worktree/settings.json"'
+ck "worktree arm registers its own hooks" 'grep -q "arm-worktree/hooks/on-stop.sh" "$SANDBOX/fe/arm-worktree/settings.json"'
 ck "HEAD arm has settings"                '[ -f "$SANDBOX/fe/arm-HEAD/settings.json" ]'
 ck "fixture has a harness"                '[ -f "$FW/.agentic/harness.yml" ]'
 ck "fixture skills link into the arm"     '[ -L "$FW/.claude/skills/flow" ] && readlink "$FW/.claude/skills/flow" | grep -q "arm-worktree"'

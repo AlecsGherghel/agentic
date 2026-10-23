@@ -13,13 +13,18 @@ BASE="$HOME/.agentic/sessions/$HOOK_SESSION.json"
 ROOT="$(repo_root)"
 HY="$ROOT/.agentic/harness.yml"
 if [ -n "$ROOT" ] && [ -f "$HY" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HY"; then
-  if ! grep -q '"checked": *true' "$BASE" 2>/dev/null; then
+  # The tree the check last ran on, so any edit re-arms it however it was made.
+  if command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else SHA="sha256sum"; fi
+  UNTRACKED="$(git -C "$ROOT" ls-files --others --exclude-standard 2>/dev/null | sort)"
+  SIG="$({ git -C "$ROOT" diff HEAD; printf '%s\n' "$UNTRACKED"
+    [ -n "$UNTRACKED" ] && printf '%s\n' "$UNTRACKED" | git -C "$ROOT" hash-object --stdin-paths; } 2>/dev/null | $SHA | cut -d' ' -f1)"
+  if ! grep -qF "\"checked\": \"$SIG\"" "$BASE" 2>/dev/null; then
     QUICK="$(sed -n '/^check:/,/^[A-Za-z]/p' "$HY" | sed -n 's/^[[:space:]]*quick:[[:space:]]*//p' | head -1 | sed 's/^"//; s/"$//')"
     if [ -n "$QUICK" ] && [ "$QUICK" != "~" ]; then
       OUT="$(cd "$ROOT" && eval "$QUICK" 2>&1)"; RC=$?
       python3 -c 'import json,sys
 p=sys.argv[1]
-d=json.load(open(p, encoding="utf-8")); d["checked"]=True; json.dump(d,open(p,"w",encoding="utf-8"),ensure_ascii=False)' "$BASE" 2>/dev/null || true
+d=json.load(open(p, encoding="utf-8")); d["checked"]=sys.argv[2]; json.dump(d,open(p,"w",encoding="utf-8"),ensure_ascii=False)' "$BASE" "$SIG" 2>/dev/null || true
       if [ "$RC" -ne 0 ]; then
         block "The project's quick check failed, so this work is not done yet:
 
@@ -69,28 +74,34 @@ except Exception:
     _defs = _growth = None
 parts, save = [], False
 
-# Before the nothing-changed exit below: that exit compares the dirty list with
-# the baseline, which misses an edit to a file that was already dirty at start.
-if _defs:
-    try:
-        refs = _defs.open_callers(root, p)
-    except Exception:
-        refs = []
-    tick = chr(96)   # a literal backtick inside this heredoc inside $( ) trips bash 3.2
-    for name, where in refs:
-        parts.append(f"Removed {tick}{name}{tick} still has callers: " + ", ".join(where) +
-                     ". Update them or say the removal is intended; this will not block again for that name.")
-
 def git(*a):
     return subprocess.run(["git", "-C", root, *a], capture_output=True, text=True).stdout
 
 base = b.get("head") or ""
 head, dirty = git("rev-parse", "HEAD").strip(), git("status", "--porcelain")
-if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").rstrip("\n"): raise SystemExit
 # After a rebase or a branch switch the baseline is not behind HEAD, so a diff
 # against it would measure commits from another branch.
 comparable = bool(base) and subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", base, "HEAD"],
                                            capture_output=True).returncode == 0
+
+# Before the nothing-changed exit below: that exit compares the dirty list with
+# the baseline, which misses an edit to a file that was already dirty at start.
+# Against the tree at session start, not HEAD, so a new session on a dirty tree
+# is not blocked again for what an earlier session already answered.
+defs_base = b.get("tree") or (base if comparable else "")
+if defs_base and _defs:
+    try:
+        added, removed = _defs.changed_definitions(root, defs_base)
+        dupes, refs = _defs.duplicates(root, p, added, removed), _defs.open_callers(root, p, removed)
+    except Exception:
+        dupes, refs = [], []
+    parts += dupes
+    tick = chr(96)   # a literal backtick inside this heredoc inside $( ) trips bash 3.2
+    for name, where in refs:
+        parts.append(f"Removed {tick}{name}{tick} still has callers: " + ", ".join(where) +
+                     ". Update them or say the removal is intended; this will not block again for that name.")
+
+if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").rstrip("\n"): raise SystemExit
 
 if comparable and _growth:
     try:

@@ -1,6 +1,6 @@
 # The only copy of the definition regexes and the test-path rule. A regex, not a
 # parser: nested and dynamic definitions are missed on purpose.
-import fnmatch, json, os, re, subprocess, sys, time
+import fnmatch, json, os, re, shutil, subprocess, sys, tempfile, time
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing"}
 TEST_FILES = ("test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "*_spec.rb", "conftest.py", "tests.rs")
@@ -33,6 +33,7 @@ METHOD = {
 }
 SHARED = re.compile(r"util|helper|lib|common|shared|service|component|hook|core|model|schema|api", re.I)
 MAP_CHARS = 2000
+MAX_BYTES = 1 << 20
 
 
 def is_test(rel):
@@ -97,7 +98,7 @@ def build_index(root, seconds=3.0):
                 continue
             try:
                 with open(os.path.join(root, rel), "rb") as f:
-                    blob = f.read(1 << 20)
+                    blob = f.read(MAX_BYTES)
             except OSError:
                 continue
             if b"\0" in blob:
@@ -145,69 +146,85 @@ def append(path, lines):
             f.write("".join(l + "\n" for l in lines))
 
 
-def changed_names(root, rel, payload):
-    tool, ti = payload.get("tool_name"), payload.get("tool_input") or {}
-    if tool == "Edit":
-        pairs = [(ti.get("old_string") or "", ti.get("new_string") or "")]
-    elif tool == "MultiEdit":
-        pairs = [(e.get("old_string") or "", e.get("new_string") or "") for e in ti.get("edits") or []]
-    elif tool == "Write":
-        old = git(root, "show", f"HEAD:{rel}")
-        pairs = [(old.stdout if old.returncode == 0 else "", ti.get("content") or "")]
-    else:
-        return [], []
-    before = {n for old, _ in pairs for _, n, shared in definitions(old, rel) if not shared}
-    after = {n for _, new in pairs for _, n, shared in definitions(new, rel) if not shared}
-    return sorted(after - before), sorted(before - after)
-
-
-def edit(root, session_json, payload):
-    path = (payload.get("tool_input") or {}).get("file_path") or ""
-    if not path:
-        return
-    rel = os.path.relpath(os.path.realpath(path), root)
-    if rel.startswith(".."):
-        return
-    if not ours(rel):
+def tree(root):
+    # Only source files under the read cap: a large untracked file must not be
+    # hashed into .git/objects on every session start.
+    scratch = tempfile.mkdtemp()
+    idx = os.path.join(scratch, "index")
+    env = {**os.environ, "GIT_INDEX_FILE": idx}
+    globs = ["*." + ext for ext in LANG]
+    try:
+        real = git(root, "rev-parse", "--path-format=absolute", "--git-path", "index").stdout.strip()
         try:
-            with open(session_json, encoding="utf-8") as f:
-                s = json.load(f)
-            if s.get("checked"):
-                s["checked"] = False
-                with open(session_json, "w", encoding="utf-8") as f:
-                    json.dump(s, f, ensure_ascii=False)
-        except (OSError, ValueError):
-            pass
-    added, removed = changed_names(root, rel, payload)
+            shutil.copyfile(real, idx)
+        except OSError:
+            pass   # no commits yet: git builds a fresh index at a path that does not exist
+        def run(*a, **kw):
+            return subprocess.run(["git", "-C", root, *a], env=env, capture_output=True, text=True,
+                                  errors="replace", **kw)
+        # ls-files, not add -u: git add fails outright when one glob matches nothing.
+        changed = run("ls-files", "-z", "--modified", "--", *globs).stdout.split("\0")
+        listed = run("ls-files", "-z", "--others", "--exclude-standard", "--", *globs).stdout.split("\0")
+        paths = [rel for rel in dict.fromkeys(changed) if rel]
+        paths += [rel for rel in listed if rel and os.lstat(os.path.join(root, rel)).st_size <= MAX_BYTES]
+        if paths:
+            run("--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
+                input="\0".join(paths))
+        out = run("write-tree")
+        return out.stdout.strip() if out.returncode == 0 else ""
+    except OSError:
+        return ""
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def changed_definitions(root, base):
+    listed = (git(root, "diff", "--name-only", "--no-renames", "-z", base, "--").stdout +
+              git(root, "ls-files", "-z", "--others", "--exclude-standard").stdout)
+    added, removed = [], []
+    for rel in dict.fromkeys(listed.split("\0")):
+        if not rel or ours(rel) or is_skipped(rel) or not lang(rel):
+            continue
+        old = git(root, "show", f"{base}:{rel}")
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as f:
+                new = f.read()
+        except OSError:
+            new = ""
+        before = {n for _, n, shared in definitions(old.stdout if old.returncode == 0 else "", rel) if not shared}
+        after = {n for _, n, shared in definitions(new, rel) if not shared}
+        added += [(rel, n) for n in sorted(after - before)]
+        removed += [(rel, n) for n in sorted(before - after)]
+    return added, removed
+
+
+def duplicates(root, session_json, added, removed):
     base = stem(session_json)
-    append(base + ".removed", [f"{n}\t{rel}" for n in removed])
-    if not added or is_test(rel):
-        return
     try:
         with open(base + ".defs", encoding="utf-8") as f:
             index = json.load(f)
     except (OSError, ValueError):
-        return
+        return []
+    # .defs is the session-start snapshot: a definition moved away still sits there.
+    gone = set(removed)
     seen, out, new = set(read_lines(base + ".dupes")), [], []
-    for name in added:
+    for rel, name in added:
         norm = normalise(name)
-        if norm in seen or generic(name):
+        if norm in seen or generic(name) or is_test(rel):
             continue
-        hit = next((e for e in index.get(norm, []) if e[0] != rel and not e[3]), None)
+        hit = next((e for e in index.get(norm, []) if e[0] != rel and not e[3] and (e[0], e[2]) not in gone), None)
         if hit:
             out.append(f"New definition `{name}` in {rel}; `{hit[2]}` exists at {hit[0]}:{hit[1]}. "
                        "Lean rung 2: reuse it or say why not.")
-            new.append(norm)
+            new.append(norm); seen.add(norm)
     append(base + ".dupes", new)
-    if out:
-        print("\n".join(out))
+    return out
 
 
-def open_callers(root, session_json):
+def open_callers(root, session_json, removed):
     base = stem(session_json)
     done = set(read_lines(base + ".callers_done"))
-    todo = list(dict.fromkeys(l.split("\t", 1)[0] for l in read_lines(base + ".removed")))
-    todo = [n for n in todo if n not in done]
+    todo = [n for n in dict.fromkeys(n for _, n in removed) if n not in done]
     refs = []
     for name in todo:
         # -e, not --: after -- git grep reads a pathspec, not the pattern.
@@ -228,7 +245,13 @@ def open_callers(root, session_json):
 
 
 def main(argv):
-    cmd, root, path = argv[1], os.path.realpath(argv[2]), argv[3]
+    cmd, root = argv[1], os.path.realpath(argv[2])
+    if cmd == "tree":
+        sha = tree(root)
+        if sha:
+            print(sha)
+        return
+    path = argv[3]
     if cmd == "map":
         index = build_index(root)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -237,14 +260,12 @@ def main(argv):
         out = render_map(index)
         if out:
             print(out)
-    elif cmd == "edit":
-        edit(root, path, json.load(sys.stdin))
     elif cmd == "callers":
-        for name, at in open_callers(root, path):
+        for name, at in open_callers(root, path, changed_definitions(root, "HEAD")[1]):
             print(f"{name}: " + ", ".join(at))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[1] not in ("map", "edit", "callers"):
-        sys.exit("usage: _defs.py map|edit|callers <root> <file>")
+    if not (len(sys.argv) == 4 and sys.argv[1] in ("map", "callers") or len(sys.argv) == 3 and sys.argv[1] == "tree"):
+        sys.exit("usage: _defs.py map|callers <root> <file> | tree <root>")
     main(sys.argv)

@@ -106,19 +106,24 @@ fi
 
 if [ -n "$HOOK_SESSION" ]; then
   mkdir -p "$HOME/.agentic/sessions"
-  python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" <<'PY' 2>/dev/null || true
+  TREE="$(python3 "$HOOK_DIR/_defs.py" tree "$ROOT" 2>/dev/null)"
+  python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" "$TREE" <<'PY' 2>/dev/null || true
 import json, os, sys, time
-path, root, branch, head, ticket, dirty = sys.argv[1:7]
+path, root, branch, head, ticket, dirty, tree = sys.argv[1:8]
 prev = {}
 if os.path.exists(path):
     try: prev = json.load(open(path, encoding="utf-8"))
     except Exception: prev = {}
-entry = {"root": root, "branch": branch, "head": head, "ticket": ticket,
+# Claude Code repeats SessionStart with the same id after a compaction; a new
+# tree then would hide every edit made before it from on-stop.
+if prev.get("root") == root and prev.get("tree"):
+    tree = prev["tree"]
+entry = {"root": root, "branch": branch, "head": head, "ticket": ticket, "tree": tree,
          "dirty": dirty, "started": prev.get("started", time.time()), "nudged": prev.get("nudged", False)}
 json.dump(entry, open(path, "w", encoding="utf-8"), ensure_ascii=False)
 # The definitions index and the once-per-name files belong to the previous repo.
 if prev.get("root") and prev["root"] != root:
-    for ext in (".defs", ".dupes", ".removed", ".callers_done"):
+    for ext in (".defs", ".dupes", ".callers_done"):
         try: os.remove(path[:-5] + ext)
         except OSError: pass
 PY
