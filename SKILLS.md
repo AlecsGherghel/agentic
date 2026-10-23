@@ -50,11 +50,14 @@ a plain "fix X" request.
 - **Middle**: no questions. One line per stage, `step K/N <stage> — <result>`.
   A question a skill would ask takes the plan's default or becomes an open
   item. `/flow` runs `/check`, `/review` and `/commit` itself after the tracks
-  return. The `sync` stage runs `/sync-branch` only when the branch is behind
-  its base; a conflict stops the stage and becomes an open item. In Claude,
-  `guard-ask` refuses questions mid-run and `guard-git` refuses a commit
-  before the hook logged `/check` and `/review` running; `on-stop` blocks an unknown stage or a
-  Log out of order.
+  return. The review fans out to the `reviewer` on every tier; its Blocking
+  and should-fix findings go back to the code's owner as a fix round, and the
+  fix is checked and reviewed again, two rounds at most. The `sync` stage runs
+  `/sync-branch` only when the branch is behind its base; a conflict stops the
+  stage and becomes an open item. In Claude, `guard-ask` refuses questions
+  mid-run and `guard-git`
+  refuses a commit before the hook logged `/check` and `/review` running;
+  `on-stop` blocks an unknown stage or a Log out of order.
 - **End gate**: writes `.docs/<KEY>/REPORT.md` (changes, checks, review,
   growth, an `Agents:` line, open items) and proposes the exact outbound
   action: the commits, PR title and body, or a push of the default branch, or

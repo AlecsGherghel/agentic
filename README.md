@@ -30,16 +30,18 @@ runs alone; [SKILLS.md](SKILLS.md) has the details.
 
 **The loop.** `/flow` drives any change: it prints a brief and waits for one
 yes, runs plan, implement, check, review, commit and sync showing one line
-per stage, then stops at a report whose only question is whether to push.
-Run again later, it picks the task up at CI, review comments and merge, each
-behind the same two gates. State lives in `.docs/<KEY>/TASK.md`, so any
-session or tool can resume it.
+per stage. Review findings go back to implement, at most twice, and the fix
+is reviewed again. Then it stops at a report whose only question is whether
+to push. Run again later, it picks the task up at CI, review comments and
+merge, each behind the same two gates. State lives in `.docs/<KEY>/TASK.md`,
+so any session or tool can resume it.
 
 ```mermaid
 flowchart LR
   workon["/workon"] --> brief(["brief: yes"])
   brief --> implement["/implement ×N"] --> check["/check"]
   check --> review["/review"] --> commit["/commit"]
+  review -- "findings, ≤2 rounds" --> implement
   commit --> report(["report: yes → push or PR"])
   report -. "later: /flow again" .-> pr["PR: CI + reviews"]
   pr -- red --> fixci["/fix-ci"] --> pr
