@@ -876,6 +876,7 @@ DMAP="$(dh session-context.sh ss)"
 ck "map lists a known definition"         'printf "%s" "$DMAP" | grep -q "Codebase map" && printf "%s" "$DMAP" | grep -q "lib/: format_price"'
 ck "definitions cache is written"         'grep -q format_price "$SANDBOX/.agentic/sessions/defs-1.defs"'
 ck "no map without .agentic/"             '! dh session-context.sh bare | grep -q "Codebase map"'
+ck "no baseline tree without .agentic/"   'grep -q "\"tree\": \"\"" "$SANDBOX/.agentic/sessions/defs-2.json"'
 cp "$DF/lib/money.py" "$SANDBOX/money.py"
 printf '\n\ndef formatPrice(c):\n    return c\n' >> "$DF/lib/money.py"
 ck "a match in the same file is silent"   '! dh on-stop.sh stop | grep -q "New definition"'
@@ -910,9 +911,13 @@ dev ss7 defs-7 "$DF" SessionStart; dev stop7 defs-7 "$DF" Stop
 dh session-context.sh ss7 >/dev/null; printf 'def tax_rate():\n    return 0\n' > "$DF/lib/cart.py"; dh session-context.sh ss7 >/dev/null
 ck "a repeated SessionStart keeps the start tree" 'dh on-stop.sh stop7 | grep -q "tax_rate. in lib/cart.py; .TaxRate. exists at lib/pricing.py:1"'
 dtree() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tree"])' "$SANDBOX/.agentic/sessions/$1.json"; }
-head -c 2097152 /dev/zero | tr '\0' x > "$DF/big.py"; printf 'y = 1\n' > "$DF/small.py"
+head -c 2097152 /dev/zero | tr '\0' x > "$DF/big.py"; printf 'y = 1\n' > "$DF/small.py"; printf 'z = 1\n' > "$DF/Up.PY"
 dev ss8 defs-8 "$DF" SessionStart; dh session-context.sh ss8 >/dev/null; DT="$(dtree defs-8)"
 ck "a large untracked file stays out of the tree" '! git -C "$DF" cat-file -e "$DT:big.py" 2>/dev/null && git -C "$DF" cat-file -e "$DT:small.py"'
+ck "an upper-case extension goes in"      'git -C "$DF" cat-file -e "$DT:Up.PY"'
+{ printf 'import os\n'; head -c 1100000 /dev/zero | tr '\0' x | fold -w 78 | sed 's/^/# /'; printf '\n\nclass cart_total:\n    pass\n'; } > "$DF/big.py"
+dev ss10 defs-10 "$DF" SessionStart; dev stop10 defs-10 "$DF" Stop; dh session-context.sh ss10 >/dev/null
+ck "a large untracked file is not named as a duplicate" '! dh on-stop.sh stop10 | grep -q "New definition"'
 DZ="$SANDBOX/defs-nocommit"; git init -q -b main "$DZ"; mkdir -p "$DZ/.agentic" "$DZ/lib"; cp "$SANDBOX/money.py" "$DZ/lib/money.py"
 dev ss9 defs-9 "$DZ" SessionStart; dev stop9 defs-9 "$DZ" Stop; dh session-context.sh ss9 >/dev/null
 ck "a repo with no commits gets a tree"   '[ -n "$(dtree defs-9)" ]'
@@ -931,6 +936,9 @@ ck "a Bash edit re-runs it at the next stop" '[ "$(grep -c ran "$SANDBOX/quick.l
 printf 'y = 1\n' > "$SC/y.py"; dh on-stop.sh scstop >/dev/null
 printf 'y = 2\n' >> "$SC/y.py"; dh on-stop.sh scstop >/dev/null
 ck "an edit to an untracked file re-runs it" '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 4 ]'
+git init -q "$SC/aaa_nested"; git init -q "$SC/né"; printf 'z = 1\n' > "$SC/zz.py"; dh on-stop.sh scstop >/dev/null
+printf 'z = 2\n' >> "$SC/zz.py"; dh on-stop.sh scstop >/dev/null
+ck "a nested repo does not stop the signature" '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 6 ]'
 
 echo "== never-cut lint, growth, bench metrics"
 NC="$SANDBOX/nevercut"; mkdir -p "$NC"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$NC/"

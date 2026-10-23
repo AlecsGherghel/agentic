@@ -17,7 +17,7 @@ if [ -n "$ROOT" ] && [ -f "$HY" ] && grep -qE '^[[:space:]]*stop_check:[[:space:
   if command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else SHA="sha256sum"; fi
   UNTRACKED="$(git -C "$ROOT" ls-files --others --exclude-standard 2>/dev/null | sort)"
   SIG="$({ git -C "$ROOT" diff HEAD; printf '%s\n' "$UNTRACKED"
-    [ -n "$UNTRACKED" ] && printf '%s\n' "$UNTRACKED" | git -C "$ROOT" hash-object --stdin-paths; } 2>/dev/null | $SHA | cut -d' ' -f1)"
+    [ -n "$UNTRACKED" ] && printf '%s\n' "$UNTRACKED" | grep -vE '/"?$' | git -C "$ROOT" hash-object --stdin-paths; } 2>/dev/null | $SHA | cut -d' ' -f1)"
   if ! grep -qF "\"checked\": \"$SIG\"" "$BASE" 2>/dev/null; then
     QUICK="$(sed -n '/^check:/,/^[A-Za-z]/p' "$HY" | sed -n 's/^[[:space:]]*quick:[[:space:]]*//p' | head -1 | sed 's/^"//; s/"$//')"
     if [ -n "$QUICK" ] && [ "$QUICK" != "~" ]; then

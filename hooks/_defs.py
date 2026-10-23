@@ -152,7 +152,7 @@ def tree(root):
     scratch = tempfile.mkdtemp()
     idx = os.path.join(scratch, "index")
     env = {**os.environ, "GIT_INDEX_FILE": idx}
-    globs = ["*." + ext for ext in LANG]
+    globs = [":(icase)*." + ext for ext in LANG]
     try:
         real = git(root, "rev-parse", "--path-format=absolute", "--git-path", "index").stdout.strip()
         try:
@@ -187,7 +187,10 @@ def changed_definitions(root, base):
             continue
         old = git(root, "show", f"{base}:{rel}")
         try:
-            with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as f:
+            path = os.path.join(root, rel)
+            if old.returncode != 0 and os.lstat(path).st_size > MAX_BYTES:
+                continue   # tree() left it out too, so every name in it would look new
+            with open(path, encoding="utf-8", errors="replace") as f:
                 new = f.read()
         except OSError:
             new = ""

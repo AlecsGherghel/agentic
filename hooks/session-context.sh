@@ -106,7 +106,10 @@ fi
 
 if [ -n "$HOOK_SESSION" ]; then
   mkdir -p "$HOME/.agentic/sessions"
-  TREE="$(python3 "$HOOK_DIR/_defs.py" tree "$ROOT" 2>/dev/null)"
+  TREE=""
+  if { [ -d "$ROOT/.agentic" ] || [ -d "$ROOT/.docs" ]; } && [ -z "${AGENTIC_NO_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then
+    TREE="$(python3 "$HOOK_DIR/_defs.py" tree "$ROOT" 2>/dev/null)"
+  fi
   python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" "$TREE" <<'PY' 2>/dev/null || true
 import json, os, sys, time
 path, root, branch, head, ticket, dirty, tree = sys.argv[1:8]
