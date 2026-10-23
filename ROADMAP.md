@@ -196,9 +196,8 @@ never-cut list is part of the rule.
       the skill and doc fixes are prompt text and untested. Net −67 lines
       across 32 files, the roadmap itself −372.
 - [x] **5.7 Deterministic lean signals.** *Done 2026-10-22:*
-      - `hooks/watch-defs.sh` nudges once per name when an edit adds a
-        definition whose name was indexed at session start in another file,
-        in repos with `.agentic/`; generic names and methods never nudge.
+      - `on-stop` checks new and removed definitions from the diff; generic
+        names and methods are never flagged.
       - `session-context` injects a capped codebase map of existing
         definitions in repos with `.agentic/`.
       - `on-stop` blocks once per name when a removed definition still has
@@ -216,7 +215,7 @@ never-cut list is part of the rule.
 
 **Files:** `context/AGENTS.md`, `skills/{implement,review,check}/SKILL.md`,
 `agents/reviewer.md`, `hooks/{watch-deps.sh,_deps.py}` (new),
-`hooks/{watch-defs.sh,_defs.py,_growth.py}` (new), `lib/debt.mjs` (new),
+`hooks/{_defs.py,_growth.py}` (new), `lib/debt.mjs` (new),
 `lib/{settings,build}.mjs`, `bin/agentic`, `bench/{metrics,analyze}.py`,
 `tests/smoke.sh`.
 
@@ -244,6 +243,9 @@ routing in hooks, subagent policy, bloat gates and evidence.*
 - [ ] 6.6 Language idiom sheets under `references/` and the
   style-versus-practice split in AGENTS.md.
 - [ ] 6.7 `agentic` on PATH so `/check` splits code and tests outside this repo.
+- [x] **6.8 Definition checks at stop.** *Done 2026-10-23:* `on-stop` now
+  makes the duplicate and removed-name checks, from the diff, because the
+  headless driver edits through Bash and the after-Edit hook never saw it.
 
 ---
 

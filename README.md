@@ -67,9 +67,10 @@ The skills and hooks read them; without them the harness uses defaults.
 **Lean code, measured.** Growth is counted as code plus tests at half weight
 against `budget.lines`; `bin/agentic growth` prints it and `/check` reports
 it. Sessions in a managed repo start with a map of the definitions that
-exist, a new definition whose name exists elsewhere gets one nudge, a removed
-definition still called blocks the turn once, and `shortcut:` markers are
-listed by `bin/agentic debt`.
+exist, a new definition whose name exists elsewhere or a removed definition
+still called blocks the turn end once, and `shortcut:` markers are listed by
+`bin/agentic debt`. Those two checks read the diff, so edits made through the
+shell count.
 
 ## Guardrails
 
@@ -85,10 +86,9 @@ two guards, which a repo's own files cannot disable.
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
-| `watch-defs` | after Edit, Write | Nudges once per name when a definition duplicates one elsewhere; records removals for the stop hook. Never blocks. |
 | `skill-run` | after Skill, Agent | Appends `ran /<skill>` and `spawned <type>` lines to the open task's Log. |
 | `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning and the codebase map. |
-| `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump or a missing handoff; and for a removed name still called, a bad task stage or Log order, or a failed `stop_check`. |
+| `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage or Log order, or a failed `stop_check`. |
 
 ## Measuring it
 
