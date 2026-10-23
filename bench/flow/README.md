@@ -50,9 +50,10 @@ fixture is a throwaway repo.
 `$OUT/runs/` holds each fixture plus `.1.json`, `.2.json`, `.1.err`,
 `.2.err`, `.check` and `.rc` (0 = hidden check passed, 99 = a turn failed).
 `$OUT/results.jsonl` gets one row per run from `metrics.py`:
-`task arm run pass stage tier spawned spawned_models ran_check ran_review
-commits report report_checks report_review report_growth brief code_added
-code_removed test_added test_removed cost ms turns out_tokens error`.
+`task arm run pass stage tier spawned spawned_models fix_rounds ran_check
+ran_review commits report report_checks report_review report_growth brief
+code_added code_removed test_added test_removed cost ms turns out_tokens
+error`.
 `ran_check` and `ran_review` count only hook-written Log lines, as the commit
 gate does. The code and test line counts come from the current repo's
 `hooks/_growth.py` for every arm, so an older arm is measured on the same scale.

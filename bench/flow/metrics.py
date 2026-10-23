@@ -57,6 +57,7 @@ def total(key):
 row = {"task": t, "arm": arm, "run": int(n), "pass": read(f"{w}.rc").strip() == "0",
     "stage": field(task, "stage"), "tier": field(task, "tier"),
     "spawned": len(spawned), "spawned_models": models,
+    "fix_rounds": sum(bool(re.search(r"implement\W+fix round", l)) for l in log),
     "ran_check": hook_ran("check"), "ran_review": hook_ran("review"),
     "commits": commits, "report": has_report,
     "report_checks": field(report, "Checks"), "report_review": field(report, "Review"),

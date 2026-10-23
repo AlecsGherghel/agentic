@@ -770,6 +770,10 @@ flog reviewed "$IMPL$CHK$REV"
 ck "commit allowed after check and review" '[ -z "$(fl guard-git.sh commit)" ]'
 flog implementing "$IMPL$CHK$REV- $NOW more work — x\n- $NOW step 1/4 implement — again\n"
 ck "a new implement stage resets the gate" 'fden guard-git.sh commit'
+flog implementing "$IMPL$CHK$REV- $NOW implement — fix round 1: y\n"
+ck "a fix round re-arms the commit gate"  'fden guard-git.sh commit'
+flog implementing "$IMPL$CHK$REV- $NOW implement — fix round 1: y\n$CHK$REV"
+ck "commit allowed after the fix round is rechecked" '[ -z "$(fl guard-git.sh commit)" ]'
 flog reviewed "$IMPL- $NOW ran /check — pass: all green\n$REV"
 ck "a hand-typed ran /check does not count" 'fden guard-git.sh commit'
 flog reviewed "$CHK$REV- $NOW implemented — x\n"
@@ -987,13 +991,13 @@ echo base > "$FM/README"
 git -C "$FM" add -A; git -C "$FM" -c user.name=t -c user.email=t@t commit -qm base
 printf 'a\nb\nc\n' > "$FM/mod.js"; printf 'x\ny\n' > "$FM/test/mod.test.js"
 git -C "$FM" add -A; git -C "$FM" -c user.name=t -c user.email=t@t commit -qm change
-printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran /check\n- 10:02 ran /review\n' > "$FM/.docs/k/TASK.md"
+printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran /check\n- 10:02 ran /review\n- 10:03 implement — fix round 1: x\n' > "$FM/.docs/k/TASK.md"
 printf 'Checks: pass\nReview: approve\nGrowth: x\n' > "$FM/.docs/k/REPORT.md"
 echo '{"result": "## /flow brief — k", "session_id": "s", "total_cost_usd": 0.5, "duration_ms": 1000, "num_turns": 3, "usage": {"output_tokens": 10}}' > "$FM.1.json"
 echo '{"result": "done", "session_id": "s", "total_cost_usd": 1.5, "duration_ms": 2000, "num_turns": 7, "usage": {"output_tokens": 20}}' > "$FM.2.json"
 echo 0 > "$FM.rc"
 python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM" add-coupon a 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row.json" 2>/dev/null
-ck "flow metrics row reads a run dir" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"pass\"] and r[\"stage\"]==\"committed\" and r[\"tier\"]==\"quick\" and r[\"spawned\"]==1 and r[\"spawned_models\"]==[\"sonnet\"] and r[\"ran_check\"] and r[\"ran_review\"] and r[\"commits\"]==1 and r[\"report\"] and r[\"brief\"] and r[\"code_added\"]==3 and r[\"test_added\"]==2 and r[\"cost\"]==2.0 and r[\"turns\"]==10 and r[\"out_tokens\"]==30 and not r[\"error\"]))" "$SANDBOX/fe/row.json"'
+ck "flow metrics row reads a run dir" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"pass\"] and r[\"stage\"]==\"committed\" and r[\"tier\"]==\"quick\" and r[\"spawned\"]==1 and r[\"fix_rounds\"]==1 and r[\"spawned_models\"]==[\"sonnet\"] and r[\"ran_check\"] and r[\"ran_review\"] and r[\"commits\"]==1 and r[\"report\"] and r[\"brief\"] and r[\"code_added\"]==3 and r[\"test_added\"]==2 and r[\"cost\"]==2.0 and r[\"turns\"]==10 and r[\"out_tokens\"]==30 and not r[\"error\"]))" "$SANDBOX/fe/row.json"'
 ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out"'
 
 echo "== degraded mode (python3 unavailable)"
