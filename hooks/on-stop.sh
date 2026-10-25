@@ -11,13 +11,25 @@ BASE="$HOME/.agentic/sessions/$HOOK_SESSION.json"
 [ -f "$BASE" ] || exit 0
 
 ROOT="$(repo_root)"
+if command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else SHA="sha256sum"; fi
+SIG=""
+# The tree at this stop, however it was edited. Untracked files by size and
+# mtime, not content: hashing them cost seconds on a large repo.
+if [ -n "$ROOT" ] && { [ -d "$ROOT/.docs" ] || [ -d "$ROOT/.agentic" ]; }; then
+  # No commits yet: diff HEAD fails, so staged and unstaged changes stand in for it.
+  SIG="$({ git -C "$ROOT" rev-parse HEAD
+    git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD 2>/dev/null ||
+      { git -C "$ROOT" diff --no-ext-diff --no-textconv --cached; git -C "$ROOT" diff --no-ext-diff --no-textconv; }
+    git -C "$ROOT" ls-files -z --others --exclude-standard | python3 -c 'import os, sys
+root = os.fsencode(sys.argv[1])
+for rel in sys.stdin.buffer.read().split(b"\0"):
+    if rel and not rel.endswith(b"/"):
+        try: st = os.stat(os.path.join(root, rel))
+        except OSError: continue
+        sys.stdout.buffer.write(rel + b" %d %d\n" % (st.st_size, st.st_mtime_ns))' "$ROOT"; } 2>/dev/null | $SHA | cut -d' ' -f1)"
+fi
 HY="$ROOT/.agentic/harness.yml"
-if [ -n "$ROOT" ] && [ -f "$HY" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HY"; then
-  # The tree the check last ran on, so any edit re-arms it however it was made.
-  if command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else SHA="sha256sum"; fi
-  UNTRACKED="$(git -C "$ROOT" ls-files --others --exclude-standard 2>/dev/null | sort)"
-  SIG="$({ git -C "$ROOT" diff HEAD; printf '%s\n' "$UNTRACKED"
-    [ -n "$UNTRACKED" ] && printf '%s\n' "$UNTRACKED" | grep -vE '/"?$' | git -C "$ROOT" hash-object --stdin-paths; } 2>/dev/null | $SHA | cut -d' ' -f1)"
+if [ -n "$SIG" ] && [ -f "$HY" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HY"; then
   if ! grep -qF "\"checked\": \"$SIG\"" "$BASE" 2>/dev/null; then
     QUICK="$(harness_cmd "$ROOT" quick)"
     if [ -n "$QUICK" ]; then
@@ -52,11 +64,22 @@ if [ -n "$TASK" ]; then
   [ -n "$BACK" ] && block "Task $KEY: Log timestamps run backwards at line ${BACK%%: *}: ${BACK#*: }. Every timestamp comes from date -u; fix $TASK before stopping."
 fi
 
+# A pass on an unchanged tree finds nothing new: every finding it could make is
+# already marked once-only. The task fields and the handoff note count because they
+# gate the handoff nudge; .docs/SESSION.md and harness.yml are git-excluded, so SIG
+# misses them. The root counts because a clean worktree of the session repo has the
+# same SIG as the session repo had, while the session repo itself may have changed.
+STOP_SIG=""
+NOTE=""; [ -e "$ROOT/.docs/SESSION.md" ] && NOTE=1
+HYSTAT="$(stat -c '%s %Y' "$HY" 2>/dev/null || stat -f '%z %m' "$HY" 2>/dev/null)"
+[ -n "$SIG" ] && STOP_SIG="$(printf '%s\n%s\n%s %s %s\n%s\n' "$SIG" "$ROOT" "$MIDRUN" "$UPDATED" "$NOTE" "$HYSTAT" | $SHA | cut -d' ' -f1)"
+[ -n "$STOP_SIG" ] && grep -qF "\"last_stop_sig\": \"$STOP_SIG\"" "$BASE" 2>/dev/null && exit 0
+
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" <<'PY' 2>/dev/null
+REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" <<'PY' 2>/dev/null
 import datetime, json, os, subprocess, sys
-p, lead, midrun, updated, hook_dir = sys.argv[1:6]
+p, lead, midrun, updated, hook_dir, sig, sig_root = sys.argv[1:8]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -101,7 +124,13 @@ if defs_base and _defs:
         parts.append(f"Removed {tick}{name}{tick} still has callers: " + ", ".join(where) +
                      ". Update them or say the removal is intended; this will not block again for that name.")
 
-if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").rstrip("\n"): raise SystemExit
+# The signature describes the repo this hook was run from, which can differ from the session root.
+if sig and os.path.realpath(sig_root) == os.path.realpath(root):
+    b["last_stop_sig"] = sig; save = True
+
+if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").rstrip("\n"):
+    if save: json.dump(b, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+    raise SystemExit
 
 if comparable and _growth:
     try:

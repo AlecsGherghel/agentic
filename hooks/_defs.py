@@ -34,6 +34,9 @@ METHOD = {
 SHARED = re.compile(r"util|helper|lib|common|shared|service|component|hook|core|model|schema|api", re.I)
 MAP_CHARS = 2000
 MAX_BYTES = 1 << 20
+MAX_FILES = 400
+GLOBS = [":(icase)*." + ext for ext in LANG]
+TOO_BIG = object()
 
 
 def is_test(rel):
@@ -152,7 +155,6 @@ def tree(root):
     scratch = tempfile.mkdtemp()
     idx = os.path.join(scratch, "index")
     env = {**os.environ, "GIT_INDEX_FILE": idx}
-    globs = [":(icase)*." + ext for ext in LANG]
     try:
         real = git(root, "rev-parse", "--path-format=absolute", "--git-path", "index").stdout.strip()
         try:
@@ -163,8 +165,8 @@ def tree(root):
             return subprocess.run(["git", "-C", root, *a], env=env, capture_output=True, text=True,
                                   errors="replace", **kw)
         # ls-files, not add -u: git add fails outright when one glob matches nothing.
-        changed = run("ls-files", "-z", "--modified", "--", *globs).stdout.split("\0")
-        listed = run("ls-files", "-z", "--others", "--exclude-standard", "--", *globs).stdout.split("\0")
+        changed = run("ls-files", "-z", "--modified", "--", *GLOBS).stdout.split("\0")
+        listed = run("ls-files", "-z", "--others", "--exclude-standard", "--", *GLOBS).stdout.split("\0")
         paths = [rel for rel in dict.fromkeys(changed) if rel]
         paths += [rel for rel in listed if rel and os.lstat(os.path.join(root, rel)).st_size <= MAX_BYTES]
         if paths:
@@ -178,23 +180,58 @@ def tree(root):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def baseline_blobs(root, base, rels):
+    # One cat-file for every file: a git show per file cost seconds on a large change.
+    out = subprocess.run(["git", "-C", root, "cat-file", "--batch"], capture_output=True,
+                         input="".join(f"{base}:{rel}\n" for rel in rels).encode()).stdout
+    blobs, pos = [], 0
+    for _ in rels:
+        end = out.find(b"\n", pos)
+        if end < 0:
+            break
+        head = out[pos:end].split(b" ")
+        if len(head) == 3 and head[2].isdigit():
+            size = int(head[2])
+            if size > MAX_BYTES:
+                blobs.append(TOO_BIG)
+            else:
+                blobs.append(out[end + 1:end + 1 + size].decode("utf-8", "replace") if head[1] == b"blob" else None)
+            pos = end + 1 + size + 1
+        else:
+            blobs.append(None)   # "<spec> missing": not in the baseline
+            pos = end + 1
+    return blobs
+
+
 def changed_definitions(root, base):
-    listed = (git(root, "diff", "--name-only", "--no-renames", "-z", base, "--").stdout +
-              git(root, "ls-files", "-z", "--others", "--exclude-standard").stdout)
+    end = time.monotonic() + 3.0
+    # A newline would split the cat-file request line.
+    def keep(listed):
+        return [rel for rel in listed.split("\0")
+                if rel and "\n" not in rel and not ours(rel) and not is_skipped(rel) and lang(rel)]
+    # Every tracked file, uncapped: the baseline stays the session-start tree, so a
+    # removal skipped here is never reported. Only untracked files, which cannot
+    # remove a name, are capped.
+    tracked = keep(git(root, "diff", "--name-only", "--no-renames", "-z", base, "--").stdout)
+    seen = set(tracked)
+    untracked = [rel for rel in keep(git(root, "ls-files", "-z", "--others", "--exclude-standard").stdout)
+                 if rel not in seen][:MAX_FILES]
+    rels = tracked + untracked
     added, removed = [], []
-    for rel in dict.fromkeys(listed.split("\0")):
-        if not rel or ours(rel) or is_skipped(rel) or not lang(rel):
-            continue
-        old = git(root, "show", f"{base}:{rel}")
+    for rel, old in zip(rels, baseline_blobs(root, base, rels) if rels else []):
+        if time.monotonic() > end:
+            break
+        if old is TOO_BIG:
+            continue   # read as no definitions on either side, as tree() leaves big files out
         try:
             path = os.path.join(root, rel)
-            if old.returncode != 0 and os.lstat(path).st_size > MAX_BYTES:
+            if old is None and os.lstat(path).st_size > MAX_BYTES:
                 continue   # tree() left it out too, so every name in it would look new
             with open(path, encoding="utf-8", errors="replace") as f:
                 new = f.read()
         except OSError:
             new = ""
-        before = {n for _, n, shared in definitions(old.stdout if old.returncode == 0 else "", rel) if not shared}
+        before = {n for _, n, shared in definitions(old or "", rel) if not shared}
         after = {n for _, n, shared in definitions(new, rel) if not shared}
         added += [(rel, n) for n in sorted(after - before)]
         removed += [(rel, n) for n in sorted(before - after)]
@@ -228,14 +265,18 @@ def open_callers(root, session_json, removed):
     base = stem(session_json)
     done = set(read_lines(base + ".callers_done"))
     todo = [n for n in dict.fromkeys(n for _, n in removed) if n not in done]
-    refs = []
-    for name in todo:
-        # -e, not --: after -- git grep reads a pathspec, not the pattern.
-        hits = []
-        for row in git(root, "grep", "-nwIF", "--untracked", "-e", name).stdout.splitlines():
+    refs, rows = [], []
+    if todo:
+        # -e, not --: after -- git grep reads a pathspec.
+        patterns = [a for n in todo for a in ("-e", n)]
+        for row in git(root, "grep", "-nwIF", "--untracked", *patterns, "--", *GLOBS).stdout.splitlines():
             parts = row.split(":", 2)
             if len(parts) == 3 and lang(parts[0]) and not is_skipped(parts[0]):
-                hits.append(parts)
+                rows.append(parts)
+    for name in todo:
+        # The -w rule: no word character on either side; a name may start with $.
+        word = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
+        hits = [h for h in rows if word.search(h[2])]
         # shortcut: a same-named definition elsewhere hides a real break, upgrade when the index knows modules
         if any(defines(text, name, rel) for rel, _, text in hits):
             continue

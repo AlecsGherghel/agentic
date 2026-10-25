@@ -974,6 +974,85 @@ dev ss9 defs-9 "$DZ" SessionStart; dev stop9 defs-9 "$DZ" Stop; dh session-conte
 ck "a repo with no commits gets a tree"   '[ -n "$(dtree defs-9)" ]'
 printf 'def formatPrice(c):\n    return c\n' > "$DZ/lib/cart.py"
 ck "and its definitions are checked"      'dh on-stop.sh stop9 | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
+dsig() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("last_stop_sig",""))' "$SANDBOX/.agentic/sessions/$1.json"; }
+dev ss11 defs-11 "$DF" SessionStart; dev stop11 defs-11 "$DF" Stop; dh session-context.sh ss11 >/dev/null
+dh on-stop.sh stop11 >/dev/null; DS1="$(dsig defs-11)"
+ck "a stop stores its signature"          'printf "%s" "$DS1" | grep -qE "^[0-9a-f]{64}$"'
+dh on-stop.sh stop11 >/dev/null
+ck "an identical stop keeps it"           '[ "$(dsig defs-11)" = "$DS1" ]'
+printf 'w = 1\n' >> "$DF/small.py"; dh on-stop.sh stop11 >/dev/null
+ck "an edit changes it"                   '[ "$(dsig defs-11)" != "$DS1" ] && dsig defs-11 | grep -qE "^[0-9a-f]{64}$"'
+DW="$SANDBOX/defs-wt"; git init -q -b main "$DW"; mkdir -p "$DW/.agentic" "$DW/lib"; printf '/.agentic/\n' >> "$DW/.git/info/exclude"
+printf 'def format_price(c):\n    return c\n' > "$DW/lib/money.py"
+( cd "$DW" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+git -C "$DW" worktree add -q -b wt "$SANDBOX/defs-wt2" >/dev/null 2>&1; mkdir -p "$SANDBOX/defs-wt2/.agentic"
+dev ss19 defs-19 "$DW" SessionStart; dev stop19 defs-19 "$DW" Stop; dev wt19 defs-19 "$SANDBOX/defs-wt2" Stop
+dh session-context.sh ss19 >/dev/null; dh on-stop.sh stop19 >/dev/null
+printf 'def formatPrice(c):\n    return c\n' > "$DW/lib/cart.py"
+ck "a stop from a clean worktree is not skipped" 'dh on-stop.sh wt19 | grep -q "formatPrice. in lib/cart.py"'
+dh on-stop.sh stop19 >/dev/null; DS1="$(dsig defs-19)"; printf 'budget:\n  lines: 999\n' > "$DW/.agentic/harness.yml"
+dh on-stop.sh stop19 >/dev/null
+ck "a git-excluded harness.yml edit changes it" '[ -n "$DS1" ] && [ "$(dsig defs-19)" != "$DS1" ]'
+DM="$SANDBOX/defs-many"; git init -q -b main "$DM"; mkdir -p "$DM/.agentic" "$DM/lib"
+printf 'def format_price(c):\n    return c\n\n\ndef apply_discount(t):\n    return t\n\n\ndef tax_rate():\n    return 0\n' > "$DM/lib/money.py"
+printf 'apply_discount(1)\ntax_rate()\nformat_price(2)\n' > "$DM/app.py"
+( cd "$DM" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+dev ss12 defs-12 "$DM" SessionStart; dev stop12 defs-12 "$DM" Stop; dh session-context.sh ss12 >/dev/null
+printf 'def format_price(c):\n    return c\n' > "$DM/lib/money.py"; dh on-stop.sh stop12 > "$SANDBOX/defs-12.out"
+ck "two removed names are named in one block" 'grep -q "Removed .apply_discount. still has callers: app.py:1" "$SANDBOX/defs-12.out" && grep -q "Removed .tax_rate. still has callers: app.py:2" "$SANDBOX/defs-12.out"'
+dev ss13 defs-13 "$DM" SessionStart; dev stop13 defs-13 "$DM" Stop; dh session-context.sh ss13 >/dev/null
+rm "$DM/lib/money.py"
+ck "a deleted file's removed name is named" 'dh on-stop.sh stop13 | grep -q "Removed .format_price. still has callers: app.py:3"'
+DC="$SANDBOX/defs-cap"; git init -q -b main "$DC"; mkdir -p "$DC/.agentic" "$DC/lib" "$DC/yy"
+printf 'def format_price(c):\n    return c\n' > "$DC/lib/money.py"
+( cd "$DC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+dev ss14 defs-14 "$DC" SessionStart; dev stop14 defs-14 "$DC" Stop; dh session-context.sh ss14 >/dev/null
+for i in $(seq 100 499); do printf 'def other_name_%s():\n    return 0\n' "$i" > "$DC/yy/g$i.py"; done
+printf 'def formatPrice(c):\n    return c\n' > "$DC/yy/g500.py"
+dh on-stop.sh stop14 > "$SANDBOX/defs-14.out"
+ck "past 400 untracked files the rest are skipped" '! grep -q "formatPrice" "$SANDBOX/defs-14.out"'
+rm -rf "$DC"
+DC="$SANDBOX/defs-tracked"; git init -q -b main "$DC"; mkdir -p "$DC/.agentic" "$DC/zz"
+printf 'tax_rate()\n' > "$DC/app.py"
+for i in $(seq 100 499); do printf 'a = 0\n' > "$DC/zz/f$i.py"; done
+printf 'def tax_rate(): return 0\n' > "$DC/zz/f500.py"
+( cd "$DC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+dev ss18 defs-18 "$DC" SessionStart; dev stop18 defs-18 "$DC" Stop; dh session-context.sh ss18 >/dev/null
+for i in $(seq 100 500); do printf 'a = 1\n' > "$DC/zz/f$i.py"; done
+ck "past 400 tracked files a removal is named" 'dh on-stop.sh stop18 | grep -q "Removed .tax_rate. still has callers: app.py:1"'
+rm -rf "$DC"
+DK="$SANDBOX/defs-skip"; git init -q -b main "$DK"; mkdir -p "$DK/.agentic" "$DK/lib"
+printf 'def format_price(c):\n    return c\n\n\ndef tax_rate():\n    return 0\n' > "$DK/lib/money.py"
+head -c 1100000 /dev/zero | tr '\0' x | fold -w 78 | sed 's/^/# /' > "$DK/lib/big.py"
+( cd "$DK" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+dev ss15 defs-15 "$DK" SessionStart; dev stop15 defs-15 "$DK" Stop; dh session-context.sh ss15 >/dev/null
+printf 'def formatPrice(c):\n    return c\n' > "$DK/lib/cart.py"; dh on-stop.sh stop15 >/dev/null
+: > "$SANDBOX/.agentic/sessions/defs-15.dupes"
+ck "an unchanged tree skips the stop"     '[ -z "$(dh on-stop.sh stop15)" ]'
+printf 'w = 1\n' >> "$DK/lib/cart.py"
+ck "a changed tree runs it again"         'dh on-stop.sh stop15 | grep -q "formatPrice. in lib/cart.py"'
+printf '\n\ndef taxRate():\n    return 0\n' >> "$DK/lib/big.py"
+ck "a large tracked file is not read for names" '! dh on-stop.sh stop15 | grep -q "taxRate"'
+DU="$SANDBOX/defs-unborn"; git init -q -b main "$DU"; mkdir -p "$DU/.agentic" "$DU/lib"
+printf 'def format_price(c):\n    return c\n' > "$DU/lib/money.py"; printf 'x = 1\n' > "$DU/lib/cart.py"; git -C "$DU" add -A
+dev ss16 defs-16 "$DU" SessionStart; dev stop16 defs-16 "$DU" Stop; dh session-context.sh ss16 >/dev/null
+dh on-stop.sh stop16 >/dev/null; printf 'def formatPrice(c):\n    return c\n' > "$DU/lib/cart.py"
+ck "with no commits an edit to a staged file is seen" 'dh on-stop.sh stop16 | grep -q "formatPrice. in lib/cart.py"'
+DX="$SANDBOX/defs-excl"; git init -q -b feat/a "$DX"; mkdir -p "$DX/.agentic" "$DX/.docs/a"
+printf '/.docs/\n/.agentic/\n' >> "$DX/.git/info/exclude"; printf 'x = 1\n' > "$DX/x.py"
+( cd "$DX" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+dev ss17 defs-17 "$DX" SessionStart; dev stop17 defs-17 "$DX" Stop; dh session-context.sh ss17 >/dev/null
+: > "$DX/.docs/SESSION.md"; printf 'x = 2\n' > "$DX/x.py"
+ck "a fresh handoff note is silent"       '[ -z "$(dh on-stop.sh stop17)" ]'
+rm "$DX/.docs/SESSION.md"
+ck "a deleted handoff note nudges again"  'dh on-stop.sh stop17 | grep -q "Run /handoff"'
+dev ss20 defs-20 "$DX" SessionStart; dev stop20 defs-20 "$DX" Stop; dh session-context.sh ss20 >/dev/null
+printf 'y = 1\n' > "$DX/y.py"
+printf -- '---\nkey: a\ntier: standard\nstage: implementing\nbranch: feat/a\npr: null\nupdated_at: %s\n---\n## Log\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DX/.docs/a/TASK.md"
+ck "a mid-run stage is silent"            '[ -z "$(dh on-stop.sh stop20)" ]'
+sed -i.bak 's/^stage: implementing$/stage: in-pr/' "$DX/.docs/a/TASK.md"; rm -f "$DX/.docs/a/TASK.md.bak"
+ck "a stage change alone runs the stop"   'dh on-stop.sh stop20 | grep -q "Task a is at stage in-pr"'
+rm -rf "$DK" "$DU" "$DX"
 
 dh session-context.sh scss >/dev/null; : > "$SANDBOX/quick.log"
 dh on-stop.sh scstop >/dev/null
