@@ -31,9 +31,9 @@ has_report = bool(report_path) and os.path.exists(report_path)
 report = read(report_path) if has_report else ""
 
 
-def hook_ran(skill):
+def hook_ran(*patterns):
     # Only a hook-written line counts, the same way the commit gate in guard-git reads it.
-    return any(re.match(rf"- \S+ ran /{skill}$", l.strip()) for l in log)
+    return any(re.match(rf"- \S+ (?:{p})$", l.strip()) for p in patterns for l in log)
 
 def jload(p):
     try:
@@ -58,7 +58,8 @@ row = {"task": t, "arm": arm, "run": int(n), "pass": read(f"{w}.rc").strip() == 
     "stage": field(task, "stage"), "tier": field(task, "tier"),
     "spawned": len(spawned), "spawned_models": models,
     "fix_rounds": sum(bool(re.search(r"implement\W+fix round", l)) for l in log),
-    "ran_check": hook_ran("check"), "ran_review": hook_ran("review"),
+    "ran_check": hook_ran("ran /check", r"ran check\.full"),
+    "ran_review": hook_ran("ran /review", r"spawned reviewer(?: \([^)]*\))?"),
     "commits": commits, "report": has_report,
     "report_checks": field(report, "Checks"), "report_review": field(report, "Review"),
     "report_growth": field(report, "Growth"), "brief": brief, **grow,

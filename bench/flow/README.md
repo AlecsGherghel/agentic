@@ -54,13 +54,18 @@ fixture is a throwaway repo.
 ran_review commits report report_checks report_review report_growth brief
 code_added code_removed test_added test_removed cost ms turns out_tokens
 error`.
-`ran_check` and `ran_review` count only hook-written Log lines, as the commit
-gate does. The code and test line counts come from the current repo's
-`hooks/_growth.py` for every arm, so an older arm is measured on the same scale.
+`ran_check` and `ran_review` count only hook-written Log lines: a run of the
+repo's `check.full` command counts as the check and a spawned reviewer as the
+review, beside `ran /check` and `ran /review`. This differs from the commit
+gate, which also accepts `ran check.quick` in a repo with no `check.full`:
+there `ran_check` is false unless `/check` ran. The eval fixture always has a
+full command, so the two agree there. The
+code and test line counts come from the current repo's `hooks/_growth.py` for
+every arm, so an older arm is measured on the same scale.
 
 `python3 -I bench/flow/analyze.py $OUT/results.jsonl` prints one table per
 tier with one row per task and arm: pass k/n, the most common final stage,
-trace k/n (spawned an agent, ran /check and /review, committed, wrote
+trace k/n (spawned an agent, ran a check and a review, committed, wrote
 REPORT.md), median code and test lines added, cost and seconds. Then per
 arm: total cost, pass and trace rates, and tested where needed over the
 tasks whose `needs_test` is `yes`.

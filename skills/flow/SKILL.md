@@ -181,8 +181,8 @@ Walk `flow.stages` in order, minus skipped ones, up to `pr`'s proposal (`ci`, `c
 - `commit`: per done track (quick: once) `git add` its changed files inside its `files:` and
   `/commit "<summary>"`, then one `/commit` for the rest outside blocked tracks (shared review
   fixes); the uncommittable and a blocked track's edits are Open items. `stage: committed`. In
-  Claude, guard-git refuses a commit until `ran /check` and `ran /review` follow the last
-  implement line.
+  Claude, guard-git refuses a commit until a hook-written check run (`ran /check` or `check.full`)
+  and a review (`ran /review` or a spawned reviewer) follow the last implement line.
 - `sync`: `git fetch <remote> <base>`; `git merge-base --is-ancestor <remote>/<base> HEAD` →
   `up to date`, else `/sync-branch`, which at a conflict takes its stop path: Open item "run
   /sync-branch", `On yes: nothing`. `stage:` stays `committed`.
