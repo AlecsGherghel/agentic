@@ -81,6 +81,13 @@ task_for_branch() {
   return 0
 }
 
+harness_cmd() {
+  local f="$1/.agentic/harness.yml" v; [ -f "$f" ] || return 0
+  v="$(sed -n '/^check:/,/^[A-Za-z]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
+    | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//")"
+  [ "$v" = "~" ] || printf '%s' "$v"
+}
+
 # The two guards cannot be switched off from a repo: harness.yml can be
 # committed by anyone, and the agent itself can write it.
 disabled() {

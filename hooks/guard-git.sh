@@ -197,7 +197,7 @@ PY
 }
 
 # The gate reads the task of the repo being committed to (a -C or cd target, else the cwd),
-# resets at every implement line so a more-work pass needs /check and /review again, and
+# resets at every implement line so a more-work pass needs a check and a review again, and
 # skips a stage the project's flow.stages leaves out.
 flow_stages() {
   local f="$1/.agentic/harness.yml"; [ -f "$f" ] || return 0
@@ -215,15 +215,17 @@ if seg '^git commit( |$)'; then
     implementing|checked|reviewed|committed)
       NEED="$(flow_stages "$GROOT")"
       need() { [ -z "$NEED" ] || printf '%s\n' "$NEED" | grep -qx "$1"; }
-      # Only the exact line skill-run.sh appends counts: a hand-typed "ran /check — pass" does not.
+      # Only the exact lines skill-run.sh appends count: a hand-typed "ran /check — pass" does not.
+      # check.quick stands in for the check only where the repo has no check.full.
       TS='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
       awk -v needc="$(need check && echo 1 || echo 0)" -v needr="$(need review && echo 1 || echo 0)" \
-          -v ran="^- $TS ran /" '
+          -v nofull="$([ -z "$(harness_cmd "$GROOT" full)" ] && echo 1 || echo 0)" -v ts="$TS" -v ran="^- $TS ran " '
         BEGIN { c = !needc; r = !needr } /^## Log/ { L = 1; next } !L { next }
         /^- [^ ]+ (step [0-9]+\/[0-9]+ )?implement/ { c = !needc; r = !needr; next }
-        $0 ~ (ran "check$") { c = 1 } $0 ~ (ran "review$") { r = 1 }
+        $0 ~ (ran "/check$") || $0 ~ (ran "check\\.full$") || (nofull && $0 ~ (ran "check\\.quick$")) { c = 1 }
+        $0 ~ (ran "/review$") || $0 ~ ("^- " ts " spawned reviewer( [(][^)]*[)])?$") { r = 1 }
         END { exit !(c && r) }' "$TASK" \
-      || deny "Task $(tfield key "$TASK") is open on this branch and its Log has no 'ran /check' and 'ran /review' since the last implement stage. Run /check and /review through the Skill tool first, or close the task (stage: merged or abandoned)." ;;
+      || deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)." ;;
   esac
 fi
 

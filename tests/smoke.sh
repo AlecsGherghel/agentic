@@ -36,10 +36,10 @@ ck "implementer agent linked"            '[ -L "$SANDBOX/.claude/agents/implemen
 skill_hook() { python3 - "$1" <<'PYEOF'
 import json, sys
 groups = json.load(open(sys.argv[1]))["hooks"].get("PostToolUse", [])
-sys.exit(not any(g.get("matcher") == "Skill|Agent" and any(h["command"].endswith("hooks/skill-run.sh'") for h in g["hooks"]) for g in groups))
+sys.exit(not any(g.get("matcher") == "Skill|Agent|Bash" and any(h["command"].endswith("hooks/skill-run.sh'") for h in g["hooks"]) for g in groups))
 PYEOF
 }
-ck "skill-run hook registered on Skill and Agent" 'skill_hook "$SANDBOX/.claude-work/settings.json"'
+ck "skill-run hook registered on Skill, Agent and Bash" 'skill_hook "$SANDBOX/.claude-work/settings.json"'
 
 echo "== doctor (installed)"
 bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1
@@ -49,7 +49,7 @@ python3 - "$SANDBOX/.claude-work/settings.json" <<'PYEOF'
 import json, sys
 p = sys.argv[1]; d = json.load(open(p))
 for g in d["hooks"]["PostToolUse"]:
-    if g.get("matcher") == "Skill|Agent": g["matcher"] = "Skill"
+    if g.get("matcher") == "Skill|Agent|Bash": g["matcher"] = "Skill|Agent"
 json.dump(d, open(p, "w"))
 PYEOF
 bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor2.log" 2>&1
@@ -670,6 +670,15 @@ cases = {
                "tool_input": {"subagent_type": "implementer", "model": "sonnet", "prompt": "p"}},
     "spawn-nomodel": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent",
                       "tool_input": {"subagent_type": "Explore", "prompt": "p"}},
+    "bash-full": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                  "tool_input": {"command": "cd sub && CI=true npm test -- --ci"}},
+    "bash-quick": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "node --check a.js"}},
+    "bash-npm": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test"}},
+    "bash-unit": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test:unit"}},
+    "bash-cmake": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "cmake"}},
+    "bash-other": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls -la"}},
+    **{f"bash-{k}": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": c}}
+       for k, c in {"paren": "(npm test)", "redir": "npm test>out", "tab": "npm\ttest", "abs": f"{fx}/bin/agentic test", "dot": "./bin/agentic test"}.items()},
     "spawn-plain": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_input": {"prompt": "p"}},
 }
 for sid in ("s1", "s2", "s3", "s4", "s5", "sx"):
@@ -704,6 +713,28 @@ ck "leading slash is stripped"            '[ "$(grep -cE "^- [0-9T:-]+Z ran /che
 fquiet name
 ck "tool_input.name is the fallback"      'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran /review$"'
 ck "no skill name, nothing written"       'fnoop empty'
+mkdir -p "$FX/.agentic"; printf 'check:\n  quick: node --check a.js\n  full: npm test\n' > "$FX/.agentic/harness.yml"
+fquiet bash-full
+ck "a Bash run of check.full is logged"   'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran check.full$"'
+fquiet bash-quick
+ck "a Bash run of check.quick is logged"  'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran check.quick$"'
+ck "an unrelated Bash command logs nothing" 'fnoop bash-other'
+printf 'check:\n  quick: make\n  full: npm test  # suite\n' > "$FX/.agentic/harness.yml"
+fquiet bash-npm
+ck "a commented check.full still matches"  'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran check.full$"'
+ck "npm test:unit is not npm test"        'fnoop bash-unit'
+ck "cmake is not make"                    'fnoop bash-cmake'
+fran() { local n; n="$(grep -c "ran check.full$" "$FX/.docs/g-step-1/TASK.md")"; fquiet "$1" && [ "$(grep -c "ran check.full$" "$FX/.docs/g-step-1/TASK.md")" -gt "$n" ]; }
+ck "a subshell (npm test) is logged"      'fran bash-paren'
+ck "npm test>out is logged"               'fran bash-redir'
+ck "npm<TAB>test is logged"               'fran bash-tab'
+printf 'check:\n  full: bin/agentic test\n' > "$FX/.agentic/harness.yml"
+ck "an absolute-path check run is logged" 'fran bash-abs'
+ck "a ./-prefixed check run is logged"    'fran bash-dot'
+printf 'check:\n  quick: q\nfull: top\n' > "$FX/.agentic/harness.yml"
+ck "a top-level full: is not check.full"  '[ -z "$(. "$REPO_ROOT/hooks/_common.sh" </dev/null; harness_cmd "$FX" full)" ]'
+rm -rf "$FX/.agentic"
+ck "Bash with no check commands logs nothing" 'fnoop bash-full'
 
 git -C "$FX" switch -q -c feat/none
 ck "no matching branch, nothing written"  'fnoop check'
@@ -763,9 +794,10 @@ rm -rf "$FX/.agentic"
 IMPL="- $NOW step 1/4 implement — done\n"; CHK="- $NOW ran /check\n"; REV="- $NOW ran /review\n"
 flog implementing '- t planned\n'
 ck "commit denied with no check or review" 'fden guard-git.sh commit'
-ck "commit deny names ran /check"         'fl guard-git.sh commit | grep -qF "ran /check"'
+ck "commit deny names both ways to check" 'fl guard-git.sh commit | grep -qF "Run /check (or the repo'"'"'s check.full command)"'
 flog implementing "$IMPL$CHK"
 ck "commit denied without a review"       'fden guard-git.sh commit'
+ck "deny text fits a check with no review" 'fl guard-git.sh commit | grep -qF "lacks a check run or a review"'
 flog reviewed "$IMPL$CHK$REV"
 ck "commit allowed after check and review" '[ -z "$(fl guard-git.sh commit)" ]'
 flog implementing "$IMPL$CHK$REV- $NOW more work — x\n- $NOW step 1/4 implement — again\n"
@@ -796,6 +828,25 @@ ck "review left out of flow.stages is not required" '[ -z "$(fl guard-git.sh com
 flog implementing "$IMPL"
 ck "check is still required"              'fden guard-git.sh commit'
 rm -rf "$FX/.agentic"
+mkdir -p "$FX/.agentic"; printf 'check:\n  quick: node --check a.js\n  full: npm test\n' > "$FX/.agentic/harness.yml"
+SREV="- $NOW spawned reviewer (opus)\n"
+flog implementing "$IMPL- $NOW ran check.full\n$SREV"
+ck "a check.full run and a reviewer spawn allow the commit" '[ -z "$(fl guard-git.sh commit)" ]'
+flog implementing "$IMPL- $NOW ran check.quick\n$SREV"
+ck "check.quick alone is denied while check.full is set" 'fden guard-git.sh commit'
+printf 'check:\n  quick: node --check a.js\n  full: ~\n' > "$FX/.agentic/harness.yml"
+ck "check.quick counts when check.full is unset" '[ -z "$(fl guard-git.sh commit)" ]'
+printf 'check:\n  quick: node --check a.js\n  full: ~ # none\n' > "$FX/.agentic/harness.yml"
+ck "a commented ~ leaves check.full unset" '[ -z "$(fl guard-git.sh commit)" ]'
+rm -rf "$FX/.agentic"
+flog implementing "$IMPL$CHK$SREV"
+ck "ran /check and a reviewer spawn allow the commit" '[ -z "$(fl guard-git.sh commit)" ]'
+flog implementing "$IMPL$CHK- $NOW spawned implementer (opus)\n"
+ck "another agent spawn is not a review"  'fden guard-git.sh commit'
+flog implementing "$IMPL$CHK- $NOW spawned reviewer looked fine\n"
+ck "a hand-typed spawned reviewer does not count" 'fden guard-git.sh commit'
+flog implementing "$IMPL- $NOW ran check.full — pass\n$SREV"
+ck "a hand-typed ran check.full does not count" 'fden guard-git.sh commit'
 flog implementing '- t planned\n'
 git -C "$FX" switch -q feat/none
 ck "commit allowed with no branch task"   '[ -z "$(fl guard-git.sh commit)" ]'
@@ -1003,6 +1054,10 @@ echo '{"result": "done", "session_id": "s", "total_cost_usd": 1.5, "duration_ms"
 echo 0 > "$FM.rc"
 python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM" add-coupon a 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row.json" 2>/dev/null
 ck "flow metrics row reads a run dir" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"pass\"] and r[\"stage\"]==\"committed\" and r[\"tier\"]==\"quick\" and r[\"spawned\"]==1 and r[\"fix_rounds\"]==1 and r[\"spawned_models\"]==[\"sonnet\"] and r[\"ran_check\"] and r[\"ran_review\"] and r[\"commits\"]==1 and r[\"report\"] and r[\"brief\"] and r[\"code_added\"]==3 and r[\"test_added\"]==2 and r[\"cost\"]==2.0 and r[\"turns\"]==10 and r[\"out_tokens\"]==30 and not r[\"error\"]))" "$SANDBOX/fe/row.json"'
+FM2="$SANDBOX/fe/runs/t-b-1"; cp -R "$FM" "$FM2"; for x in 1.json 2.json rc; do cp "$FM.$x" "$FM2.$x"; done
+printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran check.full\n- 10:02 spawned reviewer (opus)\n' > "$FM2/.docs/k/TASK.md"
+python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM2" add-coupon b 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row2.json" 2>/dev/null
+ck "flow metrics count check.full and a reviewer spawn" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"ran_check\"] and r[\"ran_review\"]))" "$SANDBOX/fe/row2.json"'
 ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out"'
 
 echo "== degraded mode (python3 unavailable)"
