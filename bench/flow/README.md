@@ -50,10 +50,12 @@ fixture is a throwaway repo.
 `$OUT/runs/` holds each fixture plus `.1.json`, `.2.json`, `.1.err`,
 `.2.err`, `.check` and `.rc` (0 = hidden check passed, 99 = a turn failed).
 `$OUT/results.jsonl` gets one row per run from `metrics.py`:
-`task arm run pass stage tier spawned spawned_models fix_rounds ran_check
-ran_review commits report report_checks report_review report_growth brief
-code_added code_removed test_added test_removed cost ms turns out_tokens
-error`.
+`task arm run pass stage tier spawned spawned_models fix_rounds
+review_rounds review_findings review_blocking_open ran_check ran_review
+commits report report_checks report_review report_growth brief code_added
+code_removed test_added test_removed cost ms turns out_tokens error`.
+The three review counts come from the task's `.docs/<KEY>/REVIEW.md`, written
+by `/review` under `/flow`; they are zero when none was written.
 `ran_check` and `ran_review` count only hook-written Log lines: a run of the
 repo's `check.full` command counts as the check and a spawned reviewer as the
 review, beside `ran /check` and `ran /review`. This differs from the commit

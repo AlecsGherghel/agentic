@@ -37,7 +37,8 @@ for tier in sorted({str(r.get("tier")) for r in rows}):
 for arm in sorted({r.get("arm", "-") for r in rows}):
     rs = [r for r in rows if r.get("arm", "-") == arm]
     print(f"\n{arm}: cost total ${sum(r.get('cost') or 0 for r in rs):.2f}, pass {sum(bool(r.get('pass')) for r in rs)}/{len(rs)}, "
-          f"trace {sum(map(trace, rs))}/{len(rs)}, fix rounds {sum(r.get('fix_rounds') or 0 for r in rs)}")
+          f"trace {sum(map(trace, rs))}/{len(rs)}, fix rounds {sum(r.get('fix_rounds') or 0 for r in rs)}, "
+          f"findings {sum(r.get('review_findings') or 0 for r in rs)}, blocking open {sum(r.get('review_blocking_open') or 0 for r in rs)}")
     need = [r for r in rs if needs_test(r.get("task", ""))]
     if need:
         print(f"  tested where needed: {sum((r.get('test_added') or 0) > 0 for r in need)}/{len(need)} (needs_test is a hand sort)")

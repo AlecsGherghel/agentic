@@ -31,6 +31,7 @@ ck "agents linked in discovered dir"     '[ -L "$SANDBOX/.claude-work/agents/rev
 ck "permission baseline applied"         'grep -q "gh pr create" "$SANDBOX/.claude/settings.json"'
 ck "codex native skill linked"           '[ -L "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
+ck "agents linked in .codex"             '[ -L "$SANDBOX/.codex/agents/reviewer.md" ]'
 ck "gemini skipped by default"           '[ ! -d "$SANDBOX/.gemini/commands" ]'
 ck "implementer agent linked"            '[ -L "$SANDBOX/.claude/agents/implementer.md" ]'
 skill_hook() { python3 - "$1" <<'PYEOF'
@@ -64,6 +65,7 @@ ck "user settings survive uninstall"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claud
 ck "agent links removed"                 '[ ! -e "$SANDBOX/.claude/agents/reviewer.md" ]'
 ck "permission baseline removed"         '! grep -q "gh pr create" "$SANDBOX/.claude/settings.json"'
 ck "codex skills removed"                '[ ! -e "$SANDBOX/.codex/skills/create-pr" ]'
+ck "codex agent links removed"           '[ ! -e "$SANDBOX/.codex/agents/reviewer.md" ]'
 
 echo "== reinstall"
 bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
@@ -847,6 +849,26 @@ flog implementing "$IMPL$CHK- $NOW spawned reviewer looked fine\n"
 ck "a hand-typed spawned reviewer does not count" 'fden guard-git.sh commit'
 flog implementing "$IMPL- $NOW ran check.full — pass\n$SREV"
 ck "a hand-typed ran check.full does not count" 'fden guard-git.sh commit'
+frev() { printf '%b' "$1" > "$FX/.docs/a/REVIEW.md"; }
+RH='# Review — a · round 1 · t\nVerdict: Request changes — blocking 1\n\n'
+flog reviewed "$IMPL$CHK$REV"
+frev "$RH- 1. blocking · open · \`a.js:1\` — x → y → z\n"
+ck "an open Blocking finding in REVIEW.md denies the commit" 'fden guard-git.sh commit'
+ck "the REVIEW.md deny names the finding" 'fl guard-git.sh commit | grep -qF "open Blocking" && fl guard-git.sh commit | grep -qF "a.js:1"'
+frev "$RH- 1. blocking · resolved · \`a.js:1\` — x → y → z\n"
+ck "a resolved Blocking finding allows the commit" '[ -z "$(fl guard-git.sh commit)" ]'
+frev "$RH- 1. blocking · declined · \`a.js:1\` — x → y → z (declined: user said so)\n"
+ck "a declined Blocking finding allows the commit" '[ -z "$(fl guard-git.sh commit)" ]'
+frev "$RH- 2. should-fix · open · \`a.js:2\` — x → y → z\n"
+ck "an open should-fix finding allows the commit" '[ -z "$(fl guard-git.sh commit)" ]'
+frev "$RH- 1. Blocking · open · \`a.js:1\` — x → y → z\n"
+ck "a capitalised Blocking does not match the grammar" '[ -z "$(fl guard-git.sh commit)" ]'
+frev "${RH}the - 1. blocking · open · \`a.js:1\` one, not at line start\n"
+ck "a blocking · open phrase mid-line is not a finding" '[ -z "$(fl guard-git.sh commit)" ]'
+mkdir -p "$FX/.agentic"; printf 'flow:\n  stages: [implement, check, commit]\n' > "$FX/.agentic/harness.yml"
+frev "$RH- 1. blocking · open · \`a.js:1\` — x → y → z\n"
+ck "REVIEW.md is not read when review is out of flow.stages" '[ -z "$(fl guard-git.sh commit)" ]'
+rm -rf "$FX/.agentic"; rm -f "$FX/.docs/a/REVIEW.md"
 flog implementing '- t planned\n'
 git -C "$FX" switch -q feat/none
 ck "commit allowed with no branch task"   '[ -z "$(fl guard-git.sh commit)" ]'
@@ -1128,16 +1150,18 @@ printf 'a\nb\nc\n' > "$FM/mod.js"; printf 'x\ny\n' > "$FM/test/mod.test.js"
 git -C "$FM" add -A; git -C "$FM" -c user.name=t -c user.email=t@t commit -qm change
 printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran /check\n- 10:02 ran /review\n- 10:03 implement — fix round 1: x\n' > "$FM/.docs/k/TASK.md"
 printf 'Checks: pass\nReview: approve\nGrowth: x\n' > "$FM/.docs/k/REPORT.md"
+printf -- '# Review — k · round 2 · t\nVerdict: Request changes — blocking 1\n\n- 1. blocking · open · `a.js:1` — x\n- 2. should-fix · resolved · `a.js:2` — y\n- 3. nit · declined · `a.js:3` — z (declined: style)\n' > "$FM/.docs/k/REVIEW.md"
 echo '{"result": "## /flow brief — k", "session_id": "s", "total_cost_usd": 0.5, "duration_ms": 1000, "num_turns": 3, "usage": {"output_tokens": 10}}' > "$FM.1.json"
 echo '{"result": "done", "session_id": "s", "total_cost_usd": 1.5, "duration_ms": 2000, "num_turns": 7, "usage": {"output_tokens": 20}}' > "$FM.2.json"
 echo 0 > "$FM.rc"
 python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM" add-coupon a 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row.json" 2>/dev/null
-ck "flow metrics row reads a run dir" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"pass\"] and r[\"stage\"]==\"committed\" and r[\"tier\"]==\"quick\" and r[\"spawned\"]==1 and r[\"fix_rounds\"]==1 and r[\"spawned_models\"]==[\"sonnet\"] and r[\"ran_check\"] and r[\"ran_review\"] and r[\"commits\"]==1 and r[\"report\"] and r[\"brief\"] and r[\"code_added\"]==3 and r[\"test_added\"]==2 and r[\"cost\"]==2.0 and r[\"turns\"]==10 and r[\"out_tokens\"]==30 and not r[\"error\"]))" "$SANDBOX/fe/row.json"'
+ck "flow metrics row reads a run dir" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"pass\"] and r[\"stage\"]==\"committed\" and r[\"tier\"]==\"quick\" and r[\"spawned\"]==1 and r[\"fix_rounds\"]==1 and r[\"review_rounds\"]==2 and r[\"review_findings\"]==3 and r[\"review_blocking_open\"]==1 and r[\"spawned_models\"]==[\"sonnet\"] and r[\"ran_check\"] and r[\"ran_review\"] and r[\"commits\"]==1 and r[\"report\"] and r[\"brief\"] and r[\"code_added\"]==3 and r[\"test_added\"]==2 and r[\"cost\"]==2.0 and r[\"turns\"]==10 and r[\"out_tokens\"]==30 and not r[\"error\"]))" "$SANDBOX/fe/row.json"'
 FM2="$SANDBOX/fe/runs/t-b-1"; cp -R "$FM" "$FM2"; for x in 1.json 2.json rc; do cp "$FM.$x" "$FM2.$x"; done
+rm -f "$FM2/.docs/k/REVIEW.md"
 printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran check.full\n- 10:02 spawned reviewer (opus)\n' > "$FM2/.docs/k/TASK.md"
 python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM2" add-coupon b 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row2.json" 2>/dev/null
-ck "flow metrics count check.full and a reviewer spawn" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"ran_check\"] and r[\"ran_review\"]))" "$SANDBOX/fe/row2.json"'
-ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out"'
+ck "flow metrics count check.full and a reviewer spawn" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"ran_check\"] and r[\"ran_review\"] and r[\"review_rounds\"]==0 and r[\"review_findings\"]==0))" "$SANDBOX/fe/row2.json"'
+ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out" && grep -q "findings 3, blocking open 1" "$SANDBOX/fe/an.out"'
 
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }

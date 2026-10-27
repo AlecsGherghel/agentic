@@ -29,6 +29,9 @@ models = [m.group(1) for m in (re.search(r"\(([^)]*)\)", l) for l in spawned) if
 report_path = os.path.join(os.path.dirname(tasks[-1]), "REPORT.md") if tasks else ""
 has_report = bool(report_path) and os.path.exists(report_path)
 report = read(report_path) if has_report else ""
+review = read(os.path.join(os.path.dirname(tasks[-1]), "REVIEW.md")) if tasks else ""
+findings = re.findall(r"^- ([0-9]+)\. (blocking|should-fix|nit|question) · (open|resolved|declined) · ", review, re.M)
+rounds = re.search(r"^# Review — .* · round ([0-9]+) · ", review, re.M)
 
 
 def hook_ran(*patterns):
@@ -58,6 +61,8 @@ row = {"task": t, "arm": arm, "run": int(n), "pass": read(f"{w}.rc").strip() == 
     "stage": field(task, "stage"), "tier": field(task, "tier"),
     "spawned": len(spawned), "spawned_models": models,
     "fix_rounds": sum(bool(re.search(r"implement\W+fix round", l)) for l in log),
+    "review_rounds": int(rounds.group(1)) if rounds else 0, "review_findings": len(findings),
+    "review_blocking_open": sum(f[1:] == ("blocking", "open") for f in findings),
     "ran_check": hook_ran("ran /check", r"ran check\.full"),
     "ran_review": hook_ran("ran /review", r"spawned reviewer(?: \([^)]*\))?"),
     "commits": commits, "report": has_report,

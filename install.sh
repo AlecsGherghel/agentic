@@ -151,6 +151,7 @@ if [ "$MODE" = "doctor" ]; then
     echo "Codex skills:"
     for d in "$REPO_ROOT"/skills/*/; do [ -d "$d" ] && report "$CODEX_DIR/skills/$(basename "$d")"; done
     report "$CODEX_DIR/AGENTS.md"
+    for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && report "$CODEX_DIR/agents/$(basename "$f")"; done
     for f in "$CODEX_DIR"/prompts/*.md; do
       [ -L "$f" ] && case "$(readlink "$f")" in "$REPO_ROOT"/*) echo "  WARN stale prompt link $f (run install to migrate)" ;; esac
     done
@@ -179,6 +180,7 @@ if [ "$MODE" = "uninstall" ]; then
     node "$REPO_ROOT/lib/settings.mjs" remove "$dir/settings.json" "$REPO_ROOT" || FAILED=1
   done < <(claude_dirs)
   purge_dir_links "$CODEX_DIR/skills"
+  purge_dir_links "$CODEX_DIR/agents"
   purge_dir_links "$CODEX_DIR/prompts"
   purge_dir_links "$GEMINI_DIR/commands"
   remove_if_ours "$CODEX_DIR/AGENTS.md"
@@ -224,9 +226,11 @@ if want codex; then
   # Codex 0.134+ reads ~/.codex/skills/<name>/SKILL.md natively.
   prune_dead_links "$CODEX_DIR/skills"
   for d in "$REPO_ROOT"/skills/*/; do [ -d "$d" ] && link_file "${d%/}" "$CODEX_DIR/skills/$(basename "$d")"; done
+  prune_dead_links "$CODEX_DIR/agents"
+  for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && link_file "$f" "$CODEX_DIR/agents/$(basename "$f")"; done
   link_file "$REPO_ROOT/context/AGENTS.md" "$CODEX_DIR/AGENTS.md"
   purge_dir_links "$CODEX_DIR/prompts"   # migrate off the old prompt translation
-  echo "  linked Codex skills"
+  echo "  linked Codex skills and agents"
 fi
 
 if want gemini; then
