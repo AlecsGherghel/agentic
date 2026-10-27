@@ -164,25 +164,25 @@ Walk `flow.stages` in order, minus skipped ones, up to `pr`'s proposal (`ci`, `c
   those stuck behind them, are Open items with the reason.
 - `check`: run `/check`. Pass → `stage: checked`. Still red → record the command and a real
   output excerpt, skip to the end gate.
-- `review`, on every tier: the driver never reviews a diff it wrote. Run `/review` on the branch
-  diff, fanning out on `reviewer` with `model: flow.models.reviewer`, and apply comment-only Lean
-  findings (docstrings, restating comments, banners, narration) in place. Blocking and should-fix
-  findings go back as a fix round: Log `- <ISO> implement — fix round R: <findings, one line>`.
-  Standard spawns the `implementer` whose track's `files:` cover the finding, prompt = its
-  HANDOVER path, the findings and "fix round: these findings only; edit only your files; never
-  ask"; the driver fixes findings in files no track owns, every finding on the quick tier and in
-  the more-work pass, and reviews here itself only without the `Agent` tool. Then `/check`, and
-  `/review` on the branch diff again, the `reviewer` prompt carrying the prior findings and the
-  fix round's files as its focus and asking for resolved or open per finding, plus any new finding
-  in those files. Two fix rounds at most per pass; findings still open after that are Open items,
-  and an open Blocking one skips to the end gate like a red check, with `On yes:` `nothing`.
-  `stage: reviewed` once a review ends with no Blocking finding. Nits and structural Lean go in
-  the report.
+- `review`, on every tier: the driver never reviews a diff it wrote while it can spawn a reviewer;
+  without the `Agent` tool (Codex) `/review` follows the reviewer method itself. Run `/review` on
+  the branch diff; it writes `.docs/<KEY>/REVIEW.md`. Apply comment-only Lean findings (docstrings,
+  restating comments, banners, narration) in place. Blocking and should-fix findings go back as a
+  fix round: Log `- <ISO> implement — fix round R: <findings, one line>`. Standard spawns the
+  `implementer` whose track's `files:` cover the finding, prompt = its HANDOVER path and "fix round:
+  findings n, m in .docs/<KEY>/REVIEW.md; edit only your files; never edit REVIEW.md; never ask";
+  the driver fixes findings in files no track owns, every finding on the quick tier and in the
+  more-work pass. Then `/check`, and `/review` again, which re-reads REVIEW.md and marks each
+  finding `resolved` or `open`. Two fix rounds at most per pass; findings still open after that are
+  Open items, and an open Blocking one skips to the end gate like a red check, with `On yes:`
+  `nothing`. `stage: reviewed` once REVIEW.md has no open Blocking finding. Nits and structural Lean
+  go in the report.
 - `commit`: per done track (quick: once) `git add` its changed files inside its `files:` and
   `/commit "<summary>"`, then one `/commit` for the rest outside blocked tracks (shared review
   fixes); the uncommittable and a blocked track's edits are Open items. `stage: committed`. In
   Claude, guard-git refuses a commit until a hook-written check run (`ran /check` or `check.full`)
-  and a review (`ran /review` or a spawned reviewer) follow the last implement line.
+  and a review (`ran /review` or a spawned reviewer) follow the last implement line, and while
+  `REVIEW.md` holds an open Blocking finding.
 - `sync`: `git fetch <remote> <base>`; `git merge-base --is-ancestor <remote>/<base> HEAD` →
   `up to date`, else `/sync-branch`, which at a conflict takes its stop path: Open item "run
   /sync-branch", `On yes: nothing`. `stage:` stays `committed`.
@@ -202,7 +202,7 @@ the Log, then **end the turn**. REPORT.md carries this content, in this order:
 What you asked: <one line>
 What changed: <per track: files touched, +N −M, one line each>
 Checks: <command → pass|fail; real output excerpt for any failure>
-Review: <verdict; fix rounds: R, findings fixed/open; "Lean: −N lines possible">
+Review: <REVIEW.md verdict; rounds R; findings resolved/open/declined; "Lean: −N lines possible">
 Agents: <one per spawned Log line: type (model)> | none
 Growth: <lines added/removed, new files, new dependencies with the reason given, new `shortcut:` markers on the changed paths>
 Open items: <blocked tracks with reason; defaults taken; anything skipped>

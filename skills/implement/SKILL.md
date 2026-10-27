@@ -51,12 +51,15 @@ Run `/check`. Add tests with `/test` where the track's definition of done asks
 for them, and for any new logic with a branch, loop, parser, money or
 security. Never mark a task complete on a check you did not run.
 
-Then give the track's diff to the `reviewer` subagent, pointing it at steps 2,
-4 and 5 of `/review` for its method. Step 3's ladder was your own judgment
-about code you had just written; this is the second pair of eyes. Fix
-**Blocking** findings before the track is `done`, and either apply the lean
-ones or record in the status log why the code needs that size. Full `/review`
-stays with `/create-pr`.
+Then spawn the `reviewer` subagent on the track's diff with `/review`'s prompt
+contract: the scope, the two grounding paths (`.agentic/context.md`, the
+harness `review:` path), and the sheet paths, `references/<lang>.md` in the
+`review` skill's directory, by `/review` step 2's extension map; its
+definition is the method. Your step 3 ladder was your own judgment about code
+you had just written; this is the second pair of eyes. Fix **Blocking**
+findings before the track is `done`, and either apply the lean ones or record
+in the status log why the code needs that size. Full `/review` stays with
+`/create-pr`.
 
 ## 5. Update the handover
 

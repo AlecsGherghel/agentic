@@ -30,11 +30,12 @@ runs alone; [SKILLS.md](SKILLS.md) has the details.
 
 **The loop.** `/flow` drives any change: it prints a brief and waits for one
 yes, runs plan, implement, check, review, commit and sync showing one line
-per stage. Review findings go back to implement, at most twice, and the fix
-is reviewed again. Then it stops at a report whose only question is whether
-to push. Run again later, it picks the task up at CI, review comments and
-merge, each behind the same two gates. State lives in `.docs/<KEY>/TASK.md`,
-so any session or tool can resume it.
+per stage. Review findings are recorded in `.docs/<KEY>/REVIEW.md` and go
+back to implement, at most twice, and the fix is reviewed again. Then it
+stops at a report whose only question is whether to push. Run again later,
+it picks the task up at CI, review comments and merge, each behind the same
+two gates. State lives in `.docs/<KEY>/TASK.md`, so any session or tool can
+resume it.
 
 ```mermaid
 flowchart LR
@@ -55,8 +56,9 @@ all, already here, stdlib, installed dependency, minimum code), a never-cut
 list, and comment rules. The build fails if it grows past 120 lines or loses
 a never-cut phrase.
 
-**Subagents**: `reviewer`, read-only on `opus`, and `implementer`, which
-executes one track of a plan and never checks, reviews or commits.
+**Subagents**: `reviewer`, read-only on `opus` and the one copy of the
+review method, and `implementer`, which executes one track of a plan and
+never checks, reviews or commits.
 
 **Per-project context.** `/init-context` writes a repo's verified build,
 test and lint commands to `.agentic/harness.yml` and a one-screen
@@ -81,7 +83,7 @@ two guards, which a repo's own files cannot disable.
 | Hook | Runs on | What it does |
 |---|---|---|
 | `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. |
-| `guard-git` | before Bash | Refuses destructive git, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran. |
+| `guard-git` | before Bash | Refuses destructive git, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |

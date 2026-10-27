@@ -50,15 +50,17 @@ a plain "fix X" request.
 - **Middle**: no questions. One line per stage, `step K/N <stage> — <result>`.
   A question a skill would ask takes the plan's default or becomes an open
   item. `/flow` runs `/check`, `/review` and `/commit` itself after the tracks
-  return. The review fans out to the `reviewer` on every tier; its Blocking
-  and should-fix findings go back to the code's owner as a fix round, and the
-  fix is checked and reviewed again, two rounds at most. The `sync` stage runs
-  `/sync-branch` only when the branch is behind its base; a conflict stops the
-  stage and becomes an open item. In Claude, `guard-ask` refuses questions
-  mid-run and `guard-git`
-  refuses a commit before the hook logged a check run (`/check` or the
-  repo's check command) and a review (`/review` or a spawned reviewer);
-  `on-stop` blocks an unknown stage or a Log out of order.
+  return. The review runs on the `reviewer` on every tier (in Codex, `/review`
+  follows its method itself) and records its findings in
+  `.docs/<KEY>/REVIEW.md`; Blocking and should-fix ones go back to the code's
+  owner as a fix round, and the fix is checked and reviewed again, two rounds
+  at most. The `sync` stage runs `/sync-branch` only when the branch is behind
+  its base; a conflict stops the stage and becomes an open item. In Claude,
+  `guard-ask` refuses questions mid-run and `guard-git` refuses a commit
+  before the hook logged a check run (`/check` or the repo's check command)
+  and a review (`/review` or a spawned reviewer), or while `REVIEW.md` holds
+  an open Blocking finding; `on-stop` blocks an unknown stage or a Log out of
+  order.
 - **End gate**: writes `.docs/<KEY>/REPORT.md` (changes, checks, review,
   growth, an `Agents:` line, open items) and proposes the exact outbound
   action: the commits, PR title and body, or a push of the default branch, or
@@ -206,13 +208,17 @@ tests only inside the handover's `files:`, runs no checks or review (`/flow`
 does), and sets `blocked` with a `blocked_reason` instead of asking.
 
 ## review
-Read-only. Anchors the diff to its stated intent, checks the project's own
-invariants from `.agentic/context.md` first, then correctness, then tests,
-then lean (code that should not exist or should be smaller). Every finding
-carries a `file:line` and a concrete case, and is verified before it is
-written. Fans out to the `reviewer` subagent (on `opus`) on a wide diff. `/create-pr` runs
-it before the push gate. `/review repo` or `/review <path>` audits existing
-code instead of a diff: maps it first, ranks, at most 20 findings.
+Read-only on code. Grounds first: the project's invariants from
+`.agentic/context.md` and the harness `review:` path, then intent,
+correctness, style against the neighbours, practice against the language
+sheets in `skills/review/references/`, tests and lean. Every finding carries a
+`file:line` and a concrete case. The method lives once, in the `reviewer`
+agent; the skill routes to it, and a wide diff (over 8 files or 400 lines)
+gets a scout and one reviewer per area. Under `/flow` it writes the numbered
+findings to `.docs/<KEY>/REVIEW.md`, and a re-review marks each one resolved
+or open. `/create-pr` runs it before the push gate. `/review repo` or
+`/review <path>` audits existing code instead: maps it first, ranks, at most
+20 findings.
 
 ## commit
 Derives the issue key from the branch or config, never invents one, refuses to
