@@ -618,6 +618,8 @@ gpc "$GO" remote set-head origin main; GOBASE="$(git -C "$GO" rev-parse HEAD)"; 
 seq 1 50 > "$GO-2/big.py"; gpc "$GO-2" add .; gpc "$GO-2" commit -qm up; gpc "$GO-2" push -q origin main
 echo b >> "$GO/app.py"; gpc "$GO" commit -qam mine; gpc "$GO" pull -q --no-rebase --no-edit origin main
 ck "growth on main skips a pulled merge"  'python3 "$REPO_ROOT/hooks/_growth.py" "$GO" "$GOBASE" | grep -q "^Growth: code +1 −0, tests +0 −0, in 1 files"'
+gpc "$GO" remote set-head origin -d
+ck "and does so with no origin/HEAD"      'python3 "$REPO_ROOT/hooks/_growth.py" "$GO" "$GOBASE" | grep -q "^Growth: code +1 −0, tests +0 −0, in 1 files"'
 GC="$SANDBOX/growcount"; git init -q -b main "$GC"; mkdir -p "$GC/.docs"; gcc() { git -C "$GC" -c user.email=t@t -c user.name=t "$@" >/dev/null 2>&1; }
 echo a > "$GC/app.py"; gcc add app.py; gcc commit -qm init; gcc switch -qc feat
 gcev() { printf '{"session_id":"gc","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$GC" "$1"; }

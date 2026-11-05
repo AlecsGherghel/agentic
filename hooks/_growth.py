@@ -13,7 +13,8 @@ from _defs import git, is_test, ours
 def foreign_merges(root, base):
     out, ref = [], default_ref(root)
     name = ref.rsplit("/", 1)[-1]
-    remote = ref if ref.startswith("refs/remotes/") else ""
+    remote = ref if ref.startswith("refs/remotes/") else \
+        git(root, "rev-parse", "-q", "--symbolic-full-name", "@{u}").stdout.strip()
     elsewhere = bool(ref) and name != git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
 
     def under(a, b):
