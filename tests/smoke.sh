@@ -601,6 +601,31 @@ GWOUT="$(python3 "$REPO_ROOT/hooks/_growth.py" "$GW")"; GWRC=$?
 ck "growth splits code from tests"        '[ "$GWOUT" = "Growth: code +4 −0, tests +4 −0, in 2 files (2 new); budget 6/5" ]'
 ck "growth exits 2 over the budget"       '[ "$GWRC" -eq 2 ]'
 
+GM="$SANDBOX/growmerge"; git init -q -b main "$GM"; gmc() { git -C "$GM" -c user.email=t@t -c user.name=t "$@" >/dev/null 2>&1; }
+echo a > "$GM/app.py"; gmc add .; gmc commit -qm init; gmc switch -qc feat
+echo b >> "$GM/app.py"; gmc commit -qam pre; GMBASE="$(git -C "$GM" rev-parse HEAD)"
+gmc switch -q main; seq 1 50 > "$GM/big.py"; echo z > "$GM/z.py"; gmc add .; gmc commit -qm upstream
+gmc switch -q feat; echo c >> "$GM/app.py"; gmc commit -qam mine; gmc merge -q --no-edit main
+ck "growth since a session base skips a merge" '[ "$(python3 "$REPO_ROOT/hooks/_growth.py" "$GM" "$GMBASE" | cut -d";" -f1)" = "Growth: code +1 −0, tests +0 −0, in 1 files (0 new)" ]'
+ck "growth from the merge base is unchanged"  'python3 "$REPO_ROOT/hooks/_growth.py" "$GM" | grep -q "^Growth: code +2 −0, tests +0 −0, in 1 files"'
+GT="$SANDBOX/growtopic"; git init -q -b main "$GT"; gtc() { git -C "$GT" -c user.email=t@t -c user.name=t "$@" >/dev/null 2>&1; }
+echo a > "$GT/app.py"; gtc add .; gtc commit -qm init; GTBASE="$(git -C "$GT" rev-parse HEAD)"; gtc switch -qc topic
+seq 1 40 > "$GT/feature.py"; gtc add .; gtc commit -qm feature; gtc switch -q main; gtc merge -q --no-ff --no-edit topic
+ck "growth keeps a topic branch merged in" 'python3 "$REPO_ROOT/hooks/_growth.py" "$GT" "$GTBASE" | grep -q "^Growth: code +40 −0, tests +0 −0, in 1 files"'
+GO="$SANDBOX/growpull"; git init -q --bare -b main "$GO.git"; gpc() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}" >/dev/null 2>&1; }
+git clone -q "$GO.git" "$GO" 2>/dev/null; echo a > "$GO/app.py"; gpc "$GO" add .; gpc "$GO" commit -qm init; gpc "$GO" push -q origin main
+gpc "$GO" remote set-head origin main; GOBASE="$(git -C "$GO" rev-parse HEAD)"; git clone -q "$GO.git" "$GO-2" 2>/dev/null
+seq 1 50 > "$GO-2/big.py"; gpc "$GO-2" add .; gpc "$GO-2" commit -qm up; gpc "$GO-2" push -q origin main
+echo b >> "$GO/app.py"; gpc "$GO" commit -qam mine; gpc "$GO" pull -q --no-rebase --no-edit origin main
+ck "growth on main skips a pulled merge"  'python3 "$REPO_ROOT/hooks/_growth.py" "$GO" "$GOBASE" | grep -q "^Growth: code +1 −0, tests +0 −0, in 1 files"'
+GC="$SANDBOX/growcount"; git init -q -b main "$GC"; mkdir -p "$GC/.docs"; gcc() { git -C "$GC" -c user.email=t@t -c user.name=t "$@" >/dev/null 2>&1; }
+echo a > "$GC/app.py"; gcc add app.py; gcc commit -qm init; gcc switch -qc feat
+gcev() { printf '{"session_id":"gc","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$GC" "$1"; }
+gcev SessionStart | bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null
+gcc switch -q main; echo u > "$GC/up.py"; gcc add up.py; gcc commit -qm up1; echo v >> "$GC/up.py"; gcc commit -qam up2
+gcc switch -q feat; echo c >> "$GC/app.py"; gcc commit -qam mine; gcc merge -q --no-edit main
+ck "handoff counts only this session's commits" 'gcev Stop | bash "$REPO_ROOT/hooks/on-stop.sh" | grep -q "now has 1 new commit(s)"'
+
 echo "== comment share at session end"
 CM="$SANDBOX/cmt"; git init -q -b main "$CM"
 ( cd "$CM" && printf '# c\nx = 1\n' > m.py && git add m.py && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1

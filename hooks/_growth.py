@@ -4,14 +4,59 @@ sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in i
 from _defs import git, is_test, ours
 
 
+# A merge since base brought in lines nobody wrote here, so its share comes off
+# per file. Not when base already holds its other parent (nothing new came in),
+# nor when that side forked at or after base, which makes it this session's topic
+# branch, unless the default branch already holds it while HEAD is elsewhere, or,
+# on the default branch, the remote holds that side but not the merge (a pull).
+# shortcut: a pulled merge counts as the session's once pushed, upgrade if pull-then-push sessions trip the budget.
+def foreign_merges(root, base):
+    out, ref = [], default_ref(root)
+    name = ref.rsplit("/", 1)[-1]
+    remote = ref if ref.startswith("refs/remotes/") else ""
+    elsewhere = bool(ref) and name != git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+    def under(a, b):
+        return bool(b) and git(root, "merge-base", "--is-ancestor", a, b).returncode == 0
+
+    for c in git(root, "rev-list", "--first-parent", "--merges", f"{base}..HEAD").stdout.split():
+        if under(f"{c}^2", base):
+            continue
+        fork = git(root, "merge-base", f"{c}^1", f"{c}^2").stdout.strip()
+        if elsewhere:
+            upstream = under(f"{c}^2", ref) or under(f"{c}^2", f"refs/heads/{name}")
+        else:
+            upstream = under(f"{c}^2", remote) and not under(c, remote)
+        if under(base, fork) and not upstream:
+            continue
+        out.append(c)
+    return out
+
+
+def merged_in(root, base):
+    lines = {}
+    for c in foreign_merges(root, base):
+        for line in git(root, "diff", "--numstat", f"{c}^1", c, "--").stdout.splitlines():
+            cols = line.split("\t", 2)
+            if len(cols) == 3 and cols[0].isdigit():
+                add, rem = lines.get(cols[2], (0, 0))
+                lines[cols[2]] = (add + int(cols[0]), rem + int(cols[1]))
+    return lines
+
+
 def measure(root, base):
     m = dict.fromkeys(("code_added", "code_removed", "test_added", "test_removed", "files", "new_files"), 0)
+    merged = merged_in(root, base)
     for line in git(root, "diff", "--numstat", base, "--").stdout.splitlines():
         cols = line.split("\t", 2)
         if len(cols) < 3 or not cols[0].isdigit() or ours(cols[2]):
             continue
         kind = "test" if is_test(cols[2]) else "code"
-        m[kind + "_added"] += int(cols[0]); m[kind + "_removed"] += int(cols[1] or 0); m["files"] += 1
+        add, rem = merged.get(cols[2], (0, 0))
+        add, rem = max(int(cols[0]) - add, 0), max(int(cols[1] or 0) - rem, 0)
+        if cols[2] in merged and not (add or rem):
+            continue
+        m[kind + "_added"] += add; m[kind + "_removed"] += rem; m["files"] += 1
     for rel in git(root, "ls-files", "--others", "--exclude-standard").stdout.splitlines():
         if ours(rel):
             continue
@@ -48,10 +93,13 @@ def line(m, budget):
             f"in {m['files']} files ({m['new_files']} new); budget {weighted(m)}/{budget or 'off'}")
 
 
-def default_base(root):
+def default_ref(root):
     ref = git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").stdout.strip()
-    if not ref:
-        ref = next((b for b in ("main", "master") if git(root, "rev-parse", "-q", "--verify", f"refs/heads/{b}").returncode == 0), "")
+    return ref or next((b for b in ("main", "master") if git(root, "rev-parse", "-q", "--verify", f"refs/heads/{b}").returncode == 0), "")
+
+
+def default_base(root):
+    ref = default_ref(root)
     branch = git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     if not ref or ref.rsplit("/", 1)[-1] == branch:
         return "HEAD"

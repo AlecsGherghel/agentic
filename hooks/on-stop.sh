@@ -172,7 +172,8 @@ except ValueError:
     advanced = False
 note = os.path.join(root, ".docs", "SESSION.md")
 if not (midrun and advanced) and not (os.path.exists(note) and os.path.getmtime(note) >= float(b.get("started", 0))) and not b.get("nudged"):
-    n_commits = len([l for l in git("log", "--oneline", f"{base}..HEAD").splitlines() if l]) if comparable else 0
+    upstream = ["^" + c + "^2" for c in _growth.foreign_merges(root, base)] if comparable and _growth else []
+    n_commits = len(git("rev-list", "--no-merges", f"{base}..HEAD", *upstream).split()) if comparable else 0
     bits = []
     if n_commits: bits.append(f"{n_commits} new commit(s)")
     n_dirty = len([l for l in dirty.splitlines() if l.strip()])
