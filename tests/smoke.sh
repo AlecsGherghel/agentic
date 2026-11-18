@@ -41,6 +41,15 @@ sys.exit(not any(g.get("matcher") == "Skill|Agent|Bash" and any(h["command"].end
 PYEOF
 }
 ck "skill-run hook registered on Skill, Agent and Bash" 'skill_hook "$SANDBOX/.claude-work/settings.json"'
+skill_more() { python3 - "$1" <<'PYEOF'
+import json, sys
+h = json.load(open(sys.argv[1]))["hooks"]
+def has(event, matcher):
+    return any(g.get("matcher") == matcher and any(x["command"].endswith("hooks/skill-run.sh'") for x in g["hooks"]) for g in h.get(event, []))
+sys.exit(not (has("PostToolUseFailure", "Skill|Bash") and has("PreCompact", None)))
+PYEOF
+}
+ck "skill-run also registered on failures and PreCompact" 'skill_more "$SANDBOX/.claude-work/settings.json"'
 
 echo "== doctor (installed)"
 bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1
@@ -177,6 +186,7 @@ cases = {
     "clean":      bash("git clean -fd"),
     "branchD":    bash("git branch -D feature"),
     "trailer":    bash('git commit -m "fix: x\n\nCo-Authored-By: Someone <a@b.c>"'),
+    "cfgenvtrailer": bash('git --config-env user.name=N commit -m "fix: x\n\nCo-Authored-By: Someone <a@b.c>"'),
     "heretrailer": bash('git commit -m "$(cat <<\'EOF\'\nfix: x\n\nCo-Authored-By: Someone <a@b.c>\nEOF\n)"'),
     "sessiontrailer": bash('git commit -m "fix: x\n\nClaude-Session: https://claude.ai/code/session_01ABC"'),
     "sessionurl":  bash('git commit -m "fix: x\n\nhttps://claude.ai/code/session_01ABC"'),
@@ -199,6 +209,14 @@ cases = {
     "forcemain":  bash("git push --force origin main"),
     "lease":      bash("git push --force-with-lease origin feature"),
     "gitstatus":  bash("git status --short"),
+    "noverify":   bash("git commit --no-verify -m x"),
+    "commitn":    bash("git commit -nm x"),
+    "hookspath":  bash("git -c core.hooksPath=/dev/null commit -m x"),
+    "hookspathlog": bash("git -c core.hooksPath=/dev/null log -1"),
+    "hookspathdoc": bash("cat > doc.md <<'EOF2'\ngit -c core.hooksPath=x commit\nEOF2\ngit status"),
+    "commitplain": bash("git commit -m x"),
+    "msgdashn":   bash('git commit -m "run -n now"'),
+    "logn":       bash("git log -n 3"),
     "envfile":    edit(repo + "/.env"),
     "envexample": edit(repo + "/.env.example"),
     "lockfile":   edit(repo + "/package-lock.json"),
@@ -220,7 +238,16 @@ den() { h "$1" "$2" | grep -c '"permissionDecision":"deny"' || true; }
 ck "guard-git denies reset --hard"        '[ "$(den guard-git.sh reset)" = "1" ]'
 ck "guard-git denies clean -fd"           '[ "$(den guard-git.sh clean)" = "1" ]'
 ck "guard-git denies branch -D"           '[ "$(den guard-git.sh branchD)" = "1" ]'
+ck "guard-git denies commit --no-verify"  'h guard-git.sh noverify | grep -q "skips the hooks this repo runs"'
+ck "guard-git denies commit -n in a cluster" '[ "$(den guard-git.sh commitn)" = "1" ]'
+ck "guard-git denies core.hooksPath"      'h guard-git.sh hookspath | grep -q "core.hooksPath skips"'
+ck "core.hooksPath is denied on any git command" '[ "$(den guard-git.sh hookspathlog)" = "1" ]'
+ck "core.hooksPath in a heredoc body passes" '[ -z "$(h guard-git.sh hookspathdoc)" ]'
+ck "a plain commit still passes"          '[ -z "$(h guard-git.sh commitplain)" ]'
+ck "-n inside a message is not the flag"  '[ -z "$(h guard-git.sh msgdashn)" ]'
+ck "git log -n is not affected"           '[ -z "$(h guard-git.sh logn)" ]'
 ck "guard-git denies co-author trailer"   '[ "$(den guard-git.sh trailer)" = "1" ]'
+ck "guard-git sees the commit past --config-env" '[ "$(den guard-git.sh cfgenvtrailer)" = "1" ]'
 ck "guard-git denies trailer in heredoc"  '[ "$(den guard-git.sh heretrailer)" = "1" ]'
 ck "guard-git denies a session trailer"   '[ "$(den guard-git.sh sessiontrailer)" = "1" ]'
 ck "guard-git denies a bare session link" '[ "$(den guard-git.sh sessionurl)" = "1" ]'
@@ -479,12 +506,25 @@ done <<'CASES'
 -|guard-git|DENY|git push -fu origin main
 -|guard-git|DENY|git commit -m "x\n\nco-authored-by: A <a@b>"
 -|guard-git|SILENT|git commit -m "Avoid Generated with trailers in hooks"
+-|guard-git|DENY|git commit --no-verif -m x
+-|guard-git|SILENT|git commit --no-verbose -m x
+-|guard-git|DENY|git --config-env=core.hooksPath=HP commit -m x
+-|guard-git|DENY|git --config-env core.hooksPath=HP commit -m x
+-|guard-git|DENY|GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x
+-|guard-git|DENY|export GIT_CONFIG_PARAMETERS="'core.hooksPath'='/dev/null'"; git commit -m x
+-|guard-git|DENY|echo $'it\\'s'; git commit -n -m x
+-|guard-git|SILENT|echo $'it\\'s'; git commit -m x
 badpy|guard-outbound|ASK|git push origin main
 badpy|guard-git|DENY|git reset --hard
+badpy|guard-git|DENY|git commit --no-verify -m x
+badpy|guard-git|DENY|git -c core.hooksPath=/dev/null commit -m x
 nopy|guard-outbound|ASK|git -C ~/x push
 nopy|guard-outbound|ASK|bash -c "git push"
 nopy|guard-outbound|ASK|gh pr -R o/r comment 1
 nopy|guard-git|DENY|git -C . reset --hard
+nopy|guard-git|DENY|git commit -n -m x
+nopy|guard-git|DENY|git -c core.hooksPath=/dev/null commit -m x
+nopy|guard-git|SILENT|git commit -m x
 CASES
 
 mkdir -p "$DEPS/.agentic"; printf 'hooks:\n  disable:\n    - guard-outbound\n' > "$DEPS/.agentic/harness.yml"
@@ -502,6 +542,11 @@ ck "other .git internals are not"         'pf Edit file_path "$REPO/.git/config"
 ck ".envrc is protected"                  'pf Write file_path "$REPO/.envrc" | grep -q deny'
 ck "notebook edits are seen"              'pf NotebookEdit notebook_path "$REPO/.env" | grep -q deny'
 ck "protected glob matches via symlink"   'pf Write file_path "$REPO/migrations/001.sql" | grep -q deny'
+: > "$REPO/.eslintrc.json"; : > "$REPO/pyproject.toml"
+ck "an existing linter config is denied"  'pf Edit file_path "$REPO/.eslintrc.json" | grep -q "configures a linter or formatter. Fix the code instead"'
+ck "a new linter config may be written"   '[ -z "$(pf Write file_path "$REPO/ruff.toml")" ]'
+ck "pyproject.toml is not a linter config" '[ -z "$(pf Edit file_path "$REPO/pyproject.toml")" ]'
+rm -f "$REPO/.eslintrc.json" "$REPO/pyproject.toml"
 
 U="$SANDBOX/Développement"; git init -q "$U"; mkdir -p "$U/sub"
 printf '{"session_id":"uni","cwd":"%s","hook_event_name":"SessionStart"}' "$U" > "$SANDBOX/u1.json"
@@ -592,6 +637,19 @@ rm -rf "$GR/.docs/d"
 gbase g6; glines 400 big.py
 ck "growth nudge weighs tests at half"    'gstop g6 | grep -q "tests count half"'
 rm "$GR/big.py"
+gcompact() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"SessionStart","source":"compact"}' "$1" "${2:-$GR}" | bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null; }
+gbase g7; glines 400 big.py; gstop g7 >/dev/null
+gcompact g7; glines 420 big.py
+ck "a compacted start keeps the once-a-session flags" '! gstop g7 | grep -q "grew code"'
+rm "$GR/big.py"
+gbase g8; printf 'n\n' > "$GR/NOTES.md"; gcompact g8
+ck "work before a compaction is checked after it" 'gstop g8 | grep -q "New document file(s) since this session started: NOTES.md"'
+rm "$GR/NOTES.md"
+GR2="$SANDBOX/grow2"; git init -q -b main "$GR2"; mkdir -p "$GR2/.agentic"; cp "$GR/.agentic/harness.yml" "$GR2/.agentic/"
+( cd "$GR2" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+gbase g9; glines 400 big.py; gstop g9 >/dev/null; rm "$GR/big.py"
+gcompact g9 "$GR2"; glines 400 "../grow2/big.py"
+ck "another repo does not inherit the flags" 'printf "{\"session_id\":\"g9\",\"cwd\":\"%s\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}" "$GR2" | bash "$REPO_ROOT/hooks/on-stop.sh" | grep -q "grew code"'
 
 GW="$SANDBOX/growsplit"; git init -q -b main "$GW"; mkdir -p "$GW/.agentic" "$GW/tests"
 ( cd "$GW" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -666,6 +724,43 @@ gbase c8; glines 400 big.py; gev c8 Stop
 ck "a failing measure keeps other nudges" 'bash "$SANDBOX/hk/on-stop.sh" < "$SANDBOX/gr-c8-Stop.json" | grep -q "over the 10-line budget"'
 rm "$GR/big.py"
 
+echo "== ad-hoc docs, debug lines and sized files at session end"
+printf 'budget:\n  lines: 0\n' > "$GR/.agentic/harness.yml"
+gbase b1; printf 'n\n' > "$GR/NOTES.md"; printf 'r\n' > "$GR/README.md"; mkdir -p "$GR/docs" "$GR/.github" "$GR/tests"; printf 'g\n' > "$GR/docs/guide.md"
+for f in CLAUDE.md requirements.txt .github/PULL_REQUEST_TEMPLATE.md tests/fixture.md; do printf 'k\n' > "$GR/$f"; done
+ck "a new ad-hoc doc is flagged, project docs are not" 'gstop b1 | grep -q "New document file(s) since this session started: NOTES.md\. Delete them"'
+ck "and only once a session"              '[ -z "$(gstop b1)" ]'
+rm -rf "$GR/NOTES.md" "$GR/README.md" "$GR/docs" "$GR/CLAUDE.md" "$GR/requirements.txt" "$GR/.github" "$GR/tests"
+printf 'o\n' > "$GR/old.md"; gbase b2; : > "$GR/data.dat"
+ck "a doc already there at start is silent" '[ -z "$(gstop b2)" ]'
+rm -f "$GR/old.md" "$GR/data.dat"
+printf 's\n' > "$GR/staged.md"; git -C "$GR" add staged.md; gbase b3; : > "$GR/data.dat"
+ck "a doc staged before the session is silent" '[ -z "$(gstop b3)" ]'
+git -C "$GR" rm -q --cached staged.md; rm -f "$GR/staged.md" "$GR/data.dat"
+mkdir -p "$GR/tests"; gbase d1
+printf 'breakpoint()\n' > "$GR/tests/test_a.py"; printf 'const a = 1\ndebugger\n' > "$GR/app.js"; printf 'x = 1\nbreakpoint()\n' > "$GR/dbg.py"
+printf 'print("usage: cli")\n' > "$GR/cli.py"; printf 'console.log("done") // debugger off\n' > "$GR/out.mjs"
+ck "debug statements on added lines are flagged" 'gstop d1 | grep -q "Debug statements on added lines: app.js:2, dbg.py:2\. Remove them"'
+ck "and only once a session"              '[ -z "$(gstop d1)" ]'
+rm -rf "$GR/tests" "$GR/app.js" "$GR/dbg.py" "$GR/cli.py" "$GR/out.mjs"
+printf 'breakpoint()\n' > "$GR/scratch.py"; gbase d3; : > "$GR/data.dat"
+ck "a debug line already there at start is silent" '[ -z "$(gstop d3)" ]'
+rm -f "$GR/scratch.py" "$GR/data.dat"
+gbase d2; printf 'x = 1\nprinted = x\n' > "$GR/clean.py"
+ck "code without debug statements is silent" '[ -z "$(gstop d2)" ]'
+rm -f "$GR/clean.py"
+mkdir -p "$GR/.docs/z"
+printf -- '---\nkey: z\ntier: standard\nstage: implementing\nbranch: main\nsized_files: 2\n---\n## Log\n' > "$GR/.docs/z/TASK.md"
+gbase z1; for i in 1 2 3 4 5; do glines 1 "f$i.py"; done
+ck "files within the sized limit are silent" '[ -z "$(gstop z1)" ]'
+glines 1 f6.py
+ck "files past the sized limit are flagged" 'gstop z1 | grep -q "6 files changed since this session started, against 2 sized at the brief (the limit is 5)"'
+ck "and only once a session"              '[ -z "$(gstop z1)" ]'
+rm -rf "$GR"/f[1-6].py "$GR/.docs/z"
+gbase z2; for i in 1 2 3 4 5 6; do glines 1 "f$i.py"; done
+ck "no sized_files, no sized check"       '[ -z "$(gstop z2)" ]'
+rm -f "$GR"/f[1-6].py
+
 echo "== /flow task state"
 FX="$SANDBOX/flow"; git init -q -b main "$FX"
 ( cd "$FX" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && git switch -q -c feat/g-step-1 ) >/dev/null 2>&1
@@ -709,6 +804,21 @@ cases = {
     **{f"bash-{k}": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": c}}
        for k, c in {"paren": "(npm test)", "redir": "npm test>out", "tab": "npm\ttest", "abs": f"{fx}/bin/agentic test", "dot": "./bin/agentic test"}.items()},
     "spawn-plain": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_input": {"prompt": "p"}},
+    "skill-fail": dict(run({"skill": "check"}, nd), hook_event_name="PostToolUseFailure"),
+    "skill-args": run({"skill": "review some/secret path", "args": "secret"}, nd),
+    "loop": {"session_id": "lp", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls -la"}},
+    "loop-other": {"session_id": "lp", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "pwd"}},
+    "red-fail": {"session_id": "rd", "cwd": fx, "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "npm test"}},
+    "red-pass": {"session_id": "rd", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test"}},
+    "red-other": {"session_id": "rd", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}},
+    "red-int": {"session_id": "ri", "cwd": fx, "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "npm test"}, "is_interrupt": True},
+    "bg-check": {"session_id": "bg", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test", "run_in_background": True}},
+    "piped-check": {"session_id": "bg", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test 2>&1 | tail -5"}},
+    "amp-check": {"session_id": "bg", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test > out.log 2>&1 &"}},
+    "redir-check": {"session_id": "bg", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test &> out.log && echo ok"}},
+    "rn-fail": {"session_id": "rn", "cwd": fx, "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "npm test"}},
+    "precompact": {"session_id": "sr", "cwd": fx, "hook_event_name": "PreCompact", "trigger": "auto"},
+    "start-compact": {"session_id": "sc", "cwd": fx, "hook_event_name": "SessionStart", "source": "compact"},
 }
 for sid in ("s1", "s2", "s3", "s4", "s5", "sx"):
     cases[f"start-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "SessionStart"}
@@ -731,6 +841,7 @@ ck "goal shows its step position"         'has "g · steps · stage planned · p
 ck "stage comment is stripped"            'has "a · standard · stage implementing · pr none · next: check"'
 ck "merged task is not listed"            '! has "old ·"'
 ck "TASK.md with no frontmatter is skipped" '! has ".docs/notes/"'
+ck "a normal start says nothing of compaction" '! has "Context was just compacted"'
 
 for t in a old g; do cp "$FX/.docs/$t/TASK.md" "$SANDBOX/fl-$t.copy"; done
 ck "skill-run prints nothing"             'fquiet check'
@@ -765,6 +876,38 @@ ck "a top-level full: is not check.full"  '[ -z "$(. "$REPO_ROOT/hooks/_common.s
 rm -rf "$FX/.agentic"
 ck "Bash with no check commands logs nothing" 'fnoop bash-full'
 
+for i in 1 2 3 4; do fquiet loop; done
+ck "a 5th identical Bash run warns"       'fl skill-run.sh loop | grep -q "has now run 5 times in a row"'
+ck "the loop warning is given once"       'fquiet loop'
+ck "loop state stays out of the session json" '[ -f "$SANDBOX/.agentic/sessions/lp.bash" ] && [ ! -e "$SANDBOX/.agentic/sessions/lp.json" ]'
+fquiet loop-other; for i in 1 2 3 4; do fquiet loop; done
+ck "and not again after a break"          'fquiet loop'
+mkdir -p "$FX/.agentic"; printf 'check:\n  full: npm test\n' > "$FX/.agentic/harness.yml"
+fred() { grep -c "^- [0-9T:-]*Z ended-red — check.full failed 3 times in a row$" "$FX/.docs/g-step-1/TASK.md"; }
+ck "a failed check run is not logged"     'fnoop red-fail'
+fnoop red-fail; fran red-pass; fquiet red-other; fnoop red-fail
+ck "a pass resets the failure count"      'fnoop red-fail && [ "$(fred)" = 0 ]'
+ck "a 3rd failure in a row logs ended-red" 'fquiet red-fail && [ "$(fred)" = 1 ]'
+ck "and only once per command"            'fnoop red-fail && [ "$(fred)" = 1 ]'
+for i in 1 2; do fnoop red-int; done
+ck "interrupted check runs never end red" 'fnoop red-int && [ "$(fred)" = 1 ]'
+ck "a background check run is not logged" 'fnoop bg-check'
+ck "a piped check run is not logged"      'fnoop piped-check'
+ck "a shell-backgrounded check run is not logged" 'fnoop amp-check'
+ck "but &> and && do not count as background" 'fran redir-check'
+git -C "$FX" switch -q -c feat/norun
+for i in 1 2; do fnoop rn-fail; done
+ck "no open task, no ended-red written"   'fnoop rn-fail'
+ck "no open task, compaction writes nothing" 'fnoop precompact'
+git -C "$FX" switch -q feat/g-step-1
+rm -rf "$FX/.agentic"
+fquiet precompact
+ck "a compaction is logged on the task"   'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z compacted$"'
+CCTX="$(fl session-context.sh start-compact | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')"
+ck "a compacted start names the stage"    'printf "%s" "$CCTX" | grep -qF "Task g-step-1 on this branch is at stage in-pr"'
+ck "and its last three Log lines"         '[ "$(printf "%s\n" "$CCTX" | grep -A9 "last Log lines" | grep -c "^  - ")" = 3 ]'
+ck "but not the compaction line itself"   '! printf "%s\n" "$CCTX" | grep -A3 "last Log lines" | grep -q "compacted$"'
+
 git -C "$FX" switch -q -c feat/none
 ck "no matching branch, nothing written"  'fnoop check'
 git -C "$FX" switch -q feat/g-step-1
@@ -774,7 +917,11 @@ rm -rf "$FX/.agentic"
 mv "$FX/.docs/g-step-1/TASK.md" "$SANDBOX/fl-step.md"
 ck "a goal or merged task never matches"  'fnoop check'
 mv "$SANDBOX/fl-step.md" "$FX/.docs/g-step-1/TASK.md"
+JL="$SANDBOX/.agentic/skill-runs.jsonl"
 ck "repo with no .docs is left alone"     'fquiet nodocs && [ ! -e "$ND/.docs" ]'
+ck "but the skill run is in the skill log" 'tail -1 "$JL" | grep -Eqx "\{\"ts\":\"[0-9T:-]+Z\",\"skill\":\"check\",\"outcome\":\"ok\"\}"'
+ck "a failed skill is logged as failed"   'fquiet skill-fail && tail -1 "$JL" | grep -qF "\"skill\":\"check\",\"outcome\":\"failed\""'
+ck "the skill log keeps only the name"    'fquiet skill-args && tail -1 "$JL" | grep -qF "\"skill\":\"review\"" && ! grep -q secret "$JL"'
 ck "non-repo cwd is a no-op"              'fquiet nonrepo'
 
 git -C "$FX" switch -q -c feat/a
@@ -946,11 +1093,14 @@ ck "no task on this branch prints nothing" 'out="$(tfb)" && [ -z "$out" ]'
 echo "== conventions size cap"
 CAP="$SANDBOX/capped"; mkdir -p "$CAP"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$CAP/"
 ck "current conventions fit the cap"      'node "$CAP/lib/build.mjs" >/dev/null 2>&1'
-ck "implementer agent has no tools line"  '! grep -q "^tools:" "$CAP/agents/implementer.md"'
+ck "implementer agent has a tools line"   'grep -q "^tools: " "$CAP/agents/implementer.md" && ! grep "^tools:" "$CAP/agents/implementer.md" | grep -qE "Agent|AskUserQuestion"'
 cp "$CAP/agents/implementer.md" "$SANDBOX/implementer.md"
-awk '/^model:/ { print; print "tools: Bash(bash:*)"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+awk '/^tools:/ { print "tools: Bash(bash:*)"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
 node "$CAP/lib/build.mjs" > "$SANDBOX/impl.log" 2>&1; IMPLRC=$?
 ck "a blanket grant on implementer fails" '[ "$IMPLRC" -ne 0 ] && grep -q "lint agents/implementer.md" "$SANDBOX/impl.log"'
+grep -v "^tools:" "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+node "$CAP/lib/build.mjs" > "$SANDBOX/impl.log" 2>&1; IMPLRC=$?
+ck "an agent without tools fails the build" '[ "$IMPLRC" -ne 0 ] && grep -q "missing tools" "$SANDBOX/impl.log"'
 cp "$SANDBOX/implementer.md" "$CAP/agents/implementer.md"
 for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?

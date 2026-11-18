@@ -77,9 +77,10 @@ HYSTAT="$(stat -c '%s %Y' "$HY" 2>/dev/null || stat -f '%z %m' "$HY" 2>/dev/null
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" <<'PY' 2>/dev/null
+SIZED="$([ -n "$TASK" ] && tfield sized_files "$TASK")"
+REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" "$SIZED" <<'PY' 2>/dev/null
 import datetime, json, os, subprocess, sys
-p, lead, midrun, updated, hook_dir, sig, sig_root = sys.argv[1:8]
+p, lead, midrun, updated, hook_dir, sig, sig_root, sized = sys.argv[1:9]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -132,11 +133,12 @@ if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").r
     if save: json.dump(b, open(p, "w", encoding="utf-8"), ensure_ascii=False)
     raise SystemExit
 
+m = None
 if comparable and _growth:
-    try:
-        m, budget = _growth.measure(root, base), _growth.budget(root)
-    except Exception:
-        m = budget = None
+    try: m = _growth.measure(root, base)
+    except Exception: m = None
+    try: budget = _growth.budget(root)
+    except Exception: budget = None
     if m and budget and _growth.weighted(m) > budget and not b.get("growth_flagged"):
         b["growth_flagged"] = True; save = True
         parts.append("{} grew code +{} −{}, tests +{} −{} across {} file(s) ({} new) since this session started: "
@@ -145,6 +147,33 @@ if comparable and _growth:
                      "not ask again.".format(os.path.basename(root), m["code_added"], m["code_removed"],
                                              m["test_added"], m["test_removed"], m["files"], m["new_files"],
                                              _growth.weighted(m), budget))
+
+try:
+    import _bloat
+except Exception:
+    _bloat = None
+if _bloat and not b.get("docs_flagged"):
+    try: docs = _bloat.new_docs(root, base if comparable else "", b.get("dirty") or "")
+    except Exception: docs = []
+    if docs:
+        b["docs_flagged"] = True; save = True
+        parts.append("New document file(s) since this session started: " + ", ".join(docs[:10]) +
+                     ". Delete them, or say why they belong in the repo. This will not ask again.")
+if _bloat and not b.get("debug_flagged"):
+    try: hits = _bloat.debug_lines(root, b.get("dirty") or "")
+    except Exception: hits = []
+    if hits:
+        b["debug_flagged"] = True; save = True
+        parts.append("Debug statements on added lines: " + ", ".join(hits[:10]) +
+                     (f" and {len(hits) - 10} more" if len(hits) > 10 else "") +
+                     ". Remove them, or say why each one stays. This will not ask again.")
+if _bloat and m and sized.isdigit() and not b.get("sized_flagged"):
+    n_files, limit = m["files"], _bloat.sized_limit(int(sized))
+    if n_files > limit:
+        b["sized_flagged"] = True; save = True
+        parts.append(f"{n_files} files changed since this session started, against {sized} sized at the brief "
+                     f"(the limit is {limit}). Say why the change grew, or split off what "
+                     "does not belong to this task. This will not ask again.")
 
 if not b.get("comments_flagged"):
     try:

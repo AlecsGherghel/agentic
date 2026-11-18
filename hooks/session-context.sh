@@ -104,6 +104,13 @@ Open /flow tasks:$TASKS
 Resume with /flow."
 fi
 
+if [ "$EVENT" = SessionStart ] && [ "$(jqr '.source')" = compact ] && [ -n "$MINE" ]; then
+  OUT="$OUT
+
+Context was just compacted. Task $(tfield key "$MINE") on this branch is at stage $(tfield stage "$MINE"); its last Log lines:
+$(awk '/^## Log/ { L = 1; next } L && /^## / { L = 0 } L && /^- / && !/ compacted$/ { print }' "$MINE" | tail -3 | sed 's/^/  /')"
+fi
+
 if [ -n "$HOOK_SESSION" ]; then
   mkdir -p "$HOME/.agentic/sessions"
   TREE=""
@@ -118,11 +125,17 @@ if os.path.exists(path):
     try: prev = json.load(open(path, encoding="utf-8"))
     except Exception: prev = {}
 # Claude Code repeats SessionStart with the same id after a compaction; a new
-# tree then would hide every edit made before it from on-stop.
-if prev.get("root") == root and prev.get("tree"):
-    tree = prev["tree"]
+# baseline then would hide every edit made before it from on-stop, and each
+# once-per-session check would fire again. Another repo starts fresh.
+same = prev.get("root") == root
+if same:
+    tree = prev.get("tree") or tree
+    head = prev.get("head", head)
+    dirty = prev.get("dirty", dirty)
 entry = {"root": root, "branch": branch, "head": head, "ticket": ticket, "tree": tree,
          "dirty": dirty, "started": prev.get("started", time.time()), "nudged": prev.get("nudged", False)}
+if same:
+    entry.update((k, v) for k, v in prev.items() if k.endswith("_flagged"))
 json.dump(entry, open(path, "w", encoding="utf-8"), ensure_ascii=False)
 # The definitions index and the once-per-name files belong to the previous repo.
 if prev.get("root") and prev["root"] != root:

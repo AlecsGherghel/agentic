@@ -23,6 +23,16 @@ case "$BASE" in
     deny "$BASE is generated. Change the manifest and let the package manager rewrite the lockfile." ;;
 esac
 
+# Existing only: creating a config is setting up a tool, editing one is
+# usually silencing it.
+if [ -e "$FILE" ]; then
+  case "$BASE" in
+    .eslintrc*|eslint.config.*|.prettierrc*|prettier.config.*|ruff.toml|.ruff.toml|.shellcheckrc|biome.json|biome.jsonc|\
+    .stylelintrc*|stylelint.config.*|.markdownlint*|.golangci.yml|.golangci.yaml|.rubocop.yml|.flake8|.pylintrc)
+      deny "$BASE configures a linter or formatter. Fix the code instead, or change the config yourself." ;;
+  esac
+fi
+
 case "$FILE" in
   */.git/info/exclude) ;;
   */.git/*) deny "That is inside .git/. Use git commands rather than editing repository internals." ;;

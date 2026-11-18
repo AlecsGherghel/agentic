@@ -70,7 +70,7 @@ fi
 # bodies, which is where a multi-line message lives. A function, not $( ) around
 # the heredoc, because bash 3.2 misparses a quoted heredoc inside $( ).
 # shortcut: a commit inside `bash -c "..."` is not parsed; parse that string too if agents start committing that way.
-commit_message_problem() { python3 - "$HOOK_DIR" "$HOOK_CWD" "$CMD" <<'PY'
+git_problem() { python3 - "$HOOK_DIR" "$HOOK_CWD" "$CMD" <<'PY'
 import os, re, shlex, sys
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
 sys.path.insert(0, sys.argv[1])
@@ -128,9 +128,14 @@ def commands(text):
             cur.append(t)
     if cur: yield cur
 
+def names_hooks_path(kv):
+    return kv.split("=", 1)[0].lower() == "core.hookspath"
+
 def commits(text):
     here = cwd
     for c in commands(text):
+        # GIT_CONFIG_COUNT/KEY_n and GIT_CONFIG_PARAMETERS set config through the environment, exported or not.
+        hooks_path.extend(t for t in c if re.match(r"GIT_CONFIG_\w*=", t) and "hookspath" in t.lower())
         while c and (ASSIGN.match(c[0]) or c[0] in WRAPPERS or c[0].isdigit()):
             c = c[1:]
         if len(c) > 1 and c[0] == "cd":
@@ -141,6 +146,10 @@ def commits(text):
         while k < len(c) and c[k].startswith("-"):
             if c[k] == "-C" and k + 1 < len(c):
                 gdir = os.path.join(gdir, os.path.expanduser(c[k + 1]))
+            if c[k] in ("-c", "--config-env") and k + 1 < len(c) and names_hooks_path(c[k + 1]):
+                hooks_path.append(c[k + 1])
+            if c[k].startswith("--config-env=") and names_hooks_path(c[k][len("--config-env="):]):
+                hooks_path.append(c[k])
             k += 2 if c[k] in GIT_ARG_OPTS else 1
         if k < len(c) and c[k] == "commit":
             yield c[k + 1:], gdir
@@ -183,11 +192,44 @@ def problem(text):
     if lines and len(lines[0]) > 72: why.append(f"has a {len(lines[0])}-character subject")
     return why
 
+hooks_path = []
 try:
     found = list(commits(drop_heredoc_bodies(cmd)))
 except ValueError:
-    raise SystemExit   # unbalanced quotes leave no message to judge, so the commit goes through
+    raise SystemExit(1)   # shlex cannot split it (unbalanced or $'...' quotes), so the bash fallback judges it
+if hooks_path:
+    print("Setting core.hooksPath skips the hooks this repo runs. Fix what the hook reports instead;"
+          " if it must be skipped, the user can run the command themselves.")
+    raise SystemExit
+
+VALUE_LONG = {"--author", "--date", "--template", "--cleanup", "--fixup", "--squash", "--trailer", "--pathspec-from-file"}
+
+# Walks options the way git does, so an -n inside a message value is not the flag.
+def skips_hooks(args):
+    i = 0
+    while i < len(args):
+        a = args[i]; i += 1
+        if a == "--": break
+        if not a.startswith("-") or a == "-": continue
+        # git takes any unambiguous prefix of a long option; --no-ver could still be --no-verbose.
+        if len(a) >= 9 and "--no-verify".startswith(a): return True
+        if a.startswith("--"):
+            name, eq, _ = a.partition("=")
+            if not eq and (name in LONG or name in VALUE_LONG): i += 1
+            continue
+        for k, ch in enumerate(a[1:], 1):
+            if ch == "n": return True
+            if ch in "Su": break
+            if ch in "mFCct":
+                if k == len(a) - 1: i += 1
+                break
+    return False
+
 for args, base in found:
+    if skips_hooks(args):
+        print("Committing with --no-verify (or -n) skips the hooks this repo runs on every commit. Fix what the hook reports"
+              " instead; if it must be skipped, the user can run that commit themselves.")
+        break
     why = problem(message(args, base))
     if why:
         print("This commit message " + " and ".join(why) + ". Commits on this machine are one subject line"
@@ -205,9 +247,23 @@ flow_stages() {
   sed -n '/^flow:/,/^[^[:space:]#]/p' "$f" | sed -n '/^[[:space:]]*stages:/,$p' | tr ',[]' '\n\n\n' \
     | sed -E "s/^[[:space:]]*(-|stages:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" | grep -E '^[a-z-]+$'
 }
-if seg '^git commit( |$)'; then
-  WHY="$(commit_message_problem 2>/dev/null)"
+# The parser, not seg(): segments() drops git's -c key=val, which is the part that matters here.
+HOOKSPATH='[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]'
+# The raw "git.*commit" also lets in a line _segments.py misreads ($'it\'s' quoting), for the parser to judge.
+if seg '^git commit( |$)' || mentions "$CMD" "$HOOKSPATH|git.*commit"; then
+  # Without the parser, err toward denying: a -n in a message or a doc naming hooksPath is denied too.
+  if [ -n "${AGENTIC_NO_PYTHON:-}" ] || ! WHY="$(git_problem 2>/dev/null)"; then
+    WHY=""
+    NOVERIFY=' (--no-veri[a-z]*|-[a-zA-Z]*n[a-zA-Z]*)( |$)'
+    { seg "^git commit( .*)?$NOVERIFY" || mentions "$CMD" "(^|[^[:alnum:]_.-])git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +commit( [^;&|]*)?$NOVERIFY"; } \
+      && WHY="Committing with --no-verify (or -n) skips the hooks this repo runs on every commit. Fix what the hook reports instead; if it must be skipped, the user can run that commit themselves."
+    seg '^git( |$)' && mentions "$CMD" "$HOOKSPATH" \
+      && WHY="Setting core.hooksPath skips the hooks this repo runs. Fix what the hook reports instead; if it must be skipped, the user can run the command themselves."
+  fi
   [ -n "$WHY" ] && deny "$WHY"
+fi
+
+if seg '^git commit( |$)'; then
   T="$(printf '%s' "$CMD" | sed -nE 's/.*git +-C +([^ ;&|]+).*/\1/p' | head -1)"
   [ -n "$T" ] || T="$(printf '%s' "$CMD" | sed -nE 's/(^|.*[;&|(][[:space:]]*)cd +([^ ;&|)]+).*/\2/p' | head -1)"
   GROOT="$ROOT"; [ -z "$T" ] || GROOT="$(cd "$HOOK_CWD" 2>/dev/null && git -C "$T" rev-parse --show-toplevel 2>/dev/null)"

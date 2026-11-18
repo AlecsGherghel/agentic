@@ -83,14 +83,14 @@ two guards, which a repo's own files cannot disable.
 | Hook | Runs on | What it does |
 |---|---|---|
 | `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. |
-| `guard-git` | before Bash | Refuses destructive git, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. |
+| `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
-| `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files and the repo's `protected` globs. Shell writes bypass it. |
+| `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
-| `skill-run` | after Skill, Agent, Bash | Appends `ran /<skill>` and `spawned <type>` lines to the open task's Log, and `ran check.full\|quick` when a Bash command runs the repo's check command. |
-| `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning and the codebase map. |
-| `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage or Log order, or a failed `stop_check`. |
+| `skill-run` | after Skill, Agent, Bash, their failures, compaction | Appends `ran /<skill>`, `spawned <type>`, `compacted` and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log; `ended-red` after 3 identical failing check runs. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. |
+| `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning and the codebase map; after a compaction, the task's stage and last Log lines. |
+| `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump, new ad-hoc `.md` docs, debugger calls on added lines, files past the brief's `sized_files`, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage or Log order, or a failed `stop_check`. |
 
 ## Measuring it
 

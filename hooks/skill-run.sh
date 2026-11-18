@@ -1,38 +1,101 @@
 #!/usr/bin/env bash
 # The only writer of TASK.md besides the driver: one >> append, never a rewrite.
-# Runs after every skill, agent spawn and Bash call in every repo, so it exits early.
+# Runs after every skill, agent spawn and Bash call, failed or not, in every repo: Bash calls pay
+# for the repeat counter before the early exits, so keep that path cheap.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled skill-run && exit 0
 
-ROOT="$(repo_root)"; [ -n "$ROOT" ] || exit 0
-ls "$ROOT"/.docs/*/TASK.md >/dev/null 2>&1 || exit 0
+EVENT="$(jqr '.hook_event_name')"; [ -n "$EVENT" ] || EVENT="PostToolUse"
+TOOL="$(jqr '.tool_name')"
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+FAILED=""; [ "$EVENT" = PostToolUseFailure ] && FAILED=1
+# Esc raises PostToolUseFailure too; an interrupted run neither passed nor failed.
+[ -n "$FAILED" ] && [ "$(jqr '.is_interrupt')" = true ] && exit 0
+WARN=""
+finish() { [ -n "$WARN" ] && context "$WARN" "$EVENT"; exit 0; }
 
-case "$(jqr '.tool_name')" in
-  Agent)
-    SUB="$(jqr '.tool_input.subagent_type')"; MODEL="$(jqr '.tool_input.model')"
-    LINES="spawned ${SUB:-general-purpose}${MODEL:+ ($MODEL)}" ;;
-  Bash)
-    # shortcut: a failed run is logged like a passing one, the payload has no exit code; upgrade when it does.
-    # shortcut: a check run in another repo through cd or -C is logged here; upgrade by sharing the gate's target resolver.
-    CMD="$(jqr '.tool_input.command')"; CMD="${CMD//$'\n'/ }"; CMD=" ${CMD//$'\t'/ } "; LINES=""
-    for k in quick full; do
-      c="$(harness_cmd "$ROOT" "$k")"; [ -n "$c" ] || continue
-      case "$CMD" in *[\ \;\&\|\(/\>]"$c"[\ \;\&\|\)\>]*) LINES="$LINES${LINES:+
-}ran check.$k" ;; esac
-    done
-    [ -n "$LINES" ] || exit 0 ;;
-  *)
-    SKILL="$(jqr '.tool_input.skill')"; [ -n "$SKILL" ] || SKILL="$(jqr '.tool_input.name')"
-    SKILL="${SKILL#/}"; SKILL="${SKILL%%[[:space:]]*}"
-    [ -n "$SKILL" ] || exit 0
-    LINES="ran /$SKILL" ;;
-esac
+SKILL=""
+if [ "$TOOL" = Skill ]; then
+  SKILL="$(jqr '.tool_input.skill')"; [ -n "$SKILL" ] || SKILL="$(jqr '.tool_input.name')"
+  SKILL="${SKILL#/}"; SKILL="${SKILL%%[[:space:]]*}"
+  # Name only: the log lives outside every repo, so no args, prompt text or paths reach it.
+  NAME="$(printf '%s' "$SKILL" | tr -cd 'A-Za-z0-9:_-' | cut -c1-64)"
+  if [ -n "$NAME" ] && mkdir -p "$HOME/.agentic"; then
+    printf '{"ts":"%s","skill":"%s","outcome":"%s"}\n' "$NOW" "$NAME" "$([ -n "$FAILED" ] && echo failed || echo ok)" \
+      >> "$HOME/.agentic/skill-runs.jsonl"
+  fi
+  [ -n "$FAILED" ] && exit 0
+fi
+
+# A sibling of <sid>.json, which session-context and on-stop own.
+STATE=""; [ -n "$HOOK_SESSION" ] && STATE="$HOME/.agentic/sessions/$HOOK_SESSION.bash"
+sget() { sed -n "s/^$1 //p" "$STATE" 2>/dev/null | tail -1; }
+sput() { local T; T="$(mktemp "$STATE.XXXXXX")" || return; { grep -v "^$1 " "$STATE" 2>/dev/null; [ -z "$2" ] || printf '%s %s\n' "$1" "$2"; } > "$T" && mv "$T" "$STATE"; }
+shas() { grep -qx "$1 $2" "$STATE" 2>/dev/null; }
+
+FP=""; RAW=""; [ "$TOOL" = Bash ] && RAW="$(jqr '.tool_input.command')"
+if [ "$TOOL" = Bash ] && [ -n "$STATE" ] && mkdir -p "${STATE%/*}"; then
+  FP="$(printf '%s\n' "$RAW" | cksum | tr ' \t' __)"
+  read -r LFP LN <<< "$(sget last)"
+  N=1; [ "${LFP:-}" = "$FP" ] && N=$(( ${LN:-0} + 1 ))
+  sput last "$FP $N"
+  if [ "$N" -ge 5 ] && ! shas warned "$FP"; then
+    printf 'warned %s\n' "$FP" >> "$STATE"
+    WARN="This exact Bash command has now run $N times in a row. Another identical run will not change the result: read its output, change the approach, or stop and report what blocks you."
+  fi
+fi
+
+ROOT="$(repo_root)"; [ -n "$ROOT" ] || finish
+ls "$ROOT"/.docs/*/TASK.md >/dev/null 2>&1 || finish
+
+RED=""
+if [ "$EVENT" = PreCompact ]; then
+  LINES="compacted"
+else
+  case "$TOOL" in
+    Agent)
+      SUB="$(jqr '.tool_input.subagent_type')"; MODEL="$(jqr '.tool_input.model')"
+      LINES="spawned ${SUB:-general-purpose}${MODEL:+ ($MODEL)}" ;;
+    Bash)
+      # shortcut: a check run in another repo through cd or -C is logged here; upgrade by sharing the gate's target resolver.
+      CMD="${RAW//$'\n'/ }"; CMD=" ${CMD//$'\t'/ } "; LINES=""; K=""
+      # A background run (run_in_background or a trailing &) exits before the check does, and a pipe or || reports the status of what follows.
+      # shortcut: other masking (check; true) is judged by the status of the whole line; parse the pipeline if agents run checks that way.
+      for k in quick full; do
+        c="$(harness_cmd "$ROOT" "$k")"; [ -n "$c" ] || continue
+        case "$CMD" in *[\ \;\&\|\(/\>]"$c"[\ \;\&\|\)\>]*) ;; *) continue ;; esac
+        REST="${CMD#*"$c"}"; REST="${REST%%;*}"; REST="${REST%%&&*}"
+        case "$REST" in *\|*) continue ;; esac
+        R="${REST//'>&'/}"; case "${R//'&>'/}" in *\&*) continue ;; esac
+        K="$k"; LINES="$LINES${LINES:+
+}ran check.$k"
+      done
+      [ -n "$K" ] || finish
+      [ "$(jqr '.tool_input.run_in_background')" = true ] && finish
+      # A failed run is not a check run: the commit gate counts only the lines written on success.
+      if [ -n "$FAILED" ]; then
+        LINES=""
+        if [ -n "$FP" ]; then
+          read -r FFP FN <<< "$(sget fail)"
+          N=1; [ "${FFP:-}" = "$FP" ] && N=$(( ${FN:-0} + 1 ))
+          sput fail "$FP $N"
+          [ "$N" -ge 3 ] && ! shas red "$FP" && RED="$FP" && LINES="ended-red — check.$K failed $N times in a row"
+        fi
+      elif [ -n "$FP" ]; then
+        sput fail ""
+      fi
+      [ -n "$LINES" ] || finish ;;
+    *)
+      [ -n "$SKILL" ] || finish
+      LINES="ran /$SKILL" ;;
+  esac
+fi
 
 TARGET="$(task_for_branch "$ROOT")"
-[ -n "$TARGET" ] || exit 0
+[ -n "$TARGET" ] || finish
 
 NL=""; [ -s "$TARGET" ] && [ -n "$(tail -c 1 "$TARGET")" ] && NL=$'\n'
-NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '%s%s\n' "$NL" "$(printf '%s\n' "$LINES" | sed "s/^/- $NOW /")" >> "$TARGET"
-exit 0
+[ -n "$RED" ] && printf 'red %s\n' "$RED" >> "$STATE"
+finish
