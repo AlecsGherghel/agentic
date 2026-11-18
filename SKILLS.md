@@ -40,7 +40,8 @@ a plain "fix X" request.
 - **Tiers**, chosen in the brief: **quick** (one concern, no design choice,
   under about 5 files and 150 lines, no new dependency; no plan docs),
   **standard** (one PR; `/workon` plans it, one `implementer` subagent per
-  ready track, in parallel; tracks sharing `files:` run in turn), **steps**
+  ready track, in parallel; tracks sharing `files:` run in turn; a blocked
+  track is re-spawned once on the high model), **steps**
   (more than one PR's worth; `/workon` epic mode writes one folder per step,
   one PR per step, steps run one at a time).
 - **Front gate**: a brief with tier, plan, tracks and their models, the stages

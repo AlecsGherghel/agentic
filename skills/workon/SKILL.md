@@ -129,7 +129,11 @@ Otherwise create `<repo-root>/.docs/<KEY>/` and write:
   of done, and an empty `## Status Log` section for append-only dated updates.
   `files:` includes the test paths the track must write. Keep it a
   single-line list (`/flow` greps it); tracks whose `files:` overlap will run
-  one after another.
+  one after another. `complexity: high` when the track changes a schema or
+  migration, auth or permissions, security-relevant input handling, a hook or
+  guard that blocks actions, concurrency, or a performance-critical path, or
+  spans more than ~150 lines or more than one module's public interface;
+  everything else is `low`.
 
 **Epic mode**: write one `<repo-root>/.docs/<STEP_KEY>/` per step, each with
 its own plan and handovers as above. Steps that share a ticket share its folder,

@@ -100,7 +100,8 @@ Permission mode: <mode> (in default mode tool prompts may still appear; I never 
 Edits → apply, reprint the brief, wait again. A no → `stage: abandoned`. "go" or any clear yes
 → every tier sets `stage: implementing`, before any edit, and enters the middle.
 
-`TASK.md` holds plain values, no inline comments. Every `<ISO>`, and every timestamp this skill
+`TASK.md` holds plain values, no inline comments. `sized_files` is the scout's file count; omit
+the key when the scout was skipped. Every `<ISO>`, and every timestamp this skill
 writes, is `date -u +%Y-%m-%dT%H:%M:%SZ` taken at that moment. Stages (in Claude, on-stop blocks
 any other value, and a Log out of order):
 `sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned`
@@ -113,6 +114,7 @@ branch: <branch>
 pr: null
 parent: null
 step: null
+sized_files: <N>
 updated_at: <ISO>
 ---
 ## Log
@@ -160,8 +162,14 @@ Walk `flow.stages` in order, minus skipped ones, up to `pr`'s proposal (`ci`, `c
   tree, `model: flow.models.implementer_high` for `complexity: high`, else
   `flow.models.implementer`; prompt = the HANDOVER path plus "flow mode: edit and write tests
   only; never ask; blocked with blocked_reason instead". Overlapping `files:` go in separate
-  rounds; after each round re-read the HANDOVERs and spawn the newly ready. Blocked tracks, and
-  those stuck behind them, are Open items with the reason.
+  rounds; after each round re-read the HANDOVERs and spawn the newly ready. A track on
+  `implementer` that comes back blocked for a reason other than a missing dependency is
+  re-spawned once on `flow.models.implementer_high` with the same HANDOVER and "escalation:
+  narrow to the blocked part; never ask"; the driver logs `- <ISO> implement — escalated <TRACK>
+  to <model>` and never edits the track's HANDOVER. At most one escalation per track per run.
+  Blocked tracks (again, after escalation), and those stuck behind them, are Open items with the
+  reason. Each subagent's final message is its deliverable: wait for every spawned agent's result
+  before moving on, never end the turn on "waiting", and a subagent never spawns subagents.
 - `check`: run `/check`. Pass → `stage: checked`. Still red → record the command and a real
   output excerpt, skip to the end gate.
 - `review`, on every tier: the driver never reviews a diff it wrote while it can spawn a reviewer;

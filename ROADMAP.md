@@ -234,12 +234,15 @@ routing in hooks, subagent policy, bloat gates and evidence.*
 - [x] **6.1 Eval mode.** *Done 2026-10-22:* `bench/flow/` runs `/flow` headless
   on the demo-shop fixture, two arms, three tasks with hidden checks.
 - [ ] 6.2 Failure edges: ended-red stage, retry budget, resume from the tree.
+  (retry budget delivered via skill-run: 3 failing checks, ended-red Log line)
 - [ ] 6.3 Routing in hooks: Stop router, order gates on Skill/Agent, `files:`
   ownership gate, HANDOVER and REPORT shape checks.
 - [ ] 6.4 Subagent policy: criteria for high, one escalation re-spawn,
-  parallel cap, scout error from Sized vs numstat.
+  parallel cap, scout error from Sized vs numstat. (high criteria and one
+  escalation delivered; parallel cap unchanged)
 - [ ] 6.5 Bloat gates: Sized as the commit-gate budget, reviewer-written
-  REVIEW.md, unreferenced new files in Growth.
+  REVIEW.md, unreferenced new files in Growth. (stop-hook bloat warnings
+  delivered: ad-hoc files, debug lines, files beyond `sized_files`)
 - [ ] 6.6 Language idiom sheets under `references/` and the
   style-versus-practice split in AGENTS.md.
 - [ ] 6.7 `agentic` on PATH so `/check` splits code and tests outside this repo.
@@ -261,9 +264,9 @@ routing in hooks, subagent policy, bloat gates and evidence.*
 ## Considered and not scheduled
 
 Secret scan on commit; context trust check for unseen `CLAUDE.md` and
-`.mcp.json` files; permission profiles per config dir; anti-loop hook on
-repeated command failure; cross-config-dir `agentic resume`;
-pre-compaction auto-handoff (hook event not confirmed). Worktrees: dropped.
+`.mcp.json` files; permission profiles per config dir; cross-config-dir `agentic resume`. Worktrees: dropped.
+Delivered in narrow form: anti-loop (repeat warning plus ended-red Log line)
+and pre-compaction handoff (compaction Log marker).
 Model routing is per role instead (implementer, reviewer, scout), set under
 `flow.models` in `harness.yml`.
 
