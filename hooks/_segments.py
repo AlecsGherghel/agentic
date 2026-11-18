@@ -22,7 +22,7 @@ WRAPPER_ARGS = {
     "watch": {"-n", "-d"},
 }
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
-GIT_ARG_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+GIT_ARG_OPTS = {"-C", "-c", "--config-env", "--git-dir", "--work-tree", "--namespace"}
 
 
 def close_paren(text, i):
