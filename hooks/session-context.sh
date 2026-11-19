@@ -152,8 +152,15 @@ $MAP"
 fi
 
 if [ -d "$ROOT/.docs" ] && [ -n "$HOOK_SESSION" ]; then
-  EX="$(git -C "$ROOT" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null)"
-  if [ -f "$EX" ] && ! grep -qE '^/?\.docs/?$' "$EX"; then printf '/.docs/\n' >> "$EX"; fi
+  # Not when the repo tracks `.docs/`: it committed the folder on purpose, and
+  # an exclude entry then hides every new `<KEY>/` folder, so a plan or handover
+  # written this session goes uncommitted with nothing saying so. This fires on
+  # SessionStart and on CwdChanged, so without the check it comes back as fast
+  # as anyone deletes it.
+  if ! git -C "$ROOT" ls-files --error-unmatch .docs >/dev/null 2>&1; then
+    EX="$(git -C "$ROOT" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null)"
+    if [ -f "$EX" ] && ! grep -qE '^/?\.docs/?$' "$EX"; then printf '/.docs/\n' >> "$EX"; fi
+  fi
   mkdir -p "$ROOT/.docs/sessions"
   printf '{"session_id":"%s","branch":"%s","ticket":"%s","at":"%s"}\n' \
     "$HOOK_SESSION" "$BRANCH" "$TICKET" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$ROOT/.docs/sessions/index.jsonl"
