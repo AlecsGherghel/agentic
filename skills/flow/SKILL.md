@@ -30,7 +30,7 @@ A model the Agent tool rejects → that role's default, plus an Open item. `<rem
 
 ## 2. Detect the setup
 
-A stage that cannot apply goes in the brief's `skipped:` list with why:
+A stage that cannot apply goes on the brief's `Skipped:` line with why:
 - no `git remote`, or work stays on the default branch (section 7) → `sync pr ci comments merge`
 - neither `which gh` nor `which glab` succeeds → `pr ci comments merge`
 - no CI config (`.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, Azure or

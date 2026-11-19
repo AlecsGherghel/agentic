@@ -513,6 +513,8 @@ printf 'The setting and heading keep their meaning, and the finding is done.\n' 
 ck "ste: split after inline code and a closing quote" 'ste "$S/split.md" | grep -q "^STE: 100% of 4 sentences"'
 ck "ste: a 21-word list item fails length" 'ste "$S/list21.md" | grep -q "(length 1, "'
 ck "ste: a 21-word sentence passes"       'ste "$S/sent21.md" | grep -q "^STE: 100% of 1 sentences"'
+printf -- '- Run the tests on the main server before the merge. Then read the report and fix each failure.\n' > "$S/item2.md"
+ck "ste: a list item is split into sentences" 'ste "$S/item2.md" | grep -q "^STE: 100% of 2 sentences"'
 ck "ste: skipped line kinds are not prose" 'ste "$S/skipped.md" | grep -q "^STE: no prose found$"'
 ck "ste: , then fails multi"              'ste "$S/then.md" | grep -q "multi 1"'
 ck "ste: and then fails multi"            'ste "$S/andthen.md" | grep -q "multi 1"'
