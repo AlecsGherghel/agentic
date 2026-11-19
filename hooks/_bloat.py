@@ -5,7 +5,7 @@ from _comments import added_lines, read
 
 DOC_NAMES = ("README*", "CHANGELOG*", "CHANGES*", "LICENSE*", "CONTRIBUTING*", "CODE_OF_CONDUCT*", "SECURITY*",
              "SKILL.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md")
-DOC_DIRS = {"docs", "skills", "agents", "references", ".docs", ".agentic", ".github"}
+DOC_DIRS = {"docs", "skills", "agents", "output-styles", "references", ".docs", ".agentic", ".github"}
 # print( and console.log( are how CLIs write output, so only debugger-only calls count.
 JS = re.compile(r"^\s*debugger;?\s*$")
 DEBUG = {

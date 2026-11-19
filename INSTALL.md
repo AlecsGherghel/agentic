@@ -50,6 +50,7 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
    |---|---|
    | `<config dir>/skills/<name>` | `skills/<name>` (source dir) |
    | `<config dir>/agents/<name>.md` | `agents/<name>.md` |
+   | `<config dir>/output-styles/ste.md` | `output-styles/ste.md` |
    | `~/.codex/skills/<name>` | `skills/<name>` (Codex 0.134+ reads it natively) |
    | `~/.codex/AGENTS.md` | `context/AGENTS.md` |
    | `~/.gemini/commands/<name>.toml` | `dist/gemini/<name>.toml` (only when Gemini is enabled) |
@@ -57,7 +58,9 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
 3b. Merges a managed block into each Claude `settings.json`: the guardrail
    hooks; a small permission baseline (read-only `git`/`gh` allowed, `git push`
    and `gh pr create` ask, `sudo` denied); and `attribution` set to empty
-   strings so no co-author trailer is added to commits or PR bodies. Everything
+   strings so no co-author trailer is added to commits or PR bodies. It also
+   sets `outputStyle` to `ste`. Uninstall puts back the earlier value when the
+   key is still `ste`. Everything
    else in the file is preserved, and `uninstall` removes only what was added.
    A `settings.json` that is not valid JSON is left untouched and reported.
 
