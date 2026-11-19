@@ -36,6 +36,10 @@ only what is missing:
 /CLAUDE.local.md
 ```
 
+Leave `/.docs/` out of that list when the repo already tracks `.docs/` —
+`git ls-files --error-unmatch .docs` succeeds. It committed the folder on
+purpose, and excluding it leaves every new file under it silently uncommitted.
+
 Never edit the tracked ignore file. If the repo is not a git repo, say so and
 stop — there is nowhere safe to put local-only files.
 

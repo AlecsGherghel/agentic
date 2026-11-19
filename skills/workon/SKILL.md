@@ -85,10 +85,14 @@ acceptance criteria, and confirm the `KEY` slug proposed in step 1.
 
 ## 5. Exclude `.docs/` locally
 
-Find the repo root with `git rev-parse --show-toplevel`. Check
-`<repo-root>/.git/info/exclude`; if a `.docs/` entry isn't already present,
-append it. Never edit the tracked `.gitignore` for this — the folder must stay
-untracked and invisible to the team's shared ignore rules.
+Find the repo root with `git rev-parse --show-toplevel`. Skip this step
+entirely when the repo already tracks `.docs/` — `git ls-files --error-unmatch
+.docs` succeeds. It committed the folder on purpose, and an exclude entry there
+leaves every new `<KEY>/` folder untracked and silently uncommitted, which is
+worse than no rule at all. Otherwise check `<repo-root>/.git/info/exclude`; if
+a `.docs/` entry isn't already present, append it. Never edit the tracked
+`.gitignore` for this — the folder must stay untracked and invisible to the
+team's shared ignore rules.
 
 ## 6. Write the plan and handover docs
 

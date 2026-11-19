@@ -46,8 +46,12 @@ Also append the same content, with a date suffix, to
 
 ## 3. Keep it out of git
 
-Check `<repo-root>/.git/info/exclude` for a `.docs/` entry and append one if
-missing. Never touch the tracked `.gitignore`.
+Skip this when the repo already tracks `.docs/` — `git ls-files
+--error-unmatch .docs` succeeds. It committed the folder on purpose, and an
+exclude entry there leaves every *new* file under `.docs/` untracked and
+silently uncommitted. Otherwise check `<repo-root>/.git/info/exclude` for a
+`.docs/` entry and append one if missing. Never touch the tracked
+`.gitignore`.
 
 ## 4. Report
 
