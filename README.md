@@ -20,6 +20,7 @@ The clone stays in place: tools link into it. Needs `git`, `bash` and
 `node`; `python3` and `jq` make the hooks sharper, `gh` serves the GitHub
 skills. What gets touched, updating and uninstall are in
 [INSTALL.md](INSTALL.md).
+Install also sets the `ste` output style in each Claude config dir.
 
 ## What you get
 
@@ -121,6 +122,7 @@ and time per task, about $2 per run; it refuses to spend without `--yes`.
 agentic install | uninstall [--purge] | doctor [--projects] | build | test
 agentic init [path] | update [path...] | projects | unmanage <path>
 agentic growth [base] | debt [path]
+agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 ```
 
 ## Environment

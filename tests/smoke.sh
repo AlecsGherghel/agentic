@@ -50,10 +50,13 @@ sys.exit(not (has("PostToolUseFailure", "Skill|Bash") and has("PreCompact", None
 PYEOF
 }
 ck "skill-run also registered on failures and PreCompact" 'skill_more "$SANDBOX/.claude-work/settings.json"'
+ck "output style linked in each Claude dir" '[ -L "$SANDBOX/.claude/output-styles/ste.md" ] && [ -L "$SANDBOX/.claude-work/output-styles/ste.md" ]'
+ck "outputStyle set to ste in each Claude dir" 'grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude/settings.json" && grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude-work/settings.json"'
 
 echo "== doctor (installed)"
 bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1
 ck "doctor reports no MISS"              '! grep -q "MISS" "$SANDBOX/doctor1.log"'
+ck "doctor reports the output style"     'grep -q "ok   $SANDBOX/.claude/output-styles/ste.md" "$SANDBOX/doctor1.log" && grep -q "ok   outputStyle ste in $SANDBOX/.claude/settings.json" "$SANDBOX/doctor1.log"'
 cp "$SANDBOX/.claude-work/settings.json" "$SANDBOX/sw.bak"
 python3 - "$SANDBOX/.claude-work/settings.json" <<'PYEOF'
 import json, sys
@@ -75,6 +78,8 @@ ck "agent links removed"                 '[ ! -e "$SANDBOX/.claude/agents/review
 ck "permission baseline removed"         '! grep -q "gh pr create" "$SANDBOX/.claude/settings.json"'
 ck "codex skills removed"                '[ ! -e "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex agent links removed"           '[ ! -e "$SANDBOX/.codex/agents/reviewer.md" ]'
+ck "output style link and folder removed" '[ ! -e "$SANDBOX/.claude/output-styles" ] && [ ! -e "$SANDBOX/.claude-work/output-styles" ]'
+ck "outputStyle removed when none before" '! grep -q outputStyle "$SANDBOX/.claude/settings.json" && grep -q "\"theme\": \"dark\"" "$SANDBOX/.claude/settings.json"'
 
 echo "== reinstall"
 bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
@@ -453,6 +458,72 @@ ck "debt ignores prose about markers"     '! printf "%s" "$DEBT" | grep -q READM
 ck "debt summarises the ledger"           'printf "%s" "$DEBT" | grep -q "^2 marker(s), 1 with no trigger.$"'
 ck "debt on a clean tree says so"         'bash "$REPO_ROOT/bin/agentic" debt "$BARE" | grep -q "No shortcut markers."'
 
+echo "== ste scorer"
+S="$SANDBOX/ste"; mkdir -p "$S"
+ste() { bash "$REPO_ROOT/bin/agentic" ste "$@"; }
+printf 'Run the tests. Read the output.\n\n- Fix the first error.\n' > "$S/clean.md"
+printf 'Run the job on the main server every night at nine so that the team can read the full report on the next day before they start work.\n' > "$S/length.md"
+printf 'The file is created by the installer.\n' > "$S/passive.md"
+printf 'Keep watching the log.\n' > "$S/ing.md"
+printf 'Open the file; save it.\n' > "$S/multi.md"
+printf 'Run it. Run it. Run it. Run it. Run it. Run it. Run it.\n' > "$S/paragraph.md"
+printf '```\nThe file is created by the installer.\n```\nRun the tests.\n' > "$S/fence.md"
+printf '```\nThe file is created by the installer.\n```\n' > "$S/empty.md"
+cat > "$S/t.jsonl" <<'JSONL'
+{"type":"user","message":{"content":[{"type":"text","text":"The file is created by the installer."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Run the tests."},{"type":"tool_use","name":"Bash","input":{"command":"The file is created by the installer."}}]}}
+JSONL
+ck "ste: clean text passes"               'ste "$S/clean.md" | grep -q "^STE: 100% of 3 sentences pass (length 0, passive 0, ing 0, multi 0, paragraph 0)$"'
+ck "ste: length fails alone"              'ste "$S/length.md" | grep -q "(length 1, passive 0, ing 0, multi 0, paragraph 0)"'
+ck "ste: passive fails alone"             'ste "$S/passive.md" | grep -q "(length 0, passive 1, ing 0, multi 0, paragraph 0)"'
+ck "ste: ing fails alone"                 'ste "$S/ing.md" | grep -q "(length 0, passive 0, ing 1, multi 0, paragraph 0)"'
+ck "ste: multi fails alone"               'ste "$S/multi.md" | grep -q "(length 0, passive 0, ing 0, multi 1, paragraph 0)"'
+ck "ste: paragraph fails alone"           'ste "$S/paragraph.md" | grep -q "(length 0, passive 0, ing 0, multi 0, paragraph 1)"'
+ck "ste: failing sentence listed with its rule" 'ste "$S/passive.md" | grep -q "^  \[passive\] The file is created by the installer.$"'
+ck "ste: code fence is not scored"        'ste "$S/fence.md" | grep -q "^STE: 100% of 1 sentences"'
+ck "ste: no prose says so"                'ste "$S/empty.md" | grep -q "^STE: no prose found$"'
+ck "ste: transcript scores assistant text only" 'ste "$S/t.jsonl" | grep -q "^STE: 100% of 1 sentences"'
+ck "ste: - reads stdin"                   'printf "The file is created by the installer.\n" | ste - | grep -q "passive 1"'
+ck "ste: missing file exits 2"            'ste "$S/nope.md" 2>/dev/null; [ $? = 2 ]'
+cat > "$S/split.md" <<'MD'
+Run the tests with `make`. `npm test` reads the config. Type "yes." Then press the key.
+MD
+printf -- '- Run the job on the main server every night at nine so that the team can read the full daily report.\n' > "$S/list21.md"
+printf 'Run the job on the main server every night at nine so that the team can read the full daily report.\n' > "$S/sent21.md"
+cat > "$S/skipped.md" <<'MD'
+`it is created by the installer`
+
+| The file is created by the installer. |
+
+> The file is created by the installer.
+
+# The file is created by the installer
+
+src/testing/file.mjs
+
+$ npm run testing
+MD
+printf 'Open the file, then save it.\n' > "$S/then.md"
+printf 'Open the file and then save it.\n' > "$S/andthen.md"
+printf -- '---\nname: ste\ndescription: The style is used by the installer.\n---\nRun the tests.\n' > "$S/front.md"
+printf "It's created by the installer.\nThey're used by the hooks.\n" > "$S/contract.md"
+printf 'Read the notes in docs/testing first.\n' > "$S/path.md"
+printf '````\n```\nThe file is created by the installer.\n````\n\n    The file is created by the installer.\n\nRun the tests.\n' > "$S/fence4.md"
+printf 'The setting and heading keep their meaning, and the finding is done.\n' > "$S/nouns.md"
+ck "ste: split after inline code and a closing quote" 'ste "$S/split.md" | grep -q "^STE: 100% of 4 sentences"'
+ck "ste: a 21-word list item fails length" 'ste "$S/list21.md" | grep -q "(length 1, "'
+ck "ste: a 21-word sentence passes"       'ste "$S/sent21.md" | grep -q "^STE: 100% of 1 sentences"'
+ck "ste: skipped line kinds are not prose" 'ste "$S/skipped.md" | grep -q "^STE: no prose found$"'
+ck "ste: , then fails multi"              'ste "$S/then.md" | grep -q "multi 1"'
+ck "ste: and then fails multi"            'ste "$S/andthen.md" | grep -q "multi 1"'
+ck "ste: frontmatter is not scored"       'ste "$S/front.md" | grep -q "^STE: 100% of 1 sentences"'
+ck "ste: contracted be counts as passive" 'ste "$S/contract.md" | grep -q "passive 2"'
+ck "ste: a path in a sentence is not scored" 'ste "$S/path.md" | grep -q "^STE: 100% of 1 sentences"'
+ck "ste: a longer fence and an indented block are not scored" 'ste "$S/fence4.md" | grep -q "^STE: 100% of 1 sentences"'
+ck "ste: common -ing nouns and is done pass" 'ste "$S/nouns.md" | grep -q "^STE: 100% of 1 sentences"'
+ck "ste: a directory exits 2"             'ste "$S" 2>/dev/null; [ $? = 2 ]'
+ck "ste: no prose exits 0 through a pipe" 'ste "$S/empty.md" | cat | grep -q "^STE: no prose found$" && ste "$S/empty.md" >/dev/null'
+
 echo "== guards see every spelling (audit 2026-10-09)"
 mkdir -p "$SANDBOX/brokenpy"; printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/brokenpy/python3"; chmod +x "$SANDBOX/brokenpy/python3"
 decide() {
@@ -591,6 +662,18 @@ H3="$SANDBOX/home3"; mkdir -p "$H3/.claude/projects"
 HOME="$H3" AGENTIC_TOOLS=claude bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
 HOME="$H3" AGENTIC_TOOLS=claude bash "$REPO_ROOT/install.sh" --uninstall >/dev/null 2>&1
 ck "settings.json install created is removed" '[ ! -e "$H3/.claude/settings.json" ]'
+H4="$SANDBOX/home4"; mkdir -p "$H4/.claude"; echo '{"theme":"dark","outputStyle":"Explanatory"}' > "$H4/.claude/settings.json"
+i4() { HOME="$H4" AGENTIC_TOOLS=claude bash "$REPO_ROOT/install.sh" "$@" >/dev/null 2>&1; }
+i4
+ck "a user outputStyle is replaced with ste" 'grep -q "\"outputStyle\": \"ste\"" "$H4/.claude/settings.json"'
+i4
+ck "reinstall keeps the recorded user style" 'python3 -c "import json,sys; sys.exit(json.load(open(sys.argv[1]))[sys.argv[2]].get(\"outputStylePrevious\") != \"Explanatory\")" "$H4/.agentic/managed.json" "$H4/.claude/settings.json"'
+i4 --uninstall
+ck "uninstall restores the user outputStyle" 'grep -q "\"outputStyle\": \"Explanatory\"" "$H4/.claude/settings.json" && grep -q "\"theme\": \"dark\"" "$H4/.claude/settings.json"'
+i4
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["outputStyle"]="Learning"; json.dump(d,open(p,"w"))' "$H4/.claude/settings.json"
+i4 --uninstall
+ck "uninstall keeps a style the user set after install" 'grep -q "\"outputStyle\": *\"Learning\"" "$H4/.claude/settings.json"'
 mkdir -p "$SANDBOX/sp ace"; cp -R "$REPO_ROOT/hooks" "$SANDBOX/sp ace/hooks"; echo '{}' > "$SANDBOX/sp.json"
 HOME="$H3" node "$REPO_ROOT/lib/settings.mjs" merge "$SANDBOX/sp.json" "$SANDBOX/sp ace" >/dev/null
 SPCMD="$(python3 -c 'import json,sys; print(next(h["command"] for g in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"] for h in g["hooks"] if "guard-git" in h["command"]))' "$SANDBOX/sp.json")"

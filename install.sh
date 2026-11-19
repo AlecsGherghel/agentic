@@ -144,6 +144,7 @@ if [ "$MODE" = "doctor" ]; then
       if [ -f "$dir/CLAUDE.md" ] && grep -qF "$BEGIN" "$dir/CLAUDE.md"; then echo "  ok   $dir/CLAUDE.md has agentic import"
       else echo "  MISS $dir/CLAUDE.md import"; fi
       for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && report "$dir/agents/$(basename "$f")"; done
+      report "$dir/output-styles/ste.md"
       node "$REPO_ROOT/lib/settings.mjs" status "$dir/settings.json" "$REPO_ROOT" || true
     done < <(claude_dirs)
   fi
@@ -176,6 +177,7 @@ if [ "$MODE" = "uninstall" ]; then
     echo "Claude config dir: $dir"
     inherited_skills "$dir" || purge_dir_links "$dir/skills"
     purge_dir_links "$dir/agents"
+    purge_dir_links "$dir/output-styles"
     remove_import_block "$dir/CLAUDE.md"
     node "$REPO_ROOT/lib/settings.mjs" remove "$dir/settings.json" "$REPO_ROOT" || FAILED=1
   done < <(claude_dirs)
@@ -217,6 +219,7 @@ if want claude; then
     fi
     prune_dead_links "$dir/agents"
     for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && link_file "$f" "$dir/agents/$(basename "$f")"; done
+    link_file "$REPO_ROOT/output-styles/ste.md" "$dir/output-styles/ste.md"
     ensure_import "$dir/CLAUDE.md"
     node "$REPO_ROOT/lib/settings.mjs" merge "$dir/settings.json" "$REPO_ROOT" || FAILED=1
   done < <(claude_dirs)
