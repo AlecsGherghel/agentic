@@ -89,8 +89,8 @@ is the sum, Invariants and Not covered are unions.
 
 ## 5. Record
 
-With the open TASK.md of step 0, write `.docs/<KEY>/REVIEW.md`, the whole file, in this grammar;
-without one, print only.
+If step 0 found an open TASK.md, write the whole file `.docs/<KEY>/REVIEW.md` in this grammar.
+If not, print the report only.
 
 ```
 # Review — <KEY> · round <R> · <ISO>
@@ -108,19 +108,20 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
 
 - Severity exactly `blocking`, `should-fix`, `nit`, `question`; status exactly `open`,
   `resolved`, `declined`; separators ` · `.
-- Whenever REVIEW.md exists the new file is round R+1: every prior finding kept under its
-  number, its status carried, or updated on a re-review.
-- The driver running `/review` writes it; never a reviewer, never an implementer.
-- `declined` carries its reason: on a Blocking finding only on the user's word; on a should-fix
-  or nit, with the reason the implementer left in its status log.
-- `guard-git` refuses a commit while the file holds a `blocking · open` finding and
-  `flow.stages` includes `review`; `declined` passes.
+- If REVIEW.md exists, the new file is round R+1. Keep every prior finding under its number.
+  Carry its status, or update the status on a re-review.
+- The driver that runs `/review` writes the file. A reviewer never writes it. An implementer never writes it.
+- A `declined` finding carries its reason.
+  - For a Blocking finding, decline only on the user's word.
+  - For a should-fix or a nit, use the reason the implementer left in its status log.
+- `guard-git` refuses a commit while the file holds a `blocking · open` finding and `flow.stages` includes `review`.
+  A `declined` finding passes.
 
 ## 6. Report
 
 ```
 ## <PR #n or branch> — <title>
-<one line: what this change does, in project terms>
+<one sentence: what this change does, in project terms>
 <the Scope, Invariants, Sheets and Not covered lines>
 
 ### Blocking
@@ -131,17 +132,17 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
 ### Questions
 
 ### Verdict
-<Approve / Approve with comments / Request changes> — one or two sentences
-Lean: -<N> lines possible   ← whenever any finding deletes or shrinks code
+<Approve | Approve with comments | Request changes> — one or two sentences
+Lean: -<N> lines possible   (add this line when a finding deletes or shrinks code)
 ```
 
-Omit empty buckets. Every finding carries its record number and a `file:line`, so the user can
-say "fix 2 and 5"; on a re-review, list resolved findings by number in one line. If the change is
-clean, say so briefly and do not invent findings.
+Omit empty buckets. Give every finding its record number and a `file:line`. The user can then
+say "fix 2 and 5". On a re-review, list the resolved findings by number in one line. If the
+change is clean, say so briefly. Do not invent findings.
 
-In audit mode, title it `## Audit — <path or repo>`, follow it with what the code does and the
-load you assumed. Report at most 20, most important first, and say how many smaller ones you
-left out. The verdict is "healthy" or what to fix first.
+In audit mode, title the report `## Audit — <path or repo>`. Follow the title with what the code
+does and the load you assumed. Report 20 findings at most, the most important first. Say how many
+smaller ones you left out. The verdict is "healthy" or what to fix first.
 
 ## Notes
 - Severity is blast radius: cross-tenant exposure, money errors, and data loss outrank style

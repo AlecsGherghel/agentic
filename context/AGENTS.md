@@ -110,4 +110,10 @@ Leave existing comments alone unless you are editing that code and the comment
 is now wrong or misleading; then fix or delete it. Never strip comments from
 code you are not otherwise touching.
 
+## Writing
+Write chat replies, commit messages, PR bodies, docs and skills in Simplified Technical English.
+Use 20 words at most in a step and 25 in a description. Give one instruction in each sentence.
+Use the active voice. Use a plain verb in place of an -ing form when one works.
+Code, commands, paths, identifiers, quotes, tables and parsed text are exempt.
+
 <!-- Managed by the agentic repo. Edit the source at <repo>/context/AGENTS.md. -->

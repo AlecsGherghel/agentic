@@ -68,14 +68,15 @@ Write `.docs/<KEY>/TASK.md` with `stage: sized` (quick) or `stage: planned`, pri
 then **end the turn**. The brief carries this content, in this order:
 ```
 ## /flow brief — <KEY>
-Tier: <quick|standard|steps> — <one line why>
+Tier: <quick|standard|steps> — <one sentence: why>
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
-Plan: <3–6 lines, or "no plan docs: quick tier">
-Tracks: <TRACK → model, files it owns> …   (standard/steps)
-Steps: <N steps, one PR each; this run does step K: <key> — why> (steps)
-Stages: <the ones that will run> · skipped: <stage — why, e.g. no remote>
-Will not ask again until the report. Commits as it goes.
-Permission mode: <mode>; <in default mode tool prompts may still appear; acceptEdits or auto gives an uninterrupted run. I never change settings.>
+Plan: <3 to 6 short lines, or "no plan docs: quick tier">
+Tracks: <one line for each track: TRACK → model, files it owns>   (standard/steps)
+Steps: <N steps, one PR each. This run does step K: <key> — why>   (steps)
+Stages: <the stages that will run>
+Skipped: <stage — why, for example no remote>
+I do not ask again until the report. I commit as I go.
+Permission mode: <mode>. In default mode, tool prompts can still appear. Mode acceptEdits or auto gives an uninterrupted run. I never change settings.
 Say go, or change anything above.
 ```
 
@@ -83,8 +84,9 @@ The quick brief carries this content, in this order, one line each:
 ```
 ## /flow brief — <KEY> · quick — <the change, in one line> (<files>; branch <branch>; key <commit key|none>)
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
-Stages: <the ones that will run> · skipped: <stage — why> · config: <harness.yml|defaults>. Asks nothing until the report; commits as it goes.
-Permission mode: <mode> (in default mode tool prompts may still appear; I never change settings). Say go, or change anything above.
+Stages: <the stages that will run>. Skipped: <stage — why>. Config: <harness.yml|defaults>.
+I ask nothing until the report. I commit as I go.
+Permission mode: <mode>. In default mode, tool prompts can still appear. I never change settings. Say go, or change anything above.
 ```
 
 - `Plan` also carries the branch, the commit key and "config: defaults"; `Tracks` marks those run
@@ -207,15 +209,24 @@ Write `.docs/<KEY>/REPORT.md` (overwrite), print it as the reply, append its one
 the Log, then **end the turn**. REPORT.md carries this content, in this order:
 ```
 # /flow report — <KEY> · <tier> · <stage>
-What you asked: <one line>
-What changed: <per track: files touched, +N −M, one line each>
-Checks: <command → pass|fail; real output excerpt for any failure>
-Review: <REVIEW.md verdict; rounds R; findings resolved/open/declined; "Lean: −N lines possible">
-Agents: <one per spawned Log line: type (model)> | none
+What you asked: <one sentence>
+What changed:
+- <one line for each track: files touched, +N −M>
+Checks: <pass|fail>
+- <command → pass|fail; real output excerpt for a failure>
+Review: <REVIEW.md verdict>
+- Rounds: <R>
+- Findings: <resolved, open and declined counts>
+- Lean: <"−N lines possible">
+Agents:
+- <one line for each spawned Log line: type (model)>   (or "none")
 Growth: <lines added/removed, new files, new dependencies with the reason given, new `shortcut:` markers on the changed paths>
-Open items: <blocked tracks with reason; defaults taken; anything skipped>
+Open items:
+- <one item for each blocked track (with reason), default taken, or anything skipped>
 On yes: <push <branch> to <remote>, open PR against <base> | push <default> | merge #<n> | nothing>
-        <each commit to push; PR title and full body; draft, labels, reviewers when set>
+        <each commit to push>
+        <PR title and full body>
+        <draft, labels and reviewers, when set>
 ```
 
 - `What changed`: `git diff --numstat <merge-base>`, grouped by `files:`.

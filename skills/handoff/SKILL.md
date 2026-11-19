@@ -23,22 +23,22 @@ Overwrite it — it is the *current* state, not a log. Keep it under a screen:
 ```markdown
 # Session handoff — <YYYY-MM-DD>
 
-**Goal:** <one line: what this session was for>
+**Goal:** <one sentence: why this session ran>
 **Branch:** <branch> (<ticket key, if any>)
 **Session:** <session id, if you know it>
 
 ## Done
-- <what changed, in plain words, with file or commit anchors>
+- <one change, in plain words, with a file or commit anchor>
 
 ## Verified
-- <checks that ran and their result — or "none run">
+- <one check and its result, or "none run">
 
 ## Next
-1. <the very next concrete step>
-2. <then this>
+1. <the next concrete step>
+2. <the step after it>
 
 ## Open questions / blockers
-- <decisions the user must make, or what is blocking>
+- <one decision the user must make, or one blocker>
 ```
 
 Also append the same content, with a date suffix, to

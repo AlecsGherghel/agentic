@@ -19,19 +19,17 @@ first or last, heading format, date format, separators.
 
 ## 2. Write the entry
 
-One entry per session, dated. Cover, briefly:
+Write one dated entry for each session. Cover these points briefly:
 
-- **What was decided**, and the reason, especially where the reason is not
-  visible in the code.
-- **What was built**, in words a future reader can scan.
-- **What was verified** — which checks ran and what they said.
-- **What deviated** from the plan, and why. A deliberate deviation recorded is
-  worth ten rediscovered later.
-- **What is still open** — blockers, decisions waiting on the user, next step.
+- **What was decided.** Give the reason, especially when the code does not show it.
+- **What was built.** Use words that a future reader can scan.
+- **What was verified.** Name the checks that ran and what they said.
+- **What deviated** from the plan, and why. A deviation on record saves time later.
+- **What is still open.** List blockers, decisions that wait on the user, and the next step.
 
-Absolute dates, never "yesterday" or "last week". Do not restate what the code
-or git history already says. Do not inflate: if a session produced one decision
-and no code, the entry is two lines.
+Use absolute dates. Do not write "yesterday" or "last week". Do not restate what the code
+or the git history already says. Do not inflate the entry. If a session produced one decision
+and no code, write two lines.
 
 ## 3. Respect tracking
 
