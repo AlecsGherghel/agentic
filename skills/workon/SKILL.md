@@ -7,114 +7,138 @@ allowed-tools: Bash(gh issue view:*), Bash(gh repo view:*), Bash(git rev-parse:*
 
 # workon
 
-Scope a ticket or a free-text feature description, clarify what's actually
-being asked, and produce a local implementation plan plus per-track handover
-docs. This skill only plans: it never launches work itself; `/flow` does,
-after this skill returns.
+Scope a ticket or a free-text feature description. Find out what the user
+actually asks for. Write a local implementation plan and a handover doc for
+each track. This skill only plans. It never starts the work itself. `/flow`
+starts it after this skill returns.
 
 ## 1. Identify the ticket or feature
 
-`$ARGUMENTS` is either a ticket reference or a free-text feature/task
-description — a ticket isn't required.
+`$ARGUMENTS` is a ticket reference or a free-text feature/task description.
+A ticket is not necessary.
 
-- **Ticket mode**: `$ARGUMENTS` matches a ticket shape — `#123`,
+- **Ticket mode**: `$ARGUMENTS` matches a ticket shape. The shapes are `#123`,
   `owner/repo#123`, a `github.com/.../issues/123` URL, a `PROJECT-123`-shaped
-  key, or a jira/linear URL. A bare `PROJECT-123`-shaped key is ambiguous
-  between Jira and Linear — resolve in step 2. `KEY` is the ticket's
-  number/key as returned by its source.
-- **Feature mode**: anything else non-empty — a sentence or two describing
-  what to build, with no ticket behind it. There's nothing to fetch; skip
-  straight to step 3 using the description as the seed. `KEY` is a short
-  kebab-case slug you derive from the description (3-5 words, e.g.
-  `dark-mode-toggle`) — propose it during step 4 and let the user override it
-  before anything gets written.
-- **Epic mode**: the ticket is an epic, the plan found in step 3 is split
-  into numbered steps with their own ticket keys, or a free-text goal is too
-  big for one PR. Planning covers every step; step 6 writes one folder per
-  step.
-- If no argument was given, ask: "Give me a ticket reference (GitHub/Jira/
+  key, or a jira/linear URL.
+  - A bare `PROJECT-123`-shaped key can be Jira or Linear. Resolve it in step 2.
+  - `KEY` is the ticket's number/key as its source returns it.
+- **Feature mode**: any other text that is not empty. It is a sentence or two
+  about what to build, with no ticket behind it.
+  - There is nothing to fetch. Go straight to step 3, and use the description
+    as the seed.
+  - `KEY` is a short kebab-case slug that you make from the description (3-5
+    words, e.g. `dark-mode-toggle`).
+  - Propose the `KEY` in step 4. Let the user override it before you write
+    anything.
+- **Epic mode**: one of these is true:
+  - The ticket is an epic.
+  - The plan from step 3 has numbered steps with their own ticket keys.
+  - A free-text goal is too big for one PR.
+
+  The plan covers every step. Step 6 writes one folder for each step.
+- If the user gave no argument, ask: "Give me a ticket reference (GitHub/Jira/
   Linear), or describe the feature/task in a sentence or two."
 
 ## 2. Fetch the ticket (ticket mode only)
 
-Skip this step entirely in feature mode — there's nothing to fetch.
+Skip this step in feature mode. There is nothing to fetch.
 
 - **GitHub**: `gh issue view <number> --json title,body,labels,comments,assignees,milestone,url [-R owner/repo]`.
-  If no repo is given and the key isn't a full URL, infer the repo from the
-  current directory with `gh repo view`.
+  If the key has no repo and is not a full URL, get the repo from the current
+  directory with `gh repo view`.
 - **Jira/Linear** (`PROJECT-123` key, or a jira/linear URL): use ToolSearch to
-  check which MCP tools are actually connected whose name contains `jira` or
-  `linear`.
+  find the MCP tools that are actually connected. Look for a name that
+  contains `jira` or `linear`.
   - If only one of the two is connected, use it.
-  - If both are connected and the key format doesn't disambiguate (you don't
-    recognize the project prefix), ask the user once which system it's from.
-  - If neither is connected, say so plainly — do not guess or fabricate ticket
-    content — and ask the user to paste the ticket's title, description, and
-    acceptance criteria instead.
-- Capture: title, full description, acceptance criteria, labels/components,
-  linked/blocking issues, and any comments material to scope.
+  - Both can be connected while the key format does not tell them apart. For
+    example, you do not know the project prefix. Then ask the user once which
+    system the ticket comes from.
+  - If neither is connected, say so plainly. Do not guess or make up ticket
+    content. Ask the user to paste the ticket's title, description, and
+    acceptance criteria.
+- Capture these items:
+  - the title and the full description
+  - the acceptance criteria
+  - the labels/components
+  - the linked/blocking issues
+  - the comments that matter to the scope
 
 ## 3. Ground the scope in the actual codebase
 
-Before planning, do a quick read/grep pass over the areas the ticket or
-feature touches (existing endpoints, components, infra configs, tests) so the
-plan reflects what's really there, not just the ticket text or description. A
-short pass is enough — don't do a full audit. It may run as the built-in
-`Explore` agent with `model` set to `flow.models.scout` from
-`.agentic/harness.yml` (default `haiku`).
+Before you plan, do a quick read/grep pass over the areas that the ticket or
+feature touches. Look at endpoints, components, infra configs and tests. The
+plan must show what is really there, not only the ticket text or description.
+A short pass is enough. Do not do a full audit.
 
-Look for a plan that already exists: a file named in `$ARGUMENTS` or in the
-conversation, or a `PLAN.md` / `.docs/**/PLAN*.md` that mentions the `KEY`.
-If there is one, read it in full. What it decides — approach, steps, step to
-ticket mapping, out of scope — is settled; carry it over rather than asking
-again, and check its claims about the code in the same pass.
+The pass can run as the built-in `Explore` agent. Set its `model` to
+`flow.models.scout` from `.agentic/harness.yml` (default `haiku`).
+
+Look for a plan that already exists. It can be a file that `$ARGUMENTS` or the
+conversation names. It can also be a `PLAN.md` / `.docs/**/PLAN*.md` that
+mentions the `KEY`. If there is one, read it in full. Its decisions are
+settled: the approach, the steps, the step to ticket map and the out of scope
+items. Carry them over, and do not ask again.
+
+Check the claims of that plan about the code in the same pass.
 
 ## 4. Clarify before writing anything
 
-Identify what's ambiguous or missing: edge cases, non-functional requirements,
-and — importantly — **which tracks actually apply**. Take the track names from
-`flow.tracks` in `.agentic/harness.yml` when present, otherwise propose them
-from the codebase's shape (e.g. BE, FE, INFRA, QA); not every ticket touches
-every track. With an existing plan, ask only what it leaves open; in epic
-mode, also confirm the step list and its ticket mapping when there is one.
-Ask via AskUserQuestion. Do not create any files until this is resolved.
+Find what is not clear or what is missing. Look at edge cases and
+non-functional needs. Most important, find **which tracks actually apply**.
 
-In **feature mode**, go further — there's no ticket to fall back on, so
-explicitly confirm the problem being solved, expected behavior, and
-acceptance criteria, and confirm the `KEY` slug proposed in step 1.
+- Take the track names from `flow.tracks` in `.agentic/harness.yml` when it
+  exists.
+- Otherwise, propose names from the shape of the codebase (e.g. BE, FE, INFRA,
+  QA). Not every ticket touches every track.
+- With a plan that exists, ask only what it leaves open.
+- In epic mode, also confirm the step list. Confirm its ticket map when there
+  is one.
+
+Ask with AskUserQuestion. Do not make any files until the user answers.
+
+In **feature mode**, ask more. There is no ticket to fall back on. Explicitly
+confirm the problem to solve, the behavior that the user expects, and the
+acceptance criteria. Confirm the `KEY` slug from step 1.
 
 ## 5. Exclude `.docs/` locally
 
-Find the repo root with `git rev-parse --show-toplevel`. Skip this step
-entirely when the repo already tracks `.docs/` — `git ls-files --error-unmatch
-.docs` succeeds. It committed the folder on purpose, and an exclude entry there
-leaves every new `<KEY>/` folder untracked and silently uncommitted, which is
-worse than no rule at all. Otherwise check `<repo-root>/.git/info/exclude`; if
-a `.docs/` entry isn't already present, append it. Never edit the tracked
-`.gitignore` for this — the folder must stay untracked and invisible to the
-team's shared ignore rules.
+Find the repo root with `git rev-parse --show-toplevel`.
+
+Skip this step when the repo already tracks `.docs/`. The test is that `git ls-files --error-unmatch
+.docs` succeeds. The repo committed the folder on purpose. An exclude entry
+there makes each new `<KEY>/` folder untracked, and nobody sees that it is
+not committed. That result is worse than no rule.
+
+Otherwise, check `<repo-root>/.git/info/exclude`. If it has no `.docs/` entry,
+append one. Never edit the tracked `.gitignore` for this. The folder must stay
+untracked and out of the team's shared ignore rules.
 
 ## 6. Write the plan and handover docs
 
-If `<repo-root>/.docs/<KEY>/` already exists, treat this as a re-scope: read
-what's there first — especially any `in_progress`/`blocked` status in the
-existing handover files — and confirm with the user before overwriting
-anything. Never clobber in-progress work silently.
+If `<repo-root>/.docs/<KEY>/` already exists, this is a re-scope. First read
+what is there. Look especially for an `in_progress`/`blocked` status in the
+handover files. Confirm with the user before you overwrite anything. Never
+overwrite in-progress work silently.
 
-Otherwise create `<repo-root>/.docs/<KEY>/` and write:
+Otherwise, make `<repo-root>/.docs/<KEY>/` and write these files:
 
-- **`IMPLEMENTATION_PLAN.md`** — a summary of what's being built (ticket
-  summary and link in ticket mode; the agreed description in feature mode,
-  stated plainly as having no ticket behind it), scope, the chosen approach, a
-  task breakdown per applicable track, an explicit dependency graph between
-  tracks (e.g. `FE depends on BE's API contract`), what's explicitly out of
-  scope, and the resolved answers from step 4. When step 3 found an existing
-  plan, link it at the top and summarise rather than copy it — it stays the
-  source of the overall decisions.
+- **`IMPLEMENTATION_PLAN.md`** has these parts:
+  - A summary of what to build. In ticket mode, give the ticket summary and
+    link.
+  - In feature mode, give the agreed description. Say plainly that no ticket
+    is behind it.
+  - The scope and the approach that you chose.
+  - A task list for each track that applies.
+  - An explicit dependency graph between tracks (e.g. `FE depends on BE's API contract`).
+  - What is explicitly out of scope.
+  - The answers from step 4.
 
-- **`HANDOVER_<TRACK>.md`** (one per applicable track), each self-contained
-  enough that a fresh agent with zero conversation context can execute from
-  it alone. Start with frontmatter:
+  When step 3 found a plan, link it at the top. Summarise it, and do not copy
+  it. It stays the source of the overall decisions.
+
+- **`HANDOVER_<TRACK>.md`**: write one for each track that applies. A new
+  agent with no conversation context must be able to execute from it alone.
+  Start with frontmatter:
   ```yaml
   ---
   track: BE
@@ -126,49 +150,58 @@ Otherwise create `<repo-root>/.docs/<KEY>/` and write:
   updated_at: <ISO date>
   ---
   ```
-  followed by: a scope recap with a link back to `IMPLEMENTATION_PLAN.md` (and
-  the ticket, in ticket mode), a concrete task checklist for that track only,
-  any interface/contract this track exposes or consumes (so a dependent track
-  never needs to read another track's full context), that track's definition
-  of done, and an empty `## Status Log` section for append-only dated updates.
-  `files:` includes the test paths the track must write. Keep it a
-  single-line list (`/flow` greps it); tracks whose `files:` overlap will run
-  one after another. `complexity: high` when the track changes a schema or
-  migration, auth or permissions, security-relevant input handling, a hook or
-  guard that blocks actions, concurrency, or a performance-critical path, or
-  spans more than ~150 lines or more than one module's public interface;
-  everything else is `low`.
+  After the frontmatter, write these parts:
+  - A scope recap with a link back to `IMPLEMENTATION_PLAN.md`. In ticket
+    mode, also link the ticket.
+  - A concrete task checklist for that track only.
+  - Each interface/contract that this track exposes or consumes. Then a
+    dependent track never needs the full context of another track.
+  - The definition of done for that track.
+  - An empty `## Status Log` section for dated updates. Updates only append.
 
-**Epic mode**: write one `<repo-root>/.docs/<STEP_KEY>/` per step, each with
-its own plan and handovers as above. Steps that share a ticket share its folder,
-with the plan listing them in order and the checklists keeping that order. A
-step with no ticket of its own uses `<KEY>-step-<N>`, `KEY` being the epic
-ticket's key or, for a free-text goal, its slug. Each step's
-`IMPLEMENTATION_PLAN.md` opens with `Step <N> of <M>` of the epic, a link to
-the epic plan, and a `Requires:` line naming the folders of earlier steps it
-builds on (or `none`).
+  Rules for the frontmatter:
+  - `files:` includes the test paths that the track must write.
+  - Keep `files:` a single-line list, because `/flow` greps it.
+  - Tracks with `files:` that overlap run one after another.
+  - Set `complexity: high` when the track changes one of these: a schema or
+    migration, auth or permissions, or input that affects security.
+  - Also set it for a hook or guard that blocks actions, concurrency, or a
+    path where performance is critical.
+  - Also set it when the track spans more than ~150 lines or the public
+    interface of more than one module.
+  - Set all other tracks to `low`.
+
+**Epic mode**: write one `<repo-root>/.docs/<STEP_KEY>/` for each step. Each
+folder has its own plan and handovers, as above.
+- Steps that share a ticket share its folder. The plan lists them in order,
+  and the checklists keep that order.
+- A step with no ticket uses `<KEY>-step-<N>`. `KEY` is the key of the epic
+  ticket, or the slug of a free-text goal.
+- Each step's `IMPLEMENTATION_PLAN.md` starts with `Step <N> of <M>` of the
+  epic and a link to the epic plan.
+- It also has a `Requires:` line. The line names the folders of earlier steps
+  that the step builds on, or `none`.
 
 ## 7. Hand off
 
-Report which files were created and where. Tell the user how to resume each
-track independently later, e.g.:
+Report which files you made and where. Tell the user how to resume each track
+independently later. For example:
 
 > Open a session in this repo and say: "pick up `.docs/<KEY>/HANDOVER_<TRACK>.md`."
 
-In epic mode, list the step folders in order and say to finish one step's
-tracks before starting the next.
+In epic mode, list the step folders in order. Tell the user to finish the
+tracks of one step before the next step starts.
 
 ## Notes
 
-- **Single-writer-per-file**: whoever executes a track later edits only its own
-  `HANDOVER_<TRACK>.md` — never another track's file. There is no shared
-  mutable status file multiple agents write to; an aggregate view, if wanted,
-  is produced by reading all the handover files, not by maintaining shared
-  state.
-- This skill never launches work itself; `/flow` does, after this skill
+- **Single-writer-per-file**: the agent that executes a track later edits only
+  its own `HANDOVER_<TRACK>.md`. It never edits the file of another track.
+- No shared status file exists that many agents write to. For a total view,
+  read all the handover files. Do not keep a shared state.
+- This skill never starts the work itself. `/flow` starts it after this skill
   returns.
-- A vague ticket or feature description is not a license to invent scope —
-  when in doubt, ask (step 4) rather than assume.
-- Feature mode has no external ticket to reconcile against later. If one gets
-  filed afterward, note its link at the top of `IMPLEMENTATION_PLAN.md` so a
+- A vague ticket or feature description does not let you invent scope. When
+  you are not sure, ask (step 4). Do not assume.
+- Feature mode has no external ticket to compare against later. If somebody
+  files one later, put its link at the top of `IMPLEMENTATION_PLAN.md`. Then a
   future re-scope has something to fetch.

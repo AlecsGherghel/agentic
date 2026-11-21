@@ -9,15 +9,16 @@ allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git b
 
 ## 0. Inputs
 
-Arguments: $ARGUMENTS — empty → re-entry (section 9). Otherwise a new task, unless an open
-`TASK.md` (stage not `merged` or `abandoned`) has the current branch as `branch:`: then offer to
-resume it.
+Arguments: $ARGUMENTS — empty → re-entry (section 9).
+
+Other arguments start a new task. An open `TASK.md` (stage not `merged` or `abandoned`) can have
+the current branch as `branch:`. Then offer to resume that task.
 
 ## 1. Read the project
 
 Read `.agentic/harness.yml` (`flow:`, `check:`), `.agentic/context.md` and
-`.agentic/create-pr.local.yml`. `flow:` merges over these defaults per field; without it the
-brief says "config: defaults":
+`.agentic/create-pr.local.yml`. `flow:` merges over these defaults, field by field. Without
+`flow:`, the brief says "config: defaults":
 ```yaml
 flow:
   tracks: [BE, FE, INFRA, QA]
@@ -25,47 +26,62 @@ flow:
   stages: [implement, check, review, commit, sync, pr, ci, comments, merge]
 ```
 
-A model the Agent tool rejects → that role's default, plus an Open item. `<remote>` is
+A model that the Agent tool rejects → the default of that role, plus an Open item. `<remote>` is
 `create-pr.local.yml`'s `remote`, else `origin`.
 
 ## 2. Detect the setup
 
-A stage that cannot apply goes on the brief's `Skipped:` line with why:
+Put each stage that cannot apply on the brief's `Skipped:` line, with the reason:
 - no `git remote`, or work stays on the default branch (section 7) → `sync pr ci comments merge`
 - neither `which gh` nor `which glab` succeeds → `pr ci comments merge`
 - no CI config (`.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, Azure or
   Bitbucket pipelines) → `ci`
 
-So their questions land at the front gate: no `.agentic/harness.yml` → run `/init-context` now;
-`pr` will run without `create-pr.local.yml` → ask `/create-pr --reconfigure`'s Configure
-questions now. No `Agent` tool (Codex) → tracks run in turn here via `/implement` in flow mode.
+Ask these questions now, so that they come at the front gate:
+- no `.agentic/harness.yml` → run `/init-context` now.
+- `pr` will run without `create-pr.local.yml` → ask the Configure questions of
+  `/create-pr --reconfigure` now.
+
+No `Agent` tool (Codex) → the tracks run in turn here, through `/implement` in flow mode.
 
 ## 3. Size the task
 
-Spawn the built-in `Explore` agent with `model: <flow.models.scout>` over the areas the task
-names: files likely touched, rough line count, new dependencies, dependents of anything deleted
-or renamed, any design choice. Its result, or a declared skip, is the brief's `Sized:` line.
-- **quick**: one concern, no design choice, under ~5 files and ~150 lines, no new dependency.
-- **steps**: more than one PR's worth (an epic, step tickets, a free-text goal too big for one
-  PR). The scout maps the importers of every file a step deletes or moves; that feeds `files:`.
-- **standard**: everything else that fits one PR.
+Spawn the built-in `Explore` agent with `model: <flow.models.scout>` over the areas that the task
+names. It reports these items:
+- the files that the task will likely touch, and a rough line count
+- new dependencies
+- the dependents of anything that the task deletes or renames
+- any design choice
 
-`KEY` is the ticket key, or a 3–5 word kebab slug. The commit key follows `/commit`'s step 2;
-whatever it would ask goes into the brief.
+Its result, or a declared skip, is the brief's `Sized:` line.
+- **quick**: one concern, no design choice, under ~5 files and ~150 lines, no new dependency.
+- **steps**: more work than one PR holds (an epic, step tickets, a free-text goal too big for
+  one PR). The scout maps the importers of every file that a step deletes or moves. That map
+  feeds `files:`.
+- **standard**: all other work that fits one PR.
+
+`KEY` is the ticket key, or a 3–5 word kebab slug. The commit key follows `/commit`'s step 2.
+Put in the brief each question that step 2 would ask.
 
 ## 4. Plan (standard, steps)
 
-Run `/workon $ARGUMENTS` proposing `KEY` as its slug, and adopt the key it settles on; its
-questions are part of the front gate. It writes `files:` and `complexity:` per HANDOVER from
-`flow.tracks`, launches nothing, and for steps (epic mode, also from free text) writes one
-`.docs/<STEP_KEY>/` per step (`<KEY>-step-<N>` without a ticket). Quick writes no plan docs. A
-standard plan needing several PRs becomes steps here; found after the gate, it is an Open item:
-finish what is safe, and the report proposes continuing as steps.
+Run `/workon $ARGUMENTS`. Propose `KEY` as its slug. Use the key that `/workon` settles on. Its
+questions are part of the front gate.
+
+`/workon` does these things:
+- It writes `files:` and `complexity:` in each HANDOVER, from `flow.tracks`.
+- It launches nothing.
+- For steps (epic mode, also from free text), it writes one `.docs/<STEP_KEY>/` for each
+  step. A step without a ticket uses `<KEY>-step-<N>`.
+
+The quick tier writes no plan docs. A standard plan that needs more than one PR becomes steps
+here. If you find this after the gate, it is an Open item. Finish what is safe. The report then
+proposes to continue as steps.
 
 ## 5. Front gate
 
-Write `.docs/<KEY>/TASK.md` with `stage: sized` (quick) or `stage: planned`, print the brief,
-then **end the turn**. The brief carries this content, in this order:
+Write `.docs/<KEY>/TASK.md` with `stage: sized` (quick) or `stage: planned`. Print the brief.
+Then **end the turn**. The brief carries this content, in this order:
 ```
 ## /flow brief — <KEY>
 Tier: <quick|standard|steps> — <one sentence: why>
@@ -89,23 +105,28 @@ I ask nothing until the report. I commit as I go.
 Permission mode: <mode>. In default mode, tool prompts can still appear. I never change settings. Say go, or change anything above.
 ```
 
-- `Plan` also carries the branch, the commit key and "config: defaults"; `Tracks` marks those run
-  in turn because their `files:` overlap; permission mode is the session context's, else `unknown`.
-- Steps: the goal's `TASK.md` has `tier: steps`, `branch: null`, `step:` and `## Steps`; the
-  step's `.docs/<STEP_KEY>/TASK.md` (`tier: standard`, `parent: <KEY>`) gives the brief its key
-  and tracks. Take the first step neither merged nor in a PR; if its `Requires:` names an unmerged
-  step, offer to stack on its branch (PR based on it) or wait, the default, ending "re-run `/flow`
-  after #<n> merges".
-- A step without the issue key `create-pr` config requires: ask for a key per step, or offer to
-  file tickets, each title and body in the brief (outbound, so it needs this yes).
+- `Plan` also carries the branch, the commit key and "config: defaults".
+- `Tracks` marks the tracks that run in turn because their `files:` overlap.
+- The permission mode comes from the session context, else `unknown`.
+- Steps: the goal's `TASK.md` has `tier: steps`, `branch: null`, `step:` and `## Steps`.
+  The step's `.docs/<STEP_KEY>/TASK.md` (`tier: standard`, `parent: <KEY>`) gives the brief its
+  key and tracks.
+- Take the first step that is not merged and not in a PR. Its `Requires:` can name a step that
+  is not merged yet.
+  Then offer two choices: stack on the branch of that step (a PR based on it), or wait. Wait is
+  the default, and it ends with "re-run `/flow` after #<n> merges".
+- A step can lack the issue key that the `create-pr` config needs. Then ask for a key for each
+  step. Or offer to file tickets, with each title and body in the brief. Tickets are outbound,
+  so they need this yes.
 
-Edits → apply, reprint the brief, wait again. A no → `stage: abandoned`. "go" or any clear yes
-→ every tier sets `stage: implementing`, before any edit, and enters the middle.
+Edits → apply them, print the brief again, and wait again. A no → `stage: abandoned`. "go" or
+any clear yes → every tier sets `stage: implementing` before any edit. Then it enters the
+middle.
 
-`TASK.md` holds plain values, no inline comments. `sized_files` is the scout's file count; omit
-the key when the scout was skipped. Every `<ISO>`, and every timestamp this skill
-writes, is `date -u +%Y-%m-%dT%H:%M:%SZ` taken at that moment. Stages (in Claude, on-stop blocks
-any other value, and a Log out of order):
+`TASK.md` holds plain values and no inline comments. `sized_files` is the scout's file count.
+Omit that key when you skip the scout. Every `<ISO>`, and every timestamp that this skill
+writes, is `date -u +%Y-%m-%dT%H:%M:%SZ` at that moment. These are the stages. In Claude, on-stop
+blocks any other value, and it blocks a Log out of order:
 `sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned`
 ```
 ---
@@ -123,8 +144,8 @@ updated_at: <ISO>
 - <ISO> <stage> — <one line>
 ```
 
-The goal's table sits before `## Log`; the goal stays `planned` until every row is `merged`,
-then becomes `merged`:
+The goal's table comes before `## Log`. The goal stays `planned` until every row is `merged`.
+Then the goal becomes `merged`:
 ```
 ## Steps
 | key | stage | branch | pr |
@@ -133,80 +154,112 @@ then becomes `merged`:
 | <KEY>-step-2 | planned | null | null |
 ```
 
-`## Log` stays last: in Claude the skill-run hook appends `ran /<skill>` and
-`spawned <type> (<model>)` lines there. On each stage change, re-read `TASK.md`, Edit `stage:`
-and `updated_at:` and append one Log line; the file is never rewritten whole.
+`## Log` stays last. In Claude, the skill-run hook appends `ran /<skill>` and
+`spawned <type> (<model>)` lines there. On each stage change, read `TASK.md` again. Edit
+`stage:` and `updated_at:`. Append one Log line. Never write the whole file again.
 
 ## 6. The middle rule
 
-From the yes to the report: no questions, no weakened tests, no settings or permission edits,
-nothing outbound; a skill's or subagent's question takes the plan's default or becomes an Open
-item. In Claude, guard-ask refuses questions while the stage is implementing, checked or
-reviewed, protect-files holds settings and guard-outbound holds outbound; elsewhere the skill
-does. Print one line per stage, raw output only for a failure and only in `REPORT.md`. Commits
-are allowed, and a blocked track does not stop the others.
+From the yes to the report, these rules apply:
+- Ask no questions.
+- Do not weaken tests.
+- Do not edit settings or permissions.
+- Send nothing outbound.
+- A question from a skill or a subagent takes the plan's default, or it becomes an Open item.
+
+In Claude, hooks enforce these rules:
+- guard-ask refuses questions while the stage is implementing, checked or reviewed.
+- protect-files holds settings.
+- guard-outbound holds outbound actions.
+
+In other tools, the skill enforces them. Print one line for each stage. Show raw output only for
+a failure, and only in `REPORT.md`. Commits are allowed. A blocked track does not stop the
+others.
 
 ## 7. Stage loop
 
-Branch first: stay on a non-default branch; on the default branch, `git switch -c feat/<KEY>`,
-unless `.agentic/context.md` or `create-pr.local.yml` names a branch convention (use it) or says
-to commit to the default branch (stay). A step gets its own `feat/<STEP_KEY>` from the fetched
-default branch, or from the required step's branch when stacking.
+Set the branch first:
+- On a non-default branch, stay there.
+- On the default branch, run `git switch -c feat/<KEY>`.
+- But `.agentic/context.md` or `create-pr.local.yml` can name a branch convention. Then use it.
+- One of them can also say to commit to the default branch. Then stay.
+- A step gets its own `feat/<STEP_KEY>` from the fetched default branch. When it stacks, it
+  starts from the branch of the required step.
 
-Walk `flow.stages` in order, minus skipped ones, up to `pr`'s proposal (`ci`, `comments` and
-`merge` belong to re-entry). Each stage ends with one line, printed and logged as
-`- <ISO> step K/N <stage> — <result>`, K/N counting this run's stages (`step 3/6 check — pass`).
-- `implement`, quick: edit here, smallest change, tests for new branching logic. Past the quick
-  limits or at a design choice → finish what is safe, Open item "continue as standard via
-  /workon".
-- `implement`, standard: a `.docs/<KEY>/HANDOVER_*.md` track is ready when not `done` and every
-  `depends_on` is `done`. Spawn one `implementer` per ready track **in a single message**, same
-  tree, `model: flow.models.implementer_high` for `complexity: high`, else
-  `flow.models.implementer`; prompt = the HANDOVER path plus "flow mode: edit and write tests
-  only; never ask; blocked with blocked_reason instead". Overlapping `files:` go in separate
-  rounds; after each round re-read the HANDOVERs and spawn the newly ready. A track on
-  `implementer` that comes back blocked for a reason other than a missing dependency is
-  re-spawned once on `flow.models.implementer_high` with the same HANDOVER and "escalation:
-  narrow to the blocked part; never ask"; the driver logs `- <ISO> implement — escalated <TRACK>
-  to <model>` and never edits the track's HANDOVER. At most one escalation per track per run.
-  Blocked tracks (again, after escalation), and those stuck behind them, are Open items with the
-  reason. Each subagent's final message is its deliverable: wait for every spawned agent's result
-  before moving on, never end the turn on "waiting", and a subagent never spawns subagents.
+Walk `flow.stages` in order, without the skipped stages, up to the proposal of `pr`. `ci`,
+`comments` and `merge` belong to re-entry. Each stage ends with one line. Print that line and
+log it as `- <ISO> step K/N <stage> — <result>`. K/N counts the stages of this run
+(`step 3/6 check — pass`).
+- `implement`, quick: edit here. Make the smallest change. Add tests for new branch logic.
+  Past the quick limits, or at a design choice → finish what is safe. Add the Open item
+  "continue as standard via /workon".
+- `implement`, standard: a `.docs/<KEY>/HANDOVER_*.md` track is ready when it is not `done` and
+  every `depends_on` is `done`.
+  - Spawn one `implementer` for each ready track **in a single message**, in the same tree.
+  - Use `model: flow.models.implementer_high` for `complexity: high`, else
+    `flow.models.implementer`.
+  - The prompt is the HANDOVER path plus "flow mode: edit and write tests
+    only; never ask; blocked with blocked_reason instead".
+  - Tracks with overlapping `files:` go in separate rounds. After each round, read the
+    HANDOVERs again. Spawn the tracks that are now ready.
+  - A track on `implementer` can come back blocked for a reason other than a missing
+    dependency. Spawn it again, once, on `flow.models.implementer_high`.
+  - Give it the same HANDOVER and "escalation:
+    narrow to the blocked part; never ask".
+  - The driver logs `- <ISO> implement — escalated <TRACK>
+    to <model>`. The driver never edits the track's HANDOVER.
+  - Do at most one escalation for each track in each run.
+  - Blocked tracks (again, after escalation) and the tracks that wait on them are Open items,
+    with the reason.
+  - The final message of each subagent is its deliverable. Wait for the result of every spawned
+    agent before you continue.
+  - Never end the turn on "waiting". A subagent never spawns subagents.
 - `check`: run `/check`. Pass → `stage: checked`. Still red → record the command and a real
-  output excerpt, skip to the end gate.
-- `review`, on every tier: the driver never reviews a diff it wrote while it can spawn a reviewer;
-  without the `Agent` tool (Codex) `/review` follows the reviewer method itself. Run `/review` on
-  the branch diff; it writes `.docs/<KEY>/REVIEW.md`. Apply comment-only Lean findings (docstrings,
-  restating comments, banners, narration) in place. Blocking and should-fix findings go back as a
-  fix round: Log `- <ISO> implement — fix round R: <findings, one line>`. Standard spawns the
-  `implementer` whose track's `files:` cover the finding, prompt = its HANDOVER path and "fix round:
-  findings n, m in .docs/<KEY>/REVIEW.md; edit only your files; never edit REVIEW.md; never ask";
-  the driver fixes findings in files no track owns, every finding on the quick tier and in the
-  more-work pass. Then `/check`, and `/review` again, which re-reads REVIEW.md and marks each
-  finding `resolved` or `open`. Two fix rounds at most per pass; findings still open after that are
-  Open items, and an open Blocking one skips to the end gate like a red check, with `On yes:`
-  `nothing`. `stage: reviewed` once REVIEW.md has no open Blocking finding. Nits and structural Lean
-  go in the report.
-- `commit`: per done track (quick: once) `git add` its changed files inside its `files:` and
-  `/commit "<summary>"`, then one `/commit` for the rest outside blocked tracks (shared review
-  fixes); the uncommittable and a blocked track's edits are Open items. `stage: committed`. In
-  Claude, guard-git refuses a commit until a hook-written check run (`ran /check` or `check.full`)
-  and a review (`ran /review` or a spawned reviewer) follow the last implement line, and while
-  `REVIEW.md` holds an open Blocking finding.
-- `sync`: `git fetch <remote> <base>`; `git merge-base --is-ancestor <remote>/<base> HEAD` →
-  `up to date`, else `/sync-branch`, which at a conflict takes its stop path: Open item "run
-  /sync-branch", `On yes: nothing`. `stage:` stays `committed`.
-- `pr`: do not run `/create-pr` yet; its preview is the end-gate proposal.
-- `{ skill: <name> }`: run `/<name>`; its result line goes in the report, `stage:` unchanged, Log
-  `ran /<name> — <result>`. Not installed → Open item.
+  output excerpt. Go to the end gate.
+- `review`, on every tier: the driver never reviews a diff that it wrote while it can spawn a
+  reviewer. Without the `Agent` tool (Codex), `/review` follows the reviewer method itself.
+  - Run `/review` on the branch diff. It writes `.docs/<KEY>/REVIEW.md`.
+  - Apply comment-only Lean findings in place. These are docstrings, comments that restate the
+    code, banners and narration.
+  - Send Blocking and should-fix findings back as a fix round.
+    Log `- <ISO> implement — fix round R: <findings, one line>`.
+  - Standard spawns the `implementer` whose track's `files:` cover the finding.
+    Its prompt is its HANDOVER path and "fix round:
+    findings n, m in .docs/<KEY>/REVIEW.md; edit only your files; never edit REVIEW.md; never ask".
+  - The driver fixes findings in files that no track owns. It also fixes every finding on the
+    quick tier and in the more-work pass.
+  - Then run `/check` and `/review` again. `/review` reads REVIEW.md again and marks each
+    finding `resolved` or `open`.
+  - Do two fix rounds at most in each pass. Findings that stay open after that are Open items.
+  - An open Blocking finding goes to the end gate like a red check, with `On yes:`
+    `nothing`.
+  - Set `stage: reviewed` when REVIEW.md has no open Blocking finding. Put nits and structural
+    Lean findings in the report.
+- `commit`: for each done track (quick: once), `git add` its changed files inside its `files:`.
+  Run `/commit "<summary>"` for that track.
+  - Then run one `/commit` for the rest, outside blocked tracks (shared review fixes).
+  - Changes that you cannot commit, and the edits of a blocked track, are Open items.
+  - Set `stage: committed`.
+  - In Claude, guard-git refuses a commit until two lines follow the last implement line. One
+    is a check run that a hook wrote (`ran /check` or `check.full`). The other is a review
+    (`ran /review` or a spawned reviewer).
+  - guard-git also refuses a commit while `REVIEW.md` holds an open Blocking finding.
+- `sync`: run `git fetch <remote> <base>`.
+  - `git merge-base --is-ancestor <remote>/<base> HEAD` → `up to date`.
+  - Else run `/sync-branch`. At a conflict, it takes its stop path. Add the Open item "run
+    /sync-branch", and set `On yes: nothing`.
+  - `stage:` stays `committed`.
+- `pr`: do not run `/create-pr` yet. Its preview is the end-gate proposal.
+- `{ skill: <name> }`: run `/<name>`. Put its result line in the report. Do not change
+  `stage:`. Log `ran /<name> — <result>`. Not installed → Open item.
 
-Steps tier: one step per run, a standard run in `.docs/<STEP_KEY>/`, never one PR for the goal;
-at the end update the step's row and the goal's `step:`.
+Steps tier: do one step in each run, as a standard run in `.docs/<STEP_KEY>/`. Never make one PR
+for the goal. At the end, update the step's row and the goal's `step:`.
 
 ## 8. End gate
 
-Write `.docs/<KEY>/REPORT.md` (overwrite), print it as the reply, append its one-line summary to
-the Log, then **end the turn**. REPORT.md carries this content, in this order:
+Write `.docs/<KEY>/REPORT.md` (overwrite). Print it as the reply. Append its one-line summary to
+the Log. Then **end the turn**. REPORT.md carries this content, in this order:
 ```
 # /flow report — <KEY> · <tier> · <stage>
 What you asked: <one sentence>
@@ -230,49 +283,63 @@ On yes: <push <branch> to <remote>, open PR against <base> | push <default> | me
 ```
 
 - `What changed`: `git diff --numstat <merge-base>`, grouped by `files:`.
-- `Growth`: `/check`'s Growth line plus `bin/agentic debt` markers (else `agentic debt` when on
-  PATH, else none), only rows whose file is in `git diff --name-only <merge-base>`.
-- PR title, body and flags: `create-pr.local.yml` as `/create-pr` section 5 builds them. `<base>`:
-  the required step's branch when stacking, else `pr.base_branch` per `/create-pr` section 3.
-- `On yes` is `nothing` when checks are red, a Blocking finding is unfixed, `sync` hit a
-  conflict, there is no remote, or `pr` is skipped for a reason other than the default branch.
+- `Growth`: `/check`'s Growth line plus the `bin/agentic debt` markers. Without `bin/agentic`,
+  use `agentic debt` when it is on PATH. Else use none. Keep only rows whose file is in
+  `git diff --name-only <merge-base>`.
+- PR title, body and flags: `create-pr.local.yml`, as `/create-pr` section 5 builds them.
+- `<base>`: the required step's branch when it stacks, else `pr.base_branch` per `/create-pr`
+  section 3.
+- `On yes` is `nothing` in these cases: the checks are red, or a Blocking finding is still open.
+  Also when `sync` hit a conflict, or there is no remote.
+  Also when `pr` is skipped for a reason other than the default branch.
 
-On yes: run `/create-pr "<summary>"`; on the default branch, push `<default>` to `<remote>`
-instead (not pre-granted), then `stage: merged`. Say `guard-outbound` still prompts at the push,
-as the backstop for this decision. More work on this task is the front-gate yes for that delta:
-set `stage: implementing`, Log `more work — <one line>`, add it to `What you asked`, walk
-`flow.stages` from `implement` to `pr` again, minus skipped ones, over the delta only
-(`implement` as quick does, `/review` on the delta, K/N counting the re-walk), then write and
-print this gate again; with `pr:` set its `On yes:` is `push <branch>`, a merge waits for the
-next gate. A question → answer and wait here. Unrelated work → its own `/flow` run. A plain no
-→ nothing outbound; a drop → `stage: abandoned`; record either in the Log.
+On yes: run `/create-pr "<summary>"`. On the default branch, push `<default>` to `<remote>`
+instead (not pre-granted). Then set `stage: merged`. Say that `guard-outbound` still prompts at
+the push, as the backstop for this decision.
 
-After a yes, a no or a drop, and after every re-entry, run `/handoff` so `SESSION.md` points at
-`REPORT.md`, and `/journal` only when `HISTORY.md`, `JOURNAL.md` or `CHANGELOG.local.md` exists
-at the repo root.
+A request for more work on this task is the front-gate yes for that delta:
+- Set `stage: implementing`. Log `more work — <one line>`. Add it to `What you asked`.
+- Walk `flow.stages` from `implement` to `pr` again, without the skipped stages, over the delta
+  only.
+- `implement` works as the quick tier does. `/review` reads the delta. K/N counts the new walk.
+- Then write and print this gate again.
+- With `pr:` set, its `On yes:` is `push <branch>`. A merge waits for the next gate.
+
+A question → answer it and wait here. Unrelated work → its own `/flow` run. A plain no → nothing
+outbound. A drop → `stage: abandoned`. Record the no or the drop in the Log.
+
+After a yes, a no or a drop, and after every re-entry, run `/handoff`. Then `SESSION.md` points
+at `REPORT.md`. Run `/journal` only when `HISTORY.md`, `JOURNAL.md` or `CHANGELOG.local.md`
+exists at the repo root.
 
 ## 9. Re-entry
 
 `/flow` with no argument, or `/loop 10m /flow`: find the open `TASK.md` whose `branch:` is the
-current branch, never a goal's.
-- None, but an open goal → refresh its `## Steps` rows (`gh pr view <pr> --json state`) and run
+current branch. Never pick the `TASK.md` of a goal.
+- None, but an open goal → refresh its `## Steps` rows (`gh pr view <pr> --json state`). Run
   section 5 for the next step.
-- None at all → list the open ones (path, key, stage) and stop.
-- `pr: null`, stage before `committed` → the front gate, offering to continue from `stage:`.
-- `pr: null` otherwise → on the default branch, `git fetch <remote> <default>` and
-  `git merge-base --is-ancestor HEAD <remote>/<default>` holding → `stage: merged`. Else the
-  end-gate proposal when it can offer a push, or say there is nothing to do.
-- `pr:` set → from `gh pr checks <pr>` and `gh pr view <pr> --json
-  reviewDecision,reviews,comments,state`, set `stage:` to `ci-red`, `ci-green`, `review-requested`
+- None at all → list the open ones (path, key, stage). Stop.
+- `pr: null`, stage before `committed` → the front gate. Offer to continue from `stage:`.
+- `pr: null` otherwise → on the default branch, run `git fetch <remote> <default>`.
+  If `git merge-base --is-ancestor HEAD <remote>/<default>` holds → `stage: merged`.
+  Else give the end-gate proposal when it can offer a push. Or say that there is nothing to do.
+- `pr:` set → read `gh pr checks <pr>` and `gh pr view <pr> --json
+  reviewDecision,reviews,comments,state`. Set `stage:` to `ci-red`, `ci-green`, `review-requested`
   or `merged`.
 
-Front gate: the same brief, its Plan giving CI and comment state and what will run, the
-`flow.stages` entries after `pr` that are present, in order: `ci` → `/fix-ci` when red; `comments`
-→ `/address-review`'s triage plan when comments are open (its confirmation, moved here);
-`{ skill: x }` → `/x`; `merge` → a merge proposal when green and approved. Nothing to do →
-say so.
+Front gate: print the same brief. Its Plan gives the CI and comment state and what will run.
+What will run is the `flow.stages` entries after `pr` that are present, in order:
+- `ci` → `/fix-ci` when red.
+- `comments` → `/address-review`'s triage plan when comments are open. Its confirmation moves
+  here.
+- `{ skill: x }` → `/x`.
+- `merge` → a merge proposal when green and approved.
 
-After "go": `stage: implementing` and the middle rule; those stages in order (`/address-review`
-through its commit), then
-`/check`, then `/commit` for anything uncommitted; then the end gate with `On yes:`
-`push <branch>` or `merge #<n>`. A merge → `stage: merged`; a drop → `stage: abandoned`.
+Nothing to do → say so.
+
+After "go":
+- Set `stage: implementing`. The middle rule applies.
+- Run those stages in order (`/address-review` through its commit).
+- Then run `/check`. Then run `/commit` for anything not committed.
+- Then go to the end gate with `On yes:` `push <branch>` or `merge #<n>`.
+- A merge → `stage: merged`. A drop → `stage: abandoned`.
