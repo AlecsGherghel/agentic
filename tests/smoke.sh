@@ -121,6 +121,13 @@ cases = {
     "allowedrun": {"tool_name": "mcp__gateway__mode_run_report", "tool_input": {}, "cwd": str(d / "proj")},
     "allowedserver": {"tool_name": "mcp__nr__create_dashboard", "tool_input": {}, "cwd": str(d / "proj")},
     "allowedslack": {"tool_name": "mcp__claude_ai_Slack__slack_send_message", "tool_input": {}, "cwd": str(d / "proj")},
+    "ccdwrap": {"tool_name": "mcp__ccd_turn__wrap_up", "tool_input": {}},
+    "ccdplan": {"tool_name": "mcp__ccd_turn__update_plan", "tool_input": {}},
+    "ccdmerge": {"tool_name": "mcp__ccd_pr__set_auto_merge", "tool_input": {}},
+    "ccdcloud": {"tool_name": "mcp__ccd_session__move_to_cloud", "tool_input": {}},
+    "ccdremote": {"tool_name": "mcp__ccd_session_mgmt__set_remote_control", "tool_input": {}},
+    "ccdstart": {"tool_name": "mcp__ccd_session__start_session", "tool_input": {}},
+    "ccdsend": {"tool_name": "mcp__ccd_session_mgmt__send_message", "tool_input": {}},
 }
 for k, v in cases.items():
     (d / f"fix-{k}.json").write_text(json.dumps(v))
@@ -146,6 +153,8 @@ ck "silent on camelCase read tool"       '[ -z "$(g zohoread)" ]'
 ck "silent on jira read"                 '[ -z "$(g jiraread)" ]'
 ck "silent on slack read"                '[ -z "$(g slackread)" ]'
 ck "silent on browser tools"             '[ -z "$(g chrome)" ]'
+ck "silent on the Mac app's harness tools" '[ -z "$(g ccdwrap)" ] && [ -z "$(g ccdplan)" ] && [ -z "$(g ccdstart)" ] && [ -z "$(g ccdsend)" ]'
+ck "asks on the Mac app's remote tools"   '[ -n "$(g ccdmerge)" ] && [ -n "$(g ccdcloud)" ] && [ -n "$(g ccdremote)" ]'
 # A product prefix (splunk_, ZohoMail_) is not a verb, so the verb may be any
 # word in the name — but a write verb anywhere outranks a later read one.
 ck "silent on a prefixed read tool"      '[ -z "$(g prefixread)" ]'

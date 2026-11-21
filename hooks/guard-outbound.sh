@@ -75,6 +75,13 @@ local_only() {
 TOOL="$(jqr '.tool_name')"
 case "$TOOL" in
   mcp__claude-in-chrome__*) exit 0 ;;   # the extension asks per site itself
+  # The Mac app's own harness tools pass, by the user's choice: they drive its
+  # window and sessions, and wrap_up runs every turn. These three leave the
+  # machine, so the outbound rule in context/AGENTS.md still asks. A ccd tool the
+  # app adds later passes too, until it is listed here.
+  mcp__ccd_pr__set_auto_merge|mcp__ccd_session__move_to_cloud|mcp__ccd_session_mgmt__set_remote_control)
+    ask "${TOOL} acts outside this machine. Confirm the target first." ;;
+  mcp__ccd_*) exit 0 ;;
   mcp__*)
     read_only "$TOOL" && exit 0
     has_verb "$TOOL" "$PEOPLE_VERBS" && ask "${TOOL} reaches other people. Confirm the target and the content first."
