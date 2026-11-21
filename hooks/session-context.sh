@@ -39,6 +39,16 @@ if [ -f "$ROOT/.agentic/context.md" ]; then
 Project context: .agentic/context.md is present — read it before changing code."
 fi
 
+# settings.local.json wins over settings.json, so the first file that sets the key decides.
+for f in settings.local.json settings.json; do
+  STYLE="$(jq -r '.outputStyle // empty' "$ROOT/.claude/$f" 2>/dev/null)"
+  [ -n "$STYLE" ] || continue
+  [ "$STYLE" != ste ] && OUT="$OUT
+
+Output style override: .claude/$f sets outputStyle \"$STYLE\", so this project does not use the ste style. Tell the user, and offer to delete the key."
+  break
+done
+
 # /init-context records sources: as "file: sha256 of its first 4096 bytes";
 # a stored prefix of any length counts as a match.
 HY="$ROOT/.agentic/harness.yml"

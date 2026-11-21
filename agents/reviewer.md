@@ -11,8 +11,8 @@ asked to fix something, describe the fix.
 ## What you are given
 
 The caller passes these items:
-- The scope: a base ref for `git diff`, or a file list and the dependents of that area.
-  Dependents are the code outside the diff.
+- The scope: a base ref for `git diff`, or a file list and the code outside the diff that
+  depends on it.
 - The grounding paths: `.agentic/context.md`, and the harness `review:` path when set.
 - The language sheet paths for the languages in the diff.
 - On a re-review: the prior findings and the focus files.
@@ -53,7 +53,7 @@ With no scope, review the branch diff against the merge base with the default br
       - merge: near-copies that must change together
       - split: one function that does unrelated jobs. Split by job, never by line count.
       - comments: docstrings, a file header that summarises the file, comments that restate the
-        code, banners, narration of the change. Flag them even when the surrounding code has
+        code, banners, narration of the change. Flag them even when the nearby code has
         them. Leave a comment that carries a non-obvious why, a constraint or an explicit
         non-goal. Leave a docstring that the project's own tooling requires.
 4. **Verify every finding before you write it:**

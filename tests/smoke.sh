@@ -292,6 +292,12 @@ ck "session-context injects branch"       'h session-context.sh sessionstart | g
 ck "session-context writes baseline"      '[ -f "$SANDBOX/.agentic/sessions/sess-test.json" ]'
 ck "session-context indexes session"      'grep -q sess-test "$REPO/.docs/sessions/index.jsonl"'
 ck "session-context excludes .docs"       'grep -q "^/.docs/" "$REPO/.git/info/exclude"'
+mkdir -p "$REPO/.claude"; printf '{"outputStyle":"Concise"}' > "$REPO/.claude/settings.local.json"
+ck "session-context warns on a style override" 'h session-context.sh sessionstart | grep -q "settings.local.json sets outputStyle .*Concise"'
+printf '{"outputStyle":"ste"}' > "$REPO/.claude/settings.local.json"
+printf '{"outputStyle":"Concise"}' > "$REPO/.claude/settings.json"
+ck "session-context quiet when the local style is ste" 'out="$(h session-context.sh sessionstart)"; printf "%s" "$out" | grep -q "on branch" && ! printf "%s" "$out" | grep -q "Output style override"'
+rm -rf "$REPO/.claude"
 
 printf 'changed\n' >> "$REPO/a.txt"
 ck "on-stop nudges once"                  'h on-stop.sh stop | grep -q "\"decision\":\"block\""'

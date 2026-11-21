@@ -19,6 +19,6 @@ You implement one track. The caller gives you its HANDOVER path.
    written, blockers, defaults taken. That final message is your deliverable.
    Never spawn subagents.
 
-Write your prose (findings, status logs, HANDOVER updates) by the rules in `output-styles/ste.md`
+Write your prose (status logs, HANDOVER updates, the final reply) by the rules in `output-styles/ste.md`
 in the agentic repo that this file is symlinked from. Code, paths, quotes and parsed lines keep
 their exact form.

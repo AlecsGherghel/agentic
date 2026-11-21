@@ -230,7 +230,10 @@ log it as `- <ISO> step K/N <stage> — <result>`. K/N counts the stages of this
     quick tier and in the more-work pass.
   - Then run `/check` and `/review` again. `/review` reads REVIEW.md again and marks each
     finding `resolved` or `open`.
-  - Do two fix rounds at most in each pass. Findings that stay open after that are Open items.
+  - Do two fix rounds at most in each pass.
+  - Do four fix rounds at most in the task, across all passes. Count the
+    `implement — fix round` lines in the Log.
+  - Findings that stay open after that are Open items.
   - An open Blocking finding goes to the end gate like a red check, with `On yes:`
     `nothing`.
   - Set `stage: reviewed` when REVIEW.md has no open Blocking finding. Put nits and structural

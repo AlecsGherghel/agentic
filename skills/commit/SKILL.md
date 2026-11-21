@@ -56,7 +56,8 @@ If the diff covers two unrelated things, split it.
 
 ## 6. Report
 
-Print the subject and the short hash of the new commit. Say what you staged. Say if the checks passed, did not run, or failed.
+Print the subject and the short hash of the new commit. Say what you staged.
+Say if the checks passed, did not run, or failed.
 
 Do not push. A push is always a separate, confirmed step.
 
