@@ -7,92 +7,92 @@ allowed-tools: Bash(mkdir:*), Bash(cat:*), Bash(readlink:*), Bash(test:*), Bash(
 
 # new-skill
 
-Bootstrap a new skill quickly: ask a few questions, write one canonical
-`SKILL.md`, then compile it into each chosen tool's format with the agentic
-generator. Keep it fast — infer defaults, ask only what you can't.
+Make a new skill quickly. Ask a few questions. Write one canonical
+`SKILL.md`. Then compile it into the format of each chosen tool with the agentic
+generator. Work fast. Infer defaults. Ask only what you cannot infer.
 
 ## 1. Questionnaire
 
-Use $ARGUMENTS as the starting point (a name or rough description) if provided.
-Propose defaults; confirm rather than interrogate. Collect:
+If the user gave $ARGUMENTS, use it as the starting point. It is a name or a rough description.
+Propose defaults. Ask the user to confirm. Do not interrogate. Collect:
 
-1. **name** — kebab-case identifier (becomes the `/command`). Derive from the title.
-2. **description** — one line saying WHAT it does and WHEN to use it. This is the
-   most important field: it decides when the skill auto-triggers. Be concrete.
-3. **what it does** — 1–3 sentences; you will expand this into numbered steps.
-4. **scope** — `project` (this repo only) or `global` (add to the agentic library,
-   available in every repo on every machine).
-5. **trigger** — user-invoked only, or also model-auto-invoked (default: both).
-6. *(project scope)* **tools** — Claude / Gemini / Codex (default: Claude, plus
-   Gemini only if `AGENTIC_TOOLS` includes it; Codex has no project-level skills
-   — see step 4).
-7. *(project scope)* **tracking** — commit to the repo (default) or keep it local
+1. **name** — a kebab-case identifier. It becomes the `/command`. Derive it from the title.
+2. **description** — one line that says WHAT the skill does and WHEN to use it.
+   This is the most important field. It decides when the skill auto-triggers. Be concrete.
+3. **what it does** — 1–3 sentences. You expand these into numbered steps.
+4. **scope** — `project` (this repo only) or `global` (add to the agentic library).
+   A global skill is available in every repo on every machine.
+5. **trigger** — user-invoked only, or also model-invoked. The default is both.
+6. *(project scope)* **tools** — Claude, Gemini, or Codex. The default is Claude.
+   Add Gemini only if `AGENTIC_TOOLS` includes it.
+   Codex has no project-level skills. See step 4.
+7. *(project scope)* **tracking** — commit to the repo (the default) or keep the files local
    (gitignored).
 
-Infer `allowed-tools` (least privilege) and `argument-hint` from the description;
-confirm if uncertain.
+Infer `allowed-tools` from the description. Use least privilege. Infer `argument-hint` from the description too.
+If you are not sure, ask the user to confirm.
 
 ## 2. Locate the agentic framework
 
-Read `<repo>` from `~/.agentic/repo` (written at install time). If absent, derive
-it from `readlink ~/.claude/skills/new-skill` (strip the trailing
-`/skills/new-skill`). You'll compile with `<repo>/lib/build.mjs`.
+Read `<repo>` from `~/.agentic/repo`. The installer writes this file. If the file does not exist, derive
+`<repo>` from `readlink ~/.claude/skills/new-skill`. Strip the trailing
+`/skills/new-skill`. You compile with `<repo>/lib/build.mjs`.
 
 ## 3. Author the canonical SKILL.md
 
-Match the style of the skills in `<repo>/skills/`:
+Use the same style as the skills in `<repo>/skills/`:
 
 - **Frontmatter**: `name`, `description`, `argument-hint` (if it takes args),
   `allowed-tools` (only what the steps use). For user-invoked-only, add
   `disable-model-invocation: true`.
-- **Body**: a one-line intro, then a numbered, imperative procedure, and a final
-  **Notes** section for edge cases. Prefer prose instructions the agent executes
-  (portable across tools) over tool-specific template injection. Use `$ARGUMENTS`
-  for inputs.
+- **Body**: write a one-line intro. Then write a numbered, imperative procedure.
+  End with a **Notes** section for edge cases.
+  Prefer prose instructions to tool-specific template injection. They work across tools.
+  Use `$ARGUMENTS` for inputs.
 
 Write it to:
 - **global** → `<repo>/skills/<name>/SKILL.md`
 - **project** → `<project-root>/.claude/skills/<name>/SKILL.md`
   (find the root with `git rev-parse --show-toplevel`).
 
-Show the draft to the user; refine before continuing.
+Show the draft to the user. Refine it before you continue.
 
 ## 4. Compile for the chosen tools
 
-Running the generator (`node …/build.mjs`) and the installer (`bash …/install.sh`)
-is **not** pre-approved — a blanket interpreter grant would undo the narrow
-permissions everywhere else. Expect one permission prompt per command; say what
-it will do before you run it.
+The generator (`node …/build.mjs`) and the installer (`bash …/install.sh`)
+are **not** pre-approved. A blanket interpreter grant would undo the narrow
+permissions everywhere else. Expect one permission prompt for each command. Say what
+the command does before you run it.
 
-- **global scope**: run `bash <repo>/install.sh`. It rebuilds and re-links every
-  skill into Claude and Codex, and Gemini too when `AGENTIC_TOOLS` includes it
-  (idempotent). Claude is live immediately; remind the user to restart Codex
-  (and Gemini, if installed). If they want it on other machines,
-  remind them to commit + push the agentic repo.
+- **global scope**: run `bash <repo>/install.sh`. It rebuilds every
+  skill and links it into Claude and Codex. It also does this for Gemini when `AGENTIC_TOOLS` includes it.
+  A second run changes nothing. Claude is live at once. Remind the user to restart Codex
+  (and Gemini, if installed). If the user wants the skill on other machines,
+  remind the user to commit and push the agentic repo.
 - **project scope**: run
   `node <repo>/lib/build.mjs compile <project-root>/.claude/skills/<name> <project-root> --tools=<selected>`
-  This writes `<project>/.gemini/commands/<name>.toml`. Codex is skipped (no
-  project-level skills) — suggest `global` scope, or add `--codex-user` to copy
-  the skill into `~/.codex/skills/`, where every repo sees it.
+  This writes `<project>/.gemini/commands/<name>.toml`. Codex has no
+  project-level skills, so the command skips it. Suggest `global` scope. Or add `--codex-user` to copy
+  the skill into `~/.codex/skills/`. Every repo sees that folder.
 
-If the generator can't be found, fall back to writing the Gemini `.toml` by hand:
-`description = "<desc>"` then a `prompt = '''…'''` literal containing the body with
+If you cannot find the generator, write the Gemini `.toml` by hand.
+Write `description = "<desc>"`. Then write a `prompt = '''…'''` literal that holds the body with
 `$ARGUMENTS` replaced by `{{args}}`.
 
 ## 5. Tracking (project scope)
 
-- **commit** (default): leave files tracked; list them so the user can commit.
-- **local/gitignored**: append the new paths (e.g. `/.claude/skills/<name>/` and
-  `/.gemini/commands/<name>.toml`) to `<project-root>/.git/info/exclude` — never
-  edit the tracked `.gitignore`.
+- **commit** (default): leave the files tracked. List them so the user can commit.
+- **local/gitignored**: add the new paths to `<project-root>/.git/info/exclude`.
+  Example paths are `/.claude/skills/<name>/` and `/.gemini/commands/<name>.toml`.
+  Never edit the tracked `.gitignore`.
 
 ## 6. Confirm
 
-Report what was created, where, and how to invoke it (`/<name>`). Note that
-Gemini may need `/commands reload`, and global skills need other tools restarted.
+Report what you created, where it is, and how to invoke it (`/<name>`). Tell the user
+that Gemini may need `/commands reload`. Global skills need a restart of the other tools.
 
 ## Notes
-- A vague `description` is the #1 reason a skill never auto-triggers — make it name
+- A vague `description` is the main reason a skill never auto-triggers. Name
   the situation explicitly.
-- Least-privilege `allowed-tools`: add only what the procedure actually calls.
-- Keep the body tool-agnostic; the generator handles per-tool token differences.
+- Use least-privilege `allowed-tools`. Add only what the procedure calls.
+- Keep the body the same for all tools. The generator handles the token differences of each tool.

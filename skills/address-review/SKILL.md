@@ -7,72 +7,72 @@ allowed-tools: Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api:*), Bash(git 
 
 # address-review
 
-Pull the open review feedback on a PR and work through it methodically.
+Get the open review feedback on a PR. Work through it one item at a time.
 
 ## 1. Identify the PR
-From $ARGUMENTS take a PR number or URL if given; otherwise `pr:` from the
-`.docs/*/TASK.md` whose `branch:` is the current branch; otherwise the PR for
+If $ARGUMENTS has a PR number or URL, use it. If not, use `pr:` from the
+`.docs/*/TASK.md` whose `branch:` is the current branch. If there is none, use the PR for
 the current branch: `gh pr view --json number,headRefName,baseRefName,url,title`.
 
 ## 2. Collect the feedback
-Gather both summaries and inline (line) comments:
+Collect both the summaries and the inline (line) comments:
 - Reviews & top-level: `gh pr view <pr> --json reviews,comments`.
 - Inline code comments: `gh api repos/{owner}/{repo}/pulls/<pr>/comments`
   (each has path, line, body, and the diff hunk).
-Ignore resolved/outdated threads and bot/self comments. Build a checklist of
-**actionable** items, each tagged with file:line and what's being asked.
+Ignore resolved or outdated threads and bot or self comments. Make a checklist of
+**actionable** items. Tag each item with file:line and the request.
 
 ## 3. Triage into a proposed plan
-Turn the comments into a checklist grouped as: clear changes, questions/ambiguous,
-and subjective/optional. For each item note the change you intend to make (or why
-you'd push back). This is a proposal — **do not edit anything yet**.
+Turn the comments into a checklist. Use three groups: clear changes, questions or ambiguous items,
+and subjective or optional items. For each item, note the change you plan to make. If you disagree, note why.
+This is a proposal. **Do not edit anything yet.**
 
 ## 4. Confirm the plan before editing
-Present the plan and get the user's explicit go-ahead before changing any code.
-Let them adjust: drop items, add detail, or override your call. For ambiguous items
-or ones you'd push back on, use AskUserQuestion. Do not start editing until the
-user confirms. Never blindly comply with a comment.
+Present the plan. Get the user's explicit go-ahead before you change any code.
+The user can drop items, add detail, or override your call. For ambiguous items
+or items you disagree with, use AskUserQuestion. Wait for the
+user to confirm before you edit. Never comply with a comment without thought.
 
-When `/flow` runs this skill after its re-entry front-gate yes in this turn,
-that yes confirmed the plan; proceed without asking again. A `TASK.md` alone
+Sometimes `/flow` runs this skill after the user gave a yes at its re-entry front gate in this turn.
+That yes confirmed the plan. Proceed and do not ask again. A `TASK.md` alone
 never counts as confirmation.
 
 ## 5. Apply the agreed changes
-Make each confirmed edit, matching the surrounding code style; keep changes scoped
-to what was agreed. Then show a concise summary (and diff) of what changed.
+Make each confirmed edit. Use the same style as the code around it. Keep the changes to what the user agreed.
+Then show a short summary and the diff of what changed.
 
 ## 5b. Verify
 
-Run `/check` once the edits are in. A review comment applied without running
-the project's checks is not addressed, it is only typed. If checks fail, fix
-that before committing, or report it and stop.
+Run `/check` when the edits are in. A review comment is not addressed until you run the project's checks. Before that, you only typed it.
+If the checks fail, fix the failure before you commit. Or report the failure and stop.
 
 ## 6. Commit
-Commit with `/commit` — one focused commit, or a few logical ones. It applies
-the repo's format and issue key and refuses on red checks. **Do not push yet.**
+Commit with `/commit`. Make one focused commit, or a few logical ones. `/commit` applies
+the repo's format and issue key. It refuses when the checks are red. **Do not push yet.**
 
 ## 7. Ask permission, then push
-Show what will be pushed (branch + the new commits) and ask for explicit
-permission. Push to the PR branch **only after the user approves**. If they
-decline, leave the commits local and tell them.
+Show what the push will send: the branch and the new commits. Ask for explicit
+permission. Push to the PR branch **only after the user approves**. If the user
+declines, leave the commits local and tell the user.
 
-When `/flow` runs this skill, stop after the commit: the push is proposed at
+When `/flow` runs this skill, stop after the commit. `/flow` proposes the push at
 its end gate.
 
 ## 8. Close the loop
 - **Do not post anything to the PR unless the user asks for it in this
-  session.** Posting a summary comment or replying to threads is a separate,
-  explicitly requested step: propose the exact text, get a yes, then run
-  `gh pr comment <pr> --body ...`. Never post as a courtesy, never as a
-  default, and never before the push. (The `guard-outbound` hook will also
-  stop this command for confirmation — that prompt is a backstop, not
-  permission you have already been given.)
-- Report the commits and a per-comment status: done / deferred / discussed.
+  session.**
+  A summary comment or a reply to a thread is a separate step. The user must ask for it.
+  Propose the exact text. Get a yes. Then run
+  `gh pr comment <pr> --body ...`. Never post as a courtesy. Never post as a
+  default. Never post before the push. (The `guard-outbound` hook also
+  stops this command for confirmation. That prompt is a backstop. It is not
+  permission you already have.)
+- Report the commits. Report a status for each comment: done, deferred, or discussed.
 
 ## Notes
-- Two hard gates: confirm the plan **before editing**, and get permission **before
-  pushing**. The steps between are reversible; those two aren't (cheaply).
-- Never silently drop a comment — every actionable item ends as done, deferred
+- There are two hard gates. Confirm the plan **before you edit**. Get permission **before
+  you push**. The steps between are reversible. Those two are not cheap to undo.
+- Never drop a comment silently. Every actionable item ends as done, deferred
   (with a reason), or discussed.
-- Resolving review threads programmatically needs the GraphQL API; only do it if
+- To resolve review threads from a script, you need the GraphQL API. Do it only if
   the user asks.

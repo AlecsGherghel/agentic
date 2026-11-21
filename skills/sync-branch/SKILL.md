@@ -6,47 +6,47 @@ allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git b
 
 # sync-branch
 
-Catch a branch up to its base without losing work and without pushing.
+Bring a branch up to its base. Do not lose work. Do not push.
 
 ## 1. Establish the ground
 
-- Repo root, current branch, and the default branch from the remote head, else
-  `main`, else `master`.
-- Refuse to run when the current branch *is* the default branch. Say so.
-- Check the working tree. If it is dirty, offer to stash first and restore
-  afterwards. Never discard anything.
-- Fetch, then show the commits that are about to arrive so the user sees the
-  scope before anything moves.
+- Find the repo root and the current branch.
+  Find the default branch from the remote head. If that fails, use `main`. If that fails, use `master`.
+- If the current branch *is* the default branch, refuse to run. Say so.
+- Inspect the working tree. If it is dirty, offer to stash first and restore the stash afterwards. Never discard anything.
+- Fetch. Then show the commits that will arrive. The user sees the scope before anything moves.
 
 ## 2. Rebase
 
-Rebase onto the remote default branch, and report how many commits are being
-replayed.
+Rebase onto the remote default branch. Report how many commits the rebase replays.
 
 ## 3. Conflicts — one file at a time, with confirmation
 
-For each conflicted file: show the conflicting hunks, explain what each side
-was doing, propose a resolution, and say which side it favours and why. **Get
-an explicit yes before writing it.** Never guess on business logic, migrations,
-lockfiles, or anything whose intent you cannot read.
+For each conflicted file, do these steps:
+- Show the hunks that conflict.
+- Explain what each side did.
+- Propose a resolution. Say which side it favours and why.
+- **Get an explicit yes before you write it.**
 
-The user may stop at any point. Then abort the rebase, restore the stash if
-there was one, and leave the branch exactly as you found it.
+Never guess on business logic, migrations, lockfiles, or anything whose intent you cannot read.
+
+The user can stop at any point. Then abort the rebase. If there was a stash, restore it. Leave the branch exactly as you found it.
 
 ## 4. Verify
 
-Once the rebase finishes, restore the stash if needed and run `/check`. A
+When the rebase finishes, restore the stash if there is one. Then run `/check`. A
 rebase that compiles is not a rebase that works.
 
 ## 5. Report
 
-Say what was replayed, which files conflicted and how each was resolved,
-whether the checks passed, and that the branch has **not** been pushed. If the
-branch was already pushed, mention that updating the remote now needs a
-force-with-lease push, which is a separate confirmed step.
+Tell the user these facts:
+- What the rebase replayed.
+- Which files conflicted, and how you resolved each one.
+- Whether the checks passed.
+- The branch has **not** been pushed.
+
+If the branch was already pushed, say that the remote now needs a force-with-lease push. This push is a separate confirmed step.
 
 ## Notes
-- Never force-push here. The guard refuses force-pushing the default branch,
-  and any push asks first.
-- Prefer rebase, but if this project's history shows merge commits on feature
-  branches, follow that instead and say why.
+- Never force-push here. The guard refuses a force-push to the default branch. Any push asks first.
+- Prefer rebase. If this project's history shows merge commits on feature branches, use merge instead. Say why.

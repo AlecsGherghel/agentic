@@ -13,8 +13,8 @@ Make one clean commit that follows this repo's rules.
 
 Arguments: $ARGUMENTS
 
-`--wip` allows committing with failing or unrun checks. Any other text is the
-human summary; without one, derive it from the diff.
+`--wip` lets you commit when checks fail or have not run. Any other text is the
+human summary. If there is no summary, derive it from the diff.
 
 ## 1. Read the conventions
 
@@ -26,40 +26,39 @@ In order of authority:
 
 ## 2. Derive the issue key
 
-From the branch name by the configured pattern, else from the context file,
-else ask. **Never invent one.** If the repo requires a key and none exists,
-stop and ask.
+Take the key from the branch name with the configured pattern. If that fails, take it from the context file. If that fails, ask the user.
+
+**Never invent a key.** If the repo needs a key and none exists, stop and ask.
 
 ## 3. Check before committing
 
-Unless `--wip` was passed: if `/check` already passed in this session, proceed.
-If it has not run, run the quick check. If it fails, do not commit — report and
-let the user decide. With `--wip`, commit anyway and say plainly in the report
-that checks were skipped.
+Unless the user passed `--wip`, use this rule. If `/check` already passed in this session, proceed.
+If `/check` has not run, run the quick check. If it fails, do not commit. Report the failure and let the user decide.
+
+With `--wip`, commit anyway. Say plainly in the report that you skipped the checks.
 
 ## 4. Stage deliberately
 
-Commit what is already staged. If nothing is staged, show the changed files and
-confirm which belong in this commit. Never stage everything without saying so.
-Scan the diff for secrets and stray debug output before committing.
+Commit what the user already staged. If nothing is staged, list the changed files. Ask which files belong in this commit.
+If you stage all files, tell the user.
+Before you commit, scan the diff for secrets and stray debug output.
 
 ## 5. Write the message
 
-- Subject in the configured format, imperative, at most 72 characters,
-  carrying the issue key when the repo uses one.
-- Subject only, no body; `guard-git` refuses a longer message.
-- No attribution trailers of any kind. The git guard refuses them and the
+- Write the subject in the configured format. Use the imperative. Use 72 characters at most.
+  Include the issue key when the repo uses one.
+- Write a subject only, with no body. `guard-git` refuses a longer message.
+- Add no attribution trailers of any kind. The git guard refuses them and the
   installer hides them at source.
 
-Show the message, then commit. One logical change per commit; split when the
-diff covers two unrelated things.
+Show the message. Then commit. Make one logical change in each commit.
+If the diff covers two unrelated things, split it.
 
 ## 6. Report
 
-Print the resulting subject and short hash, what was staged, and whether checks
-passed, were skipped, or failed. Do not push — that is always a separate,
-confirmed step.
+Print the subject and the short hash of the new commit. Say what you staged. Say if the checks passed, did not run, or failed.
+
+Do not push. A push is always a separate, confirmed step.
 
 ## Notes
-- A commit is cheap to amend before pushing and expensive afterwards. Prefer
-  committing early over one giant commit.
+- A commit is cheap to amend before a push and expensive after it. Commit early. Do not make one giant commit.
