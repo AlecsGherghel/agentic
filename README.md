@@ -130,6 +130,7 @@ agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 | Variable | Default | Meaning |
 |---|---|---|
 | `AGENTIC_CLAUDE_DIRS` | auto-discover | Claude config dirs to install into; discovery finds `~/.claude` and every `~/.claude-*`. |
+| `AGENTIC_BIN_DIR` | `~/.local/bin` | Folder that receives the `agentic` CLI link. |
 | `AGENTIC_TOOLS` | `claude,codex` | Tools to install for; add `gemini`. |
 | `AGENTIC_HOOKS` | all | Hook scripts to register, without `.sh`. |
 

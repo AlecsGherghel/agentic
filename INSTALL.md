@@ -22,7 +22,7 @@ The steps are the same; see [Roles](#roles).
   about a command merely mentioned in text.
 - `jq` — used by the hooks to read the event. macOS 15 and later ship it.
   Without it the hooks fall back to python3.
-- `bin/agentic doctor` reports all four, so run it after installing.
+- `agentic doctor` reports all four, so run it after installing.
 
 ## Quick start
 
@@ -30,7 +30,7 @@ The steps are the same; see [Roles](#roles).
 git clone git@github.com:AlecsGherghel/agentic.git ~/agentic   # keep it in place
 cd ~/agentic
 ./install.sh                     # build + symlink into your tools
-bin/agentic doctor               # verify everything linked
+agentic doctor                   # verify everything linked (bin/agentic doctor before the first install)
 ```
 
 That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
@@ -54,6 +54,7 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
    | `~/.codex/skills/<name>` | `skills/<name>` (Codex 0.134+ reads it natively) |
    | `~/.codex/AGENTS.md` | `context/AGENTS.md` |
    | `~/.gemini/commands/<name>.toml` | `dist/gemini/<name>.toml` (only when Gemini is enabled) |
+   | `~/.local/bin/agentic` | `bin/agentic` (set `AGENTIC_BIN_DIR` to change the folder; an existing real file is kept) |
 
 3b. Merges a managed block into each Claude `settings.json`: the guardrail
    hooks; a small permission baseline (read-only `git`/`gh` allowed, `git push`

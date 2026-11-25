@@ -7,7 +7,7 @@ SANDBOX="$(mktemp -d)"; trap 'rm -rf "$SANDBOX"' EXIT
 fails=0
 ck() { if eval "$2"; then echo "  pass  $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
 
-export HOME="$SANDBOX" AGENTIC_TOOLS="claude,codex"
+export HOME="$SANDBOX" AGENTIC_TOOLS="claude,codex" AGENTIC_BIN_DIR="$SANDBOX/bin-dir"
 unset AGENTIC_CLAUDE_DIRS AGENTIC_HOOKS CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR
 # Three config dirs: the default, a discovered one, and one opted out.
 mkdir -p "$SANDBOX/.claude" "$SANDBOX/.claude-work"
@@ -53,8 +53,13 @@ ck "skill-run also registered on failures and PreCompact" 'skill_more "$SANDBOX/
 ck "output style linked in each Claude dir" '[ -L "$SANDBOX/.claude/output-styles/ste.md" ] && [ -L "$SANDBOX/.claude-work/output-styles/ste.md" ]'
 ck "outputStyle set to ste in each Claude dir" 'grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude/settings.json" && grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude-work/settings.json"'
 
+ck "CLI linked into the bin dir"         '[ -L "$AGENTIC_BIN_DIR/agentic" ]'
+ck "CLI runs through the link"           '"$AGENTIC_BIN_DIR/agentic" help | grep -q "^usage: agentic"'
+ck "CLI resolves repo root via the link" '"$AGENTIC_BIN_DIR/agentic" doctor > "$SANDBOX/doctor-link.log"; grep -q "repo: $REPO_ROOT," "$SANDBOX/doctor-link.log"'
+
 echo "== doctor (installed)"
 bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1
+ck "doctor reports the CLI link"         'grep -q "ok   $AGENTIC_BIN_DIR/agentic" "$SANDBOX/doctor1.log"'
 ck "doctor reports no MISS"              '! grep -q "MISS" "$SANDBOX/doctor1.log"'
 ck "doctor reports the output style"     'grep -q "ok   $SANDBOX/.claude/output-styles/ste.md" "$SANDBOX/doctor1.log" && grep -q "ok   outputStyle ste in $SANDBOX/.claude/settings.json" "$SANDBOX/doctor1.log"'
 cp "$SANDBOX/.claude-work/settings.json" "$SANDBOX/sw.bak"
@@ -79,12 +84,33 @@ ck "permission baseline removed"         '! grep -q "gh pr create" "$SANDBOX/.cl
 ck "codex skills removed"                '[ ! -e "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex agent links removed"           '[ ! -e "$SANDBOX/.codex/agents/reviewer.md" ]'
 ck "output style link and folder removed" '[ ! -e "$SANDBOX/.claude/output-styles" ] && [ ! -e "$SANDBOX/.claude-work/output-styles" ]'
+ck "CLI link removed"                    '[ ! -e "$AGENTIC_BIN_DIR/agentic" ]'
 ck "outputStyle removed when none before" '! grep -q outputStyle "$SANDBOX/.claude/settings.json" && grep -q "\"theme\": \"dark\"" "$SANDBOX/.claude/settings.json"'
 
 echo "== reinstall"
 bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
 ck "reinstall restores links"            '[ -L "$SANDBOX/.claude-work/skills/create-pr" ]'
 ck "no duplicate hook entries"           '[ "$(grep -c "guard-outbound.sh" "$SANDBOX/.claude-work/settings.json")" = "1" ]'
+
+echo "== foreign file at the CLI path"
+bash "$REPO_ROOT/install.sh" --uninstall >/dev/null 2>&1
+echo mine > "$AGENTIC_BIN_DIR/agentic"
+bash "$REPO_ROOT/install.sh" >"$SANDBOX/foreign.log" 2>&1
+ck "foreign file not replaced"           '[ ! -L "$AGENTIC_BIN_DIR/agentic" ] && [ "$(cat "$AGENTIC_BIN_DIR/agentic")" = mine ] && grep -q "WARN.*not our symlink" "$SANDBOX/foreign.log"'
+bash "$REPO_ROOT/install.sh" --uninstall >/dev/null 2>&1
+ck "foreign file survives uninstall"     '[ "$(cat "$AGENTIC_BIN_DIR/agentic")" = mine ]'
+rm -f "$AGENTIC_BIN_DIR/agentic"
+echo other > "$SANDBOX/other-tool"; ln -s "$SANDBOX/other-tool" "$AGENTIC_BIN_DIR/agentic"
+bash "$REPO_ROOT/install.sh" >"$SANDBOX/foreign-link.log" 2>&1
+ck "foreign symlink not replaced"        '[ "$(readlink "$AGENTIC_BIN_DIR/agentic")" = "$SANDBOX/other-tool" ] && grep -q "WARN.*not our symlink" "$SANDBOX/foreign-link.log"'
+rm -f "$AGENTIC_BIN_DIR/agentic"
+ln -s "$SANDBOX/gone/bin/agentic" "$AGENTIC_BIN_DIR/agentic"
+bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
+ck "dangling symlink replaced"           '[ "$(readlink "$AGENTIC_BIN_DIR/agentic")" = "$REPO_ROOT/bin/agentic" ]'
+mkdir -p "$SANDBOX/rel"
+ln -sf "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$REPO_ROOT/bin/agentic" "$(cd -P "$SANDBOX/rel" && pwd)")" "$SANDBOX/rel/agentic"
+"$SANDBOX/rel/agentic" doctor > "$SANDBOX/doctor-rel.log" 2>&1 || true
+ck "CLI resolves a relative link"        'grep -q "repo: $REPO_ROOT," "$SANDBOX/doctor-rel.log"'
 
 echo "== guard-outbound behaviour"
 # Fixtures as files: keeps JSON out of the eval used by ck().

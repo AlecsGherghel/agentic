@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+REPO_ROOT="$(cd "$(dirname "$src")/.." && pwd)"
 
 case "${1:-help}" in
   build)     node "$REPO_ROOT/lib/build.mjs" ;;

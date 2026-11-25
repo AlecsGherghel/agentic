@@ -19,6 +19,8 @@ done
 CODEX_DIR="$HOME/.codex"
 GEMINI_DIR="$HOME/.gemini"
 AGENTIC_HOME="$HOME/.agentic"
+BIN_DIR="${AGENTIC_BIN_DIR:-$HOME/.local/bin}"
+BIN_LINK="$BIN_DIR/agentic"
 TOOLS="${AGENTIC_TOOLS:-claude,codex}"
 BEGIN="# >>> agentic >>>"
 END="# <<< agentic <<<"
@@ -163,6 +165,8 @@ if [ "$MODE" = "doctor" ]; then
     if [ -f "$GEMINI_DIR/GEMINI.md" ] && grep -qF "$BEGIN" "$GEMINI_DIR/GEMINI.md"; then echo "  ok   $GEMINI_DIR/GEMINI.md has agentic import"
     else echo "  MISS $GEMINI_DIR/GEMINI.md import"; fi
   fi
+  echo "CLI:"
+  report "$BIN_LINK"
   if [ "$PROJECTS" = "1" ]; then
     echo "Projects:"
     node "$REPO_ROOT/lib/projects.mjs" doctor
@@ -186,6 +190,7 @@ if [ "$MODE" = "uninstall" ]; then
   purge_dir_links "$CODEX_DIR/prompts"
   purge_dir_links "$GEMINI_DIR/commands"
   remove_if_ours "$CODEX_DIR/AGENTS.md"
+  remove_if_ours "$BIN_LINK"
   remove_import_block "$GEMINI_DIR/GEMINI.md"
   if [ "$PROJECTS" = "1" ]; then
     echo "Registered projects:"
@@ -246,6 +251,13 @@ fi
 if [ "$PROJECTS" = "1" ]; then
   echo "Registered projects:"
   node "$REPO_ROOT/lib/projects.mjs" update
+fi
+
+if [ -e "$BIN_LINK" ] && { [ ! -L "$BIN_LINK" ] || [ "$(readlink "$BIN_LINK")" != "$REPO_ROOT/bin/agentic" ]; }; then
+  echo "  WARN $BIN_LINK exists and is not our symlink; left untouched"
+else
+  mkdir -p "$BIN_DIR"; ln -sfn "$REPO_ROOT/bin/agentic" "$BIN_LINK"; echo "  linked CLI -> $BIN_LINK"
+  case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "  add $BIN_DIR to your PATH to run: agentic" ;; esac
 fi
 
 mkdir -p "$AGENTIC_HOME"
