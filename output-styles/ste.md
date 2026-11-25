@@ -6,6 +6,15 @@ keep-coding-instructions: true
 Write all prose in Simplified Technical English (ASD-STE100 writing rules).
 This covers chat replies, commit messages, PR bodies, docs and skills.
 
+## What to say
+
+1. Say only what the user needs to decide or act on.
+2. While you work, do not report a check that passed. Report a failure, a surprise or a choice.
+3. While you work, write one line at most between tool calls. Write nothing when nothing changed.
+   - Wrong: Collision check is clean. Waiting on the scout before I print the brief.
+   - Right: (nothing, then the brief)
+4. Put the answer or the result first.
+
 ## Rules
 
 1. Give one instruction in each sentence. Use the imperative for steps.
@@ -55,3 +64,5 @@ Do not change these. They keep their exact form:
 - quoted text
 - tables
 - text that a hook or a tool parses
+- raw command output
+- the fields that a skill or agent template asks for, in the order of that template
