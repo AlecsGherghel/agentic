@@ -1593,6 +1593,51 @@ for _ in $(seq 50); do
 done
 ck "on-stop indexes the transcript in the background" 'hasin "$OUT" "claude --resume $A_ID"'
 
+echo "== session stats"
+SM="$SANDBOX/ss-stats"; G_ID=cccc3333-0000-4000-8000-000000000003; G_T="$SM/.claude-work/projects/-tmp-gamma/$G_ID.jsonl"
+mkdir -p "$SM/.claude/projects/-tmp-a" "$SM/.claude-work/projects/-tmp-gamma" "$SM/.claude-work/projects/-tmp-gamma-wt"
+cp "$FXS/alpha.jsonl" "$SM/.claude/projects/-tmp-a/$A_ID.jsonl"
+cp "$FXS/beta.jsonl" "$SM/.claude/projects/-tmp-a/$B_ID.jsonl"
+cp "$FXS/gamma.jsonl" "$G_T"; cp -R "$FXS/gamma" "${G_T%.jsonl}"
+cp "$FXS/delta.jsonl" "$SM/.claude-work/projects/-tmp-gamma-wt/dddd4444-0000-4000-8000-000000000004.jsonl"
+smx() { HOME="$SM" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+OUT="$(smx stats)"; RC=$?
+ck "stats with no index says how to build one" '[ "$RC" = 1 ] && hasin "$OUT" "agentic sessions index"'
+OUT="$(smx sessions index)"
+ck "a fresh index does not say the format changed" 'hasin "$OUT" "indexed 4 of 4" && ! hasin "$OUT" "format changed"'
+OUT="$(smx stats)"
+ck "stats counts one message per API message id and skips <synthetic>" 'grep -Eq "^gamma +2 +5 +40% +45 +3300 +50 +6 +1 +2 +7 +2$" <<<"$OUT"'
+ck "stats totals every project"           'grep -Eq "^TOTAL +4 +5 +40% +45 +3300 +50 +8 +1 +2 +7 +2$" <<<"$OUT"'
+ck "stats counts a worktree session under its repo" '! grep -Eq "^feat-x " <<<"$OUT"'
+ck "stats counts tools by name"           'grep -Eq "^Edit +1$" <<<"$OUT" && grep -Eq "^Bash +2$" <<<"$OUT"'
+ck "stats reads subagent transcripts"     'grep -Eq "^Read +1$" <<<"$OUT" && grep -Eq "^claude-sonnet-5-5 +3$" <<<"$OUT"'
+ck "stats counts skills by name"          'grep -Eq "^flow +1$" <<<"$OUT"'
+OUT2="$(smx find subagentword)"; ck "subagent prompts are not indexed" 'hasin "$OUT2" "No sessions match."'
+ck "stats counts subagents by type and model" 'grep -Eq "^implementer/sonnet +1$" <<<"$OUT" && grep -Eq "^reviewer/opus +1$" <<<"$OUT"'
+ck "stats sorts Stop hook messages by type" '(for k in size handoff other; do grep -Eq "^$k +1$" <<<"$OUT" || exit 1; done)'
+ck "one Stop message counts every kind it holds" 'grep -Eq "^lean-rung2 +2$" <<<"$OUT" && grep -Eq "^comments +2$" <<<"$OUT"'
+ck "improvement areas print a rate per 100 sessions" 'hasin "$OUT" "  50  \"check again\" prompts" && hasin "$OUT" "  50  Stop hook: lean-rung2" && hasin "$OUT" "  25  Stop hook: handoff"'
+ck "improvement areas leave out Opus messages and stop at five" '! hasin "$OUT" "Opus messages" && ! hasin "$OUT" "Stop hook: size"'
+OUT="$(smx stats --since 2026-11-21)"
+ck "stats --since leaves out older sessions" 'grep -Eq "^TOTAL +3 " <<<"$OUT" && ! grep -Eq "^alpha " <<<"$OUT"'
+OUT="$(smx stats --since 2026-11-22 --project gam)"
+ck "stats --project filters by cwd"       'grep -Eq "^TOTAL +2 +5 " <<<"$OUT" && ! grep -Eq "^beta " <<<"$OUT"'
+OUT="$(smx stats --since 2027-01-01)"; ck "stats with no match says so" 'hasin "$OUT" "No sessions match."'
+OUT="$(smx stats --since yesterday)"; RC=$?; ck "stats refuses a bad --since" '[ "$RC" = 1 ]'
+ck "metrics hold no prompt or tool text"   'python3 -I -c "import sqlite3,sys; t=str(sqlite3.connect(sys.argv[1]).execute(\"SELECT * FROM metrics\").fetchall()); sys.exit(any(w in t for w in [\"cache layer\", \"Stop hook feedback\", \"agentpromptword\", \"toolresultword\", \"login.js\", \"subagentword\"]))" "$SM/.agentic/sessions.db"'
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE schema_version SET version = 1"); c.commit()' "$SM/.agentic/sessions.db"
+mkdir -p "$SANDBOX/failput"
+printf '#!/bin/sh\n[ "$4" = put ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$SANDBOX/failput/python3"; chmod +x "$SANDBOX/failput/python3"
+OUT="$(PATH="$SANDBOX/failput:$PATH" HOME="$SM" node "$REPO_ROOT/lib/sessions.mjs" index "$G_T" 2>&1)"; RC=$?
+ck "a failed refill after a schema change exits non-zero" '[ "$RC" != 0 ] && hasin "$OUT" "format changed"'
+OUT="$(HOME="$SM" node "$REPO_ROOT/lib/sessions.mjs" index "$G_T" 2>&1)"
+ck "a schema change from one transcript rebuilds every config dir and says so" 'hasin "$OUT" "format changed" && hasin "$OUT" "indexed 4 of 4"'
+OUT="$(smx sessions index)"
+ck "and says so only once"                 '! hasin "$OUT" "format changed" && hasin "$OUT" "indexed 0 of 4"'
+OUT="$(smx sessions index --rebuild)"
+ck "sessions index --rebuild indexes every transcript again" 'hasin "$OUT" "indexed 4 of 4"'
+OUT="$(smx stats)"; ck "stats survive a rebuild" 'grep -Eq "^TOTAL +4 +5 " <<<"$OUT"'
+
 echo "== kb tend nudge"
 KT="$SANDBOX/kbtend"; git init -q -b main "$KT"; mkdir -p "$KT/.agentic/kb"; printf '# Inbox\n' > "$KT/.agentic/kb/inbox.md"
 kbctx "$KT" > "$SANDBOX/kt.out"

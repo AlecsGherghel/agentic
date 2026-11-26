@@ -22,12 +22,13 @@ case "${1:-help}" in
              python3 "$REPO_ROOT/hooks/_growth.py" "$root" "${@:2}" ;;
   debt)      node "$REPO_ROOT/lib/debt.mjs" "${@:2}" ;;
   ste)       node "$REPO_ROOT/lib/ste.mjs" "${@:2}" ;;
-  sessions)  [ "${2:-}" = index ] || { echo "usage: agentic sessions index" >&2; exit 1; }
+  sessions)  [ "${2:-}" = index ] && { [ $# = 2 ] || { [ $# = 3 ] && [ "$3" = --rebuild ]; }; } || { echo "usage: agentic sessions index [--rebuild]" >&2; exit 1; }
              . "$REPO_ROOT/lib/claude-dirs.sh"
              dirs=(); while read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
              [ "${#dirs[@]}" -gt 0 ] || { echo "indexed 0 of 0 session(s)"; exit 0; }
-             node "$REPO_ROOT/lib/sessions.mjs" index "${dirs[@]}" ;;
+             node "$REPO_ROOT/lib/sessions.mjs" index ${3:+"$3"} "${dirs[@]}" ;;
   find)      node "$REPO_ROOT/lib/sessions.mjs" find "${@:2}" ;;
+  stats)     node "$REPO_ROOT/lib/sessions.mjs" stats "${@:2}" ;;
   lessons)   . "$REPO_ROOT/lib/claude-dirs.sh"
              dirs=(); while read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
              node "$REPO_ROOT/lib/lessons.mjs" ${dirs[@]+"${dirs[@]}"} ;;
@@ -49,8 +50,10 @@ usage: agentic <command>
   growth [base]        code and test lines added since base (merge base by default); exit 2 over budget.lines
   debt [path]          list shortcut: markers, flagging any with no upgrade trigger
   ste <file>... | -    STE pass rate of prose; a .jsonl file is read as a Claude transcript
-  sessions index       index transcripts in every Claude config dir (only changed ones)
+  sessions index [--rebuild]  index transcripts in every Claude config dir (only changed ones)
   find <query>         search indexed sessions; prints the command that resumes each one
+  stats [--since <date>] [--project <substr>]
+                       model, token, tool, skill and Stop hook counts per project
   lessons              propose lessons shared by 2+ projects and review findings seen 3+ times
 USAGE
     ;;

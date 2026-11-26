@@ -98,6 +98,14 @@ two guards, which a repo's own files cannot disable.
 
 ## Measuring it
 
+`agentic stats [--since <date>] [--project <substr>]` reads the session
+index and prints counts per project: model messages, tokens, tools, skills,
+subagents, Stop hook messages by type and "check again" prompts. It ends with
+the top five improvement areas as a rate per 100 sessions. It adds subagent
+transcripts to their session and counts a worktree under its repo. The
+metrics hold numbers only, never tool output or prompt text.
+`agentic sessions index --rebuild` recreates the index from the transcripts.
+
 `bench/run.sh` measures one section of `context/AGENTS.md` with paired
 headless runs on six small tasks, about $6, and spends as soon as it runs.
 `bench/flow/run.sh` runs the whole `/flow` loop headless on a fixture repo
@@ -125,6 +133,7 @@ and time per task, about $2 per run; it refuses to spend without `--yes`.
 agentic install | uninstall [--purge] | doctor [--projects] | build | test
 agentic init [path] | update [path...] | projects | unmanage <path>
 agentic growth [base] | debt [path]
+agentic sessions index [--rebuild] | find <query> | stats [--since <date>] [--project <substr>]
 agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
 agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 ```
