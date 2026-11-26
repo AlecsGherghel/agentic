@@ -107,6 +107,13 @@ metrics hold numbers only, never tool output or prompt text.
 `agentic sessions index --rebuild` recreates the index from the transcripts.
 Copies of one session in several config dirs count once.
 
+`agentic history <key|PR URL|task>` lists every indexed session for a ticket key,
+a PR URL or a /flow task folder name, oldest first, with the resume command,
+the PRs and the total output and cache tokens. Task links come from the
+`(session <id>)` Log lines in each repo's `.docs/*/TASK.md`.
+History, stats and corrections cover only the transcripts that Claude Code
+still keeps: 30 days, unless `cleanupPeriodDays` is raised.
+
 `agentic corrections [--since <date>] [--project <substr>]` lists the typed
 prompts that look like corrections ("don't", "stop", "I told you"), cut to
 300 characters. It groups similar ones by count and project count, and
@@ -141,6 +148,7 @@ agentic init [path] | update [path...] | projects | unmanage <path>
 agentic growth [base] | debt [path]
 agentic sessions index [--rebuild] | find <query> | stats [--since <date>] [--project <substr>]
 agentic corrections [--since <date>] [--project <substr>]
+agentic history <key|PR URL|task>
 agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
 agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 ```

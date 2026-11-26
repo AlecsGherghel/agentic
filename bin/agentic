@@ -29,6 +29,7 @@ case "${1:-help}" in
              node "$REPO_ROOT/lib/sessions.mjs" index ${3:+"$3"} "${dirs[@]}" ;;
   find)      node "$REPO_ROOT/lib/sessions.mjs" find "${@:2}" ;;
   stats)     node "$REPO_ROOT/lib/sessions.mjs" stats "${@:2}" ;;
+  history)    node "$REPO_ROOT/lib/sessions.mjs" history "${@:2}" ;;
   corrections) node "$REPO_ROOT/lib/sessions.mjs" corrections "${@:2}" ;;
   lessons)   . "$REPO_ROOT/lib/claude-dirs.sh"
              dirs=(); while read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
@@ -57,6 +58,7 @@ usage: agentic <command>
                        model, token, tool, skill and Stop hook counts per project
   corrections [--since <date>] [--project <substr>]
                        group the corrections users typed, by count and project count
+  history <key|PR URL|task> list the sessions and PRs for a ticket, PR or /flow task, with token totals
   lessons              propose lessons shared by 2+ projects and review findings seen 3+ times
 USAGE
     ;;

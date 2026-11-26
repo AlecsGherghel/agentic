@@ -1593,6 +1593,28 @@ for _ in $(seq 50); do
 done
 ck "on-stop indexes the transcript in the background" 'hasin "$OUT" "claude --resume $A_ID"'
 
+echo "== session history"
+SHS="$SANDBOX/ss-hist"; HR="$SANDBOX/hist-repo"
+mkdir -p "$SHS/.claude/projects/-tmp-h" "$HR/.docs/abc-task" "$HR/.claude/worktrees/w/.docs/wt-task"
+sed "s#/tmp/alpha#$HR/.claude/worktrees/w#g" "$FXS/alpha.jsonl" > "$SHS/.claude/projects/-tmp-h/$A_ID.jsonl"
+sed "s#Make the cache faster#Make the cache ABC-42 faster#" "$FXS/beta.jsonl" > "$SHS/.claude/projects/-tmp-h/$B_ID.jsonl"
+printf -- '---\nstage: build\n---\n## Log\n- 09:00 ran /flow (session %s)\n- 09:05 other line\n' "$A_ID" > "$HR/.docs/abc-task/TASK.md"
+printf -- '## Log\n- 09:00 ran /flow (session %s)\n' "$A_ID" > "$HR/.claude/worktrees/w/.docs/wt-task/TASK.md"
+shx() { HOME="$SHS" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+OUT="$(shx sessions index)"; ck "history fixtures index" 'hasin "$OUT" "indexed 2 of 2"'
+OUT="$(shx history ABC-42)"
+ck "history lists the sessions in time order" '[ "$(grep -n "claude --resume" <<<"$OUT" | head -1 | grep -c "$A_ID")" = 1 ] && hasin "$OUT" "claude --resume $B_ID"'
+ck "history prints the PRs and token totals" 'hasin "$OUT" "https://github.com/o/r/pull/7" && hasin "$OUT" "2 session(s)," && hasin "$OUT" "output tokens," && hasin "$OUT" "cache tokens"'
+OUT="$(shx history https://github.com/o/r/pull/9)"
+ck "history finds a session by PR URL"     'hasin "$OUT" "$A_ID" && ! hasin "$OUT" "$B_ID"'
+OUT="$(shx history abc-task)"
+ck "history finds a session by TASK.md session line" 'hasin "$OUT" "$A_ID" && hasin "$OUT" "1 session(s),"'
+OUT="$(shx history wt-task)"; ck "history finds a task logged in the worktree" 'hasin "$OUT" "$A_ID"'
+OUT="$(shx history abc-42)"; ck "history folds a lowercase ticket key" 'hasin "$OUT" "$B_ID"'
+OUT="$(shx history https://github.com/o/r/pull/9/files#diff-1)"; ck "history drops a PR URL tail" 'hasin "$OUT" "$A_ID"'
+OUT="$(shx history NOPE-1)"; ck "history with no match says so" 'hasin "$OUT" "No sessions match."'
+ck "links hold no prompt text"             'python3 -I -c "import sqlite3,sys; t=str(sqlite3.connect(sys.argv[1]).execute(\"SELECT * FROM links\").fetchall()); sys.exit(any(w in t for w in [\"redirect\", \"cache\", \"toolresultword\"]))" "$SHS/.agentic/sessions.db"'
+
 echo "== session stats"
 SM="$SANDBOX/ss-stats"; G_ID=cccc3333-0000-4000-8000-000000000003; G_T="$SM/.claude-work/projects/-tmp-gamma/$G_ID.jsonl"
 mkdir -p "$SM/.claude/projects/-tmp-a" "$SM/.claude-work/projects/-tmp-gamma" "$SM/.claude-work/projects/-tmp-gamma-wt"
