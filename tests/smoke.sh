@@ -1593,6 +1593,35 @@ for _ in $(seq 50); do
 done
 ck "on-stop indexes the transcript in the background" 'hasin "$OUT" "claude --resume $A_ID"'
 
+echo "== kb search"
+SK="$SANDBOX/ss-kb"; mkdir -p "$SK/.claude/projects" "$SK/.agentic" "$SK/work/.agentic/kb" "$SK/work/p1/.agentic/kb" "$SK/work/p2/.agentic/kb"
+printf '# Services\n- Orders talk to the zebra queue (source: commit abc123, verified: 2026-11-01)\n' > "$SK/work/p1/.agentic/kb/services.md"
+printf '# Inbox\n- Unchecked quokka idea\n' > "$SK/work/p1/.agentic/kb/inbox.md"
+printf '# Runbooks\n- Restart the walrus worker first (source: session s1, verified: 2026-11-05)\n' > "$SK/work/p2/.agentic/kb/runbooks.md"
+printf '# Decisions\n- Group wide narwhal rule (source: README.md:3, verified: 2026-10-30)\n' > "$SK/work/.agentic/kb/decisions.md"
+printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"}]}\n' "$SK/work/p1" "$SK/work/p2" > "$SK/.agentic/projects.json"
+SKH="$(cd "$SK/work/p1/.agentic/kb" && cksum services.md inbox.md)"
+kx() { HOME="$SK" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+OUT="$(kx sessions index)"; ck "index reads two project kbs and a parent kb" 'hasin "$OUT" "indexed 3 of 3 kb(s)"'
+OUT="$(kx find --kb zebra)"
+ck "find --kb prints project, topic, fact and source" 'hasin "$OUT" "p1  services  Orders talk to the zebra queue" && hasin "$OUT" "source: commit abc123  verified: 2026-11-01"'
+OUT="$(kx find --kb walrus)"; ck "find --kb finds a fact in the second project" 'hasin "$OUT" "p2  runbooks" && ! hasin "$OUT" "zebra"'
+OUT="$(kx find --kb narwhal)"; ck "find --kb finds a fact in the parent kb" 'hasin "$OUT" "work  decisions"'
+OUT="$(kx find --kb quokka)"; ck "find --kb marks an inbox fact unreviewed" 'hasin "$OUT" "inbox (unreviewed)"'
+OUT="$(kx find --kb nothingmatches)"; ck "find --kb with no match says so" 'hasin "$OUT" "No kb facts match."'
+OUT="$(kx sessions index)"; ck "an unchanged kb is not indexed again" 'hasin "$OUT" "indexed 0 of 3 kb(s)"'
+sleep 0.05; printf '# Runbooks\n- Restart the manatee worker (source: session s2, verified: 2026-11-06)\n' > "$SK/work/p2/.agentic/kb/runbooks.md"
+OUT="$(kx sessions index)"; ck "a changed kb file is indexed again" 'hasin "$OUT" "indexed 1 of 3 kb(s)"'
+OUT="$(kx find --kb walrus)"; ck "the old fact leaves the index" 'hasin "$OUT" "No kb facts match."'
+OUT="$(kx find --kb manatee)"; ck "the new fact is found" 'hasin "$OUT" "p2  runbooks"'
+ck "the kb index never writes a kb file" '[ "$SKH" = "$(cd "$SK/work/p1/.agentic/kb" && cksum services.md inbox.md)" ]'
+OUT="$(AGENTIC_NO_FTS5=1 HOME="$SK" bash "$REPO_ROOT/bin/agentic" find --kb zebra 2>&1)"; ck "find --kb works with the LIKE fallback" 'hasin "$OUT" "p1  services"'
+printf '{"session_id":"x","transcript_path":"%s","cwd":"/tmp/alpha"}' "$SK/none.jsonl" > "$SANDBOX/kb-stop.json"
+rm -rf "$SK/work/p2/.agentic"; HOME="$SK" node "$REPO_ROOT/lib/sessions.mjs" index "$SK/none.jsonl" >/dev/null 2>&1
+OUT="$(kx find --kb manatee)"; ck "a single-transcript run does not touch the kb index" 'hasin "$OUT" "p2  runbooks"'
+OUT="$(kx sessions index)"; ck "a removed kb is dropped from the index" 'hasin "$OUT" "dropped 1 gone"'
+OUT="$(kx find --kb manatee)"; ck "a dropped kb is no longer found" 'hasin "$OUT" "No kb facts match."'
+
 echo "== session history"
 SHS="$SANDBOX/ss-hist"; HR="$SANDBOX/hist-repo"
 mkdir -p "$SHS/.claude/projects/-tmp-h" "$HR/.docs/abc-task" "$HR/.claude/worktrees/w/.docs/wt-task"

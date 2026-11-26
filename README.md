@@ -107,6 +107,12 @@ metrics hold numbers only, never tool output or prompt text.
 `agentic sessions index --rebuild` recreates the index from the transcripts.
 Copies of one session in several config dirs count once.
 
+`agentic find --kb <query>` searches the facts in the kb of every project in
+`~/.agentic/projects.json` and in each one's nearest parent kb below `$HOME`. It prints
+project, topic, fact, source and verified date. Facts from `inbox.md` are marked
+unreviewed. A full `agentic sessions index` reads a kb again only when a kb file changed.
+The index never writes to a kb file.
+
 `agentic history <key|PR URL|task>` lists every indexed session for a ticket key,
 a PR URL or a /flow task folder name, oldest first, with the resume command,
 the PRs and the total output and cache tokens. Task links come from the
@@ -146,7 +152,7 @@ and time per task, about $2 per run; it refuses to spend without `--yes`.
 agentic install | uninstall [--purge] | doctor [--projects] | build | test
 agentic init [path] | update [path...] | projects | unmanage <path>
 agentic growth [base] | debt [path]
-agentic sessions index [--rebuild] | find <query> | stats [--since <date>] [--project <substr>]
+agentic sessions index [--rebuild] | find [--kb] <query> | stats [--since <date>] [--project <substr>]
 agentic corrections [--since <date>] [--project <substr>]
 agentic history <key|PR URL|task>
 agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
