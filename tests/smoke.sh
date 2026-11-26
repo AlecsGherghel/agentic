@@ -34,6 +34,10 @@ ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
 ck "agents linked in .codex"             '[ -L "$SANDBOX/.codex/agents/reviewer.md" ]'
 ck "gemini skipped by default"           '[ ! -d "$SANDBOX/.gemini/commands" ]'
 ck "implementer agent linked"            '[ -L "$SANDBOX/.claude/agents/implementer.md" ]'
+ck "investigator linked in .claude"      '[ -L "$SANDBOX/.claude/agents/investigator.md" ]'
+ck "investigator linked in .codex"       '[ -L "$SANDBOX/.codex/agents/investigator.md" ]'
+ck "investigator has no write tools"     'grep -q "^tools: " "$REPO_ROOT/agents/investigator.md" && ! grep -E "^tools:.*(Bash|Edit|Write)" "$REPO_ROOT/agents/investigator.md"'
+ck "investigator mcp, no gateway glob"   'grep -q "^tools:.*mcp__nr-mcp-server__\*" "$REPO_ROOT/agents/investigator.md" && ! grep -E "^tools:.*mcp__gateway__\*" "$REPO_ROOT/agents/investigator.md"'
 skill_hook() { python3 - "$1" <<'PYEOF'
 import json, sys
 groups = json.load(open(sys.argv[1]))["hooks"].get("PostToolUse", [])
@@ -1236,6 +1240,11 @@ ck "a blanket grant on implementer fails" '[ "$IMPLRC" -ne 0 ] && grep -q "lint 
 grep -v "^tools:" "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
 node "$CAP/lib/build.mjs" > "$SANDBOX/impl.log" 2>&1; IMPLRC=$?
 ck "an agent without tools fails the build" '[ "$IMPLRC" -ne 0 ] && grep -q "missing tools" "$SANDBOX/impl.log"'
+awk '/^tools:/ { print "tools: Read, mcp__a-b__*, mcp__a-b__some_tool"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+ck "mcp wildcard and exact grants lint"   'node "$CAP/lib/build.mjs" >/dev/null 2>&1'
+awk '/^tools:/ { print "tools: mcp__*"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+node "$CAP/lib/build.mjs" > "$SANDBOX/bare.log" 2>&1; BARERC=$?
+ck "a bare mcp__* grant fails"            '[ "$BARERC" -ne 0 ] && grep -q "lint agents/implementer.md" "$SANDBOX/bare.log"'
 cp "$SANDBOX/implementer.md" "$CAP/agents/implementer.md"
 for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?

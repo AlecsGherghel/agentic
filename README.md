@@ -3,7 +3,7 @@
 A harness for AI coding agents, kept in one repo and installed into **Claude
 Code**, **Codex CLI** and, opt-in, **Gemini CLI**. It holds the skills an
 agent runs, the conventions it follows, the hooks that enforce them whatever
-the permission mode, two subagents, and a loop that takes a change from a
+the permission mode, three subagents, and a loop that takes a change from a
 one-line brief to a pull request with a human saying yes exactly twice.
 
 Write a rule once here and every repo on every laptop gets it. Nothing the
@@ -59,7 +59,8 @@ a never-cut phrase.
 
 **Subagents**: `reviewer`, read-only on `opus` and the one copy of the
 review method, and `implementer`, which executes one track of a plan and
-never checks, reviews or commits.
+never checks, reviews or commits, and `investigator`, a read-only
+query runner that reports measured facts and the queries that worked.
 
 **Per-project context.** `/init-context` writes a repo's verified build,
 test and lint commands to `.agentic/harness.yml` and a one-screen
@@ -108,7 +109,7 @@ and time per task, about $2 per run; it refuses to spend without `--yes`.
 | `skills/<name>/SKILL.md` | Source of truth for each skill. |
 | `context/AGENTS.md` | Shared conventions, loaded by every tool. |
 | `hooks/` | The guardrails above, bash with python helpers. |
-| `agents/` | The two subagents. |
+| `agents/` | The three subagents. |
 | `lib/` | Build and lint, settings merge, project registry, debt. |
 | `install.sh`, `bin/agentic` | Installer and CLI. |
 | `config/` | Template for `~/.agentic/create-pr.defaults.yml`. |
