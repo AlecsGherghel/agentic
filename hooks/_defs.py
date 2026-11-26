@@ -4,7 +4,8 @@ import fnmatch, json, os, re, shutil, subprocess, sys, tempfile, time
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing"}
 TEST_FILES = ("test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "*_spec.rb", "conftest.py", "tests.rs")
-SKIP_DIRS = {"node_modules", "vendor", "dist", "build", "target", ".git", "__pycache__", ".venv", "venv", ".tox", "coverage"}
+SKIP_DIRS = {"node_modules", "vendor", "dist", "build", "target", ".git", "__pycache__", ".venv", "venv", ".tox", "coverage",
+             "migrations"}
 SKIP_FILES = ("*.min.js", "*.min.css", "*.d.ts", "*_pb2.py", "*.pb.go", "*.generated.*", "package-lock.json",
               "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock", "Gemfile.lock", "go.sum")
 
@@ -23,7 +24,8 @@ PATTERNS = {
                       r"[ \t]+(?:<[^>]*>[ \t]*)?(?:\w+\.)?([A-Za-z_]\w*)"),
 }
 GENERIC = {"main", "init", "run", "get", "set", "test", "setup", "open", "close", "read", "write", "start", "stop",
-           "load", "save", "update", "create", "delete", "handle", "render", "index", "new", "call", "apply"}
+           "load", "save", "update", "create", "delete", "handle", "render", "index", "new", "call", "apply",
+           "config", "admin"}
 # Names shared by design: a receiver method, a method inside a Ruby class, an
 # unexported module const. In the map, never a duplicate or open-callers finding.
 METHOD = {

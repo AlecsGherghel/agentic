@@ -126,7 +126,7 @@ middle.
 `TASK.md` holds plain values and no inline comments. `sized_files` is the scout's file count.
 Omit that key when you skip the scout. Every `<ISO>`, and every timestamp that this skill
 writes, is `date -u +%Y-%m-%dT%H:%M:%SZ` at that moment. These are the stages. In Claude, on-stop
-blocks any other value, and it blocks a Log out of order:
+blocks any other value:
 `sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned`
 ```
 ---

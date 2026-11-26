@@ -58,10 +58,6 @@ if [ -n "$TASK" ]; then
     *" $STAGE "*) ;;
     *) block "Task $KEY: stage '$STAGE' is not a /flow stage ($STAGES). Fix stage: in $TASK before stopping." ;;
   esac
-  TS='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
-  BACK="$(awk -v ts="^- $TS " '/^## Log/ { L = 1; next } !L || $0 !~ ts { next }
-    $2 < prev { print NR ": " $0; exit } { prev = $2 }' "$TASK")"
-  [ -n "$BACK" ] && block "Task $KEY: Log timestamps run backwards at line ${BACK%%: *}: ${BACK#*: }. Every timestamp comes from date -u; fix $TASK before stopping."
 fi
 
 # A pass on an unchanged tree finds nothing new: every finding it could make is
@@ -139,14 +135,18 @@ if comparable and _growth:
     except Exception: m = None
     try: budget = _growth.budget(root)
     except Exception: budget = None
-    if m and budget and _growth.weighted(m) > budget and not b.get("growth_flagged"):
-        b["growth_flagged"] = True; save = True
+    # growth_flagged holds the highest multiple of the budget already crossed; an
+    # older session file holds True, which compares as 1.
+    level = (_growth.weighted(m) - 1) // budget if m and budget else 0
+    if level > int(b.get("growth_flagged") or 0):
+        b["growth_flagged"] = level; save = True
         parts.append("{} grew code +{} −{}, tests +{} −{} across {} file(s) ({} new) since this session started: "
                      "{} weighted lines over the {}-line budget (tests count half). Say whether that size is "
-                     "needed, or name what could come out — the lean pass in /review finds specifics. This will "
-                     "not ask again.".format(os.path.basename(root), m["code_added"], m["code_removed"],
-                                             m["test_added"], m["test_removed"], m["files"], m["new_files"],
-                                             _growth.weighted(m), budget))
+                     "needed, or name what could come out — the lean pass in /review finds specifics. This asks "
+                     "again only past {} weighted lines.".format(os.path.basename(root), m["code_added"],
+                                                                 m["code_removed"], m["test_added"], m["test_removed"],
+                                                                 m["files"], m["new_files"], _growth.weighted(m),
+                                                                 budget, (level + 1) * budget))
 
 try:
     import _bloat

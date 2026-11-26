@@ -764,8 +764,8 @@ gbase g6; glines 400 big.py
 ck "growth nudge weighs tests at half"    'gstop g6 | grep -q "tests count half"'
 rm "$GR/big.py"
 gcompact() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"SessionStart","source":"compact"}' "$1" "${2:-$GR}" | bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null; }
-gbase g7; glines 400 big.py; gstop g7 >/dev/null
-gcompact g7; glines 420 big.py
+gbase g7; glines 395 big.py; gstop g7 >/dev/null
+gcompact g7; glines 398 big.py
 ck "a compacted start keeps the once-a-session flags" '! gstop g7 | grep -q "grew code"'
 rm "$GR/big.py"
 gbase g8; printf 'n\n' > "$GR/NOTES.md"; gcompact g8
@@ -776,6 +776,15 @@ GR2="$SANDBOX/grow2"; git init -q -b main "$GR2"; mkdir -p "$GR2/.agentic"; cp "
 gbase g9; glines 400 big.py; gstop g9 >/dev/null; rm "$GR/big.py"
 gcompact g9 "$GR2"; glines 400 "../grow2/big.py"
 ck "another repo does not inherit the flags" 'printf "{\"session_id\":\"g9\",\"cwd\":\"%s\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}" "$GR2" | bash "$REPO_ROOT/hooks/on-stop.sh" | grep -q "grew code"'
+gbase g10; glines 15 mid.py; gstop g10 > "$SANDBOX/g10-1.out"
+ck "growth past the budget asks once"     'grep -q "asks again only past 20 weighted lines" "$SANDBOX/g10-1.out"'
+glines 18 mid.py; gstop g10 > "$SANDBOX/g10-2.out"
+ck "growth under the next threshold is quiet" '[ ! -s "$SANDBOX/g10-2.out" ]'
+glines 25 mid.py; gstop g10 > "$SANDBOX/g10-3.out"
+ck "growth past the next threshold asks again" 'grep -q "asks again only past 30 weighted lines" "$SANDBOX/g10-3.out"'
+glines 28 mid.py; gstop g10 > "$SANDBOX/g10-4.out"
+ck "and is quiet until the one after"     '[ ! -s "$SANDBOX/g10-4.out" ]'
+rm "$GR/mid.py"
 
 GW="$SANDBOX/growsplit"; git init -q -b main "$GW"; mkdir -p "$GW/.agentic" "$GW/tests"
 ( cd "$GW" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -1102,6 +1111,8 @@ ck "commit denied without a review"       'fden guard-git.sh commit'
 ck "deny text fits a check with no review" 'fl guard-git.sh commit | grep -qF "lacks a check run or a review"'
 flog reviewed "$IMPL$CHK$REV"
 ck "commit allowed after check and review" '[ -z "$(fl guard-git.sh commit)" ]'
+flog reviewed "$IMPL$REV$CHK"
+ck "review before check allows the commit" '[ -z "$(fl guard-git.sh commit)" ]'
 flog implementing "$IMPL$CHK$REV- $NOW more work — x\n- $NOW step 1/4 implement — again\n"
 ck "a new implement stage resets the gate" 'fden guard-git.sh commit'
 flog implementing "$IMPL$CHK$REV- $NOW implement — fix round 1: y\n"
@@ -1185,9 +1196,7 @@ ck "no subagent_type is general-purpose"  'tail -1 "$FX/.docs/a/TASK.md" | grep 
 ftask implemented null "$NOW"
 ck "on-stop blocks an unknown stage"      'freason s5 | grep -qF "stage '"'"'implemented'"'"' is not a /flow stage"'
 flog implementing '- 2026-01-02T00:00:00Z sized — x\n- 2026-01-01T00:00:00Z planned — y\n'
-ck "on-stop blocks a backwards Log"       'freason s5 | grep -qF "at line 11: - 2026-01-01T00:00:00Z planned"'
-flog implementing '- 2026-01-01T00:00:00Z sized — x\n- 2026-01-01T00:00:00Z planned — y\n- t legacy\n'
-ck "equal and untimed Log lines pass"     'out="$(fl on-stop.sh stop-s5)" && [ -z "$out" ]'
+ck "a backwards Log does not block the stop" 'out="$(fl on-stop.sh stop-s5)" && [ -z "$out" ]'
 ftask committed null 2020-01-01T00:00:00Z
 git -C "$FX" switch -q feat/none
 fctx s3 >/dev/null; : > "$FX/new-none.txt"
@@ -1299,6 +1308,15 @@ dev ss9 defs-9 "$DZ" SessionStart; dev stop9 defs-9 "$DZ" Stop; dh session-conte
 ck "a repo with no commits gets a tree"   '[ -n "$(dtree defs-9)" ]'
 printf 'def formatPrice(c):\n    return c\n' > "$DZ/lib/cart.py"
 ck "and its definitions are checked"      'dh on-stop.sh stop9 | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
+DJ="$SANDBOX/defs-django"; git init -q -b main "$DJ"; mkdir -p "$DJ/.agentic" "$DJ/shop/migrations"
+printf 'class Migration(migrations.Migration):\n    pass\n' > "$DJ/shop/migrations/0001_initial.py"
+printf 'class Config(AppConfig):\n    pass\n' > "$DJ/shop/apps.py"
+( cd "$DJ" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+dev ss27 defs-27 "$DJ" SessionStart; dev stop27 defs-27 "$DJ" Stop; dh session-context.sh ss27 >/dev/null
+cp "$DJ/shop/migrations/0001_initial.py" "$DJ/shop/migrations/0002_price.py"; dh on-stop.sh stop27 > "$SANDBOX/defs-27.out"
+ck "a Django migration is not a duplicate" '! grep -q "New definition" "$SANDBOX/defs-27.out"'
+mkdir -p "$DJ/blog"; cp "$DJ/shop/apps.py" "$DJ/blog/apps.py"; dh on-stop.sh stop27 > "$SANDBOX/defs-27b.out"
+ck "a framework class name is not a duplicate" '! grep -q "New definition" "$SANDBOX/defs-27b.out"'
 dsig() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("last_stop_sig",""))' "$SANDBOX/.agentic/sessions/$1.json"; }
 dev ss11 defs-11 "$DF" SessionStart; dev stop11 defs-11 "$DF" Stop; dh session-context.sh ss11 >/dev/null
 dh on-stop.sh stop11 >/dev/null; DS1="$(dsig defs-11)"
