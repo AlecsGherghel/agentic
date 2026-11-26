@@ -1170,6 +1170,10 @@ flog reviewed "$IMPL$CHK$REV"
 frev "$RH- 1. blocking · open · \`a.js:1\` — x → y → z\n"
 ck "an open Blocking finding in REVIEW.md denies the commit" 'fden guard-git.sh commit'
 ck "the REVIEW.md deny names the finding" 'fl guard-git.sh commit | grep -qF "open Blocking" && fl guard-git.sh commit | grep -qF "a.js:1"'
+for src in skills/review/SKILL.md agents/reviewer.md; do
+  frev "$RH$(grep -m1 -E '^- 1\. blocking · open · ' "$REPO_ROOT/$src")\n"
+  ck "the blocking line in $src parses in guard-git" 'fden guard-git.sh commit'
+done
 frev "$RH- 1. blocking · resolved · \`a.js:1\` — x → y → z\n"
 ck "a resolved Blocking finding allows the commit" '[ -z "$(fl guard-git.sh commit)" ]'
 frev "$RH- 1. blocking · declined · \`a.js:1\` — x → y → z (declined: user said so)\n"

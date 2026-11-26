@@ -1,96 +1,115 @@
 ---
 name: review
-description: Review a pull request or the current branch against this project's own invariants, then general correctness, tests, and code that should not exist, and report severity-bucketed findings with file:line anchors. Checks each file against its language sheets as well as its neighbours. With `repo` or a path, audit existing code the same way. Read-only on code — never edits, comments, or pushes; under /flow it writes `.docs/<KEY>/REVIEW.md`, the numbered record of findings. Use when asked to review a PR, check a branch before opening one, give feedback on proposed changes, audit a codebase, or find bloat and dead code.
+description: Review a pull request or the current branch against this project's own invariants, then general correctness, tests, and code that should not exist, and report severity-bucketed findings with file:line anchors. Checks each file against its language sheets as well as its neighbours. With `repo` or a path, audit existing code the same way. Read-only on code — never edits, comments, or pushes; on your own branch it prints one line, and under an open task it writes `.docs/<KEY>/REVIEW.md`, the numbered record of findings; on a teammate's PR it prints a short summary and line comments ready to post. Use when asked to review a PR, check a branch before opening one, give feedback on proposed changes, audit a codebase, or find bloat and dead code.
 argument-hint: "[PR number or URL, a branch, `repo`, or a path] (defaults to the current branch)"
-allowed-tools: Bash(gh pr view:*), Bash(gh pr diff:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git merge-base:*), Read, Grep, Glob, Agent, AskUserQuestion, Write
+allowed-tools: Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api user:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git merge-base:*), Read, Grep, Glob, Agent, AskUserQuestion, Write
 ---
 
 # review
 
-Review the change the way a careful colleague would: grounded in this codebase, verified before
-stated, and honest about what you did not cover.
+Review the change the way a careful colleague would. Ground it in this codebase. Verify each
+finding before you state it. Say what you did not cover.
 
-**Read-only on code.** No edits, no commits, no PR comments, no pushes. The one file this skill
-writes is `.docs/<KEY>/REVIEW.md` (step 5). Fixes and posting the review are separate requests.
+**Read-only on code.** Do not edit, commit, comment on a PR or push. The one file this skill
+writes is `.docs/<KEY>/REVIEW.md` (step 5). A fix and a posted review are separate requests.
 
-The method lives once, in the `reviewer` agent's definition, `agents/reviewer.md` beside this
-tool's `skills/` directory (`~/.claude/agents/reviewer.md`, `~/.codex/agents/reviewer.md`). This
-skill gathers the change, routes it to that method, merges, records and reports.
+The method lives once, in the `reviewer` agent's definition. That is `agents/reviewer.md` beside
+this tool's `skills/` directory (`~/.claude/agents/reviewer.md`, `~/.codex/agents/reviewer.md`).
+This skill gathers the change and routes it to that method. Then it merges, records and reports.
 
 ## 0. Inputs
 
 Arguments: $ARGUMENTS — a PR number or URL, a branch name, `repo`, a path, or nothing.
 
 - Nothing → the PR for the current branch, else the diff against the default branch.
-- `repo` or an existing path → audit mode: review that code as it stands, with no diff. Follow
+- `repo` or an existing path → audit mode. Review that code as it stands, with no diff. Follow
   **Audit mode** below in place of step 1.
-- A PR that cannot be resolved → say so and ask. Never review a guess.
-- Re-review only when an open `.docs/<KEY>/TASK.md` has the current `branch:` and its Log's last
-  `implement` line is a fix round: the branch diff, focus on the open findings' files and every
-  file changed since REVIEW.md was written (newer mtime), new findings only there, each prior one
-  back `resolved` or `open` under its number. Otherwise the full requested scope: the branch
-  diff, or the delta on a more-work pass.
+- If you cannot resolve a PR, say so and ask. Never review a guess.
+- A re-review needs an open `.docs/<KEY>/TASK.md` with the current `branch:`. Its Log's last
+  `implement` line must be a fix round. Then:
+  - Review the branch diff. Focus on the files of the open findings.
+  - Also focus on each file that changed after REVIEW.md (newer mtime).
+  - Add new findings only in those files. Mark each prior finding `resolved` or `open` under its number.
+- Otherwise, review the full scope you were given: the branch diff, or the delta on a more-work pass.
+
+Then select the mode:
+- **Self mode**: under `/flow`, on a branch with no PR, or on a PR that the git user wrote.
+- **Teammate mode**: on a PR that another person wrote. Read `author.login` from
+  `gh pr view --json author`. Compare it with `gh api user --jq .login`.
+- Audit mode keeps its own report (step 6).
 
 ## 1. Gather the change
 
-- PR metadata and diff when there is a PR; otherwise `git diff` against the merge base with the
-  default branch.
-- Commit subjects, so you can see the intended shape of the work.
-- `git diff --numstat <merge-base>`: the file count and the changed lines (adds plus deletes,
-  every file) decide the route in step 3.
+- With a PR, read the PR metadata and its diff.
+- With no PR, read `git diff` against the merge base with the default branch.
+- Read the commit subjects. They show the intended shape of the work.
+- Run `git diff --numstat <merge-base>`. The file count and the changed lines decide the route
+  in step 3. Count the adds plus the deletes in every file.
 
 ### Audit mode
 
-- Map before judging: the README, build and deploy config, the dependency list, entry points
-  (main, routes, handlers, jobs, CLI commands), and the tests.
-- State the load you assume — one person running a script, or many users and processes at
-  once — and judge scale against it.
-- Trace the main flows end to end: where data comes in, what is stored, what goes out. Read
-  those paths fully.
-- In a big tree, go deep where a mistake costs most rather than file by file, and say which
-  parts you did not read.
-- The method's intent check becomes: does the code do what the README claims?
+- Map the code before you judge it. Read the README, the build and deploy config, the
+  dependency list, the entry points and the tests.
+- Entry points are main, routes, handlers, jobs and CLI commands.
+- State the load that you assume: one person with a script, or many users and processes at once.
+  Judge scale against that load.
+- Trace the main flows from end to end. Find where data comes in, where it goes and what goes out.
+  Read those paths fully.
+- In a big tree, go deep where a mistake costs most. Do not go file by file. Say which parts you
+  did not read.
+- The intent check of the method becomes this question: does the code do what the README says?
 
 ## 2. Ground
 
-- The two grounding paths: `.agentic/context.md` (its **Review invariants**) and the path named
-  by `review:` in `.agentic/harness.yml` when set. They outrank generic advice. If neither
-  exists, say so once, review on general grounds, and offer `/init-context` to record them.
-- The language sheets, `references/<lang>.md` in this skill's directory, by the extensions in the
-  diff: `.sh .bash` → bash; `.py` → python; `.js .mjs .cjs .jsx .ts .tsx` → javascript; `.go` → go.
-  Any other extension: no sheet, practice from general knowledge, and the `Sheets:` line says
+- Read the two grounding paths. One is `.agentic/context.md` and its **Review invariants**. The
+  other is the path in `review:` of `.agentic/harness.yml`, when it is set.
+- They outrank generic advice. If neither exists, say so once and review on general grounds.
+  Offer `/init-context` to record them.
+- Load the language sheets, `references/<lang>.md` in this skill's directory, by the extensions
+  in the diff: `.sh .bash` → bash; `.py` → python; `.js .mjs .cjs .jsx .ts .tsx` → javascript;
+  `.go` → go.
+- For any other extension, there is no sheet. Use general knowledge. The `Sheets:` line says
   `none for .<ext>`.
-- `flow.models` from `.agentic/harness.yml`: `scout` (default `haiku`) and `reviewer` (default
-  `opus`).
+- Read `flow.models` from `.agentic/harness.yml`: `scout` (default `haiku`) and `reviewer`
+  (default `opus`).
 
 ## 3. Route
 
-The reviewer prompt is: the scope (a base ref for `git diff`, or the area's files and its
-dependents outside the diff), the two grounding paths, the sheet paths for its languages, on a
-re-review the prior findings copied from REVIEW.md and the focus files, and "report in the
-record grammar". Nothing else: no steps, no checklist; its definition is the method.
+The reviewer prompt has these parts, and nothing else:
+- the scope: a base ref for `git diff`, or the files of the area and its dependents outside the diff
+- the two grounding paths
+- the sheet paths for its languages
+- on a re-review, the prior findings from REVIEW.md and the focus files
+- the words "report in the record grammar"
 
-- No `Agent` tool (Codex), in or outside `/flow` → read `agents/reviewer.md` and follow it
-  yourself, area by area when wide.
-- **Not wide** (at most 8 files and 400 changed lines) → one `reviewer` on
-  `flow.models.reviewer` with that prompt. Under `/flow` always: the driver never reviews a diff
-  it wrote while it can spawn a reviewer.
-- **Wide** (more than 8 files or more than 400 changed lines) → the built-in `Explore` agent on
-  `flow.models.scout` maps the diff into areas by concern in risk order (access control and
-  tenancy, money, migrations and data, guards and hooks, parsers, then the rest), each with its
-  files, one line why, and dependents outside the diff. Then one `reviewer` per area, at most 3
-  per message, the rest in the next. Audit mode takes its areas from its map the same way.
+Give it no steps and no checklist. Its definition is the method.
+
+- With no `Agent` tool (Codex), in or outside `/flow`, read `agents/reviewer.md`. Follow it
+  yourself, area by area when the diff is wide.
+- **Not wide** (8 files or fewer and 400 changed lines or fewer) → spawn one `reviewer` on
+  `flow.models.reviewer` with that prompt.
+- Under `/flow`, always spawn the reviewer. The driver never reviews a diff that it wrote while
+  it can spawn a reviewer.
+- **Wide** (more than 8 files or more than 400 changed lines) → spawn the built-in `Explore` agent
+  on `flow.models.scout`. It maps the diff into areas by concern, in risk order.
+- The risk order is access control and tenancy, money, migrations and data, guards and hooks,
+  parsers, then the rest.
+- Each area has its files, one line about why, and its dependents outside the diff.
+- Then spawn one `reviewer` for each area. Spawn 3 at most in each message, and the rest in the
+  next one. Audit mode takes its areas from its map in the same way.
 
 ## 4. Merge
 
-Dedupe by `path:line`, keeping the highest severity. Number in severity order, blocking first;
-prior numbers stay and new findings take the next. The verdict is the worst of the parts, Lean
-is the sum, Invariants and Not covered are unions.
+- Dedupe by `path:line`. Keep the highest severity.
+- Number the findings in severity order, blocking first. Prior numbers stay. New findings take
+  the next numbers.
+- The verdict is the worst of the parts. Lean is the sum. Invariants and Not covered are unions.
 
 ## 5. Record
 
-If step 0 found an open TASK.md, write the whole file `.docs/<KEY>/REVIEW.md` in this grammar.
-If not, print the report only.
+In self mode with an open TASK.md whose `branch:` is the current branch, write the whole file `.docs/<KEY>/REVIEW.md` in this grammar.
+`<KEY>` is the key of that task. With no open task, write no file. A file there would keep stale
+statuses and could go into a commit. Teammate mode and audit mode write no file.
 
 ```
 # Review — <KEY> · round <R> · <ISO>
@@ -106,8 +125,8 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
 - 4. question · open · `path:line` — …
 ```
 
-- Severity exactly `blocking`, `should-fix`, `nit`, `question`; status exactly `open`,
-  `resolved`, `declined`; separators ` · `.
+- The severity is exactly `blocking`, `should-fix`, `nit` or `question`.
+- The status is exactly `open`, `resolved` or `declined`. The separator is ` · `.
 - If REVIEW.md exists, the new file is round R+1. Keep every prior finding under its number.
   Carry its status, or update the status on a re-review.
 - The driver that runs `/review` writes the file. A reviewer never writes it. An implementer never writes it.
@@ -119,10 +138,43 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
 
 ## 6. Report
 
+**Self mode.** With an open task, print one line, and nothing more:
+
 ```
-## <PR #n or branch> — <title>
-<one sentence: what this change does, in project terms>
-<the Scope, Invariants, Sheets and Not covered lines>
+Review: <Verdict> — blocking B · should-fix S · nits N · questions Q → .docs/<KEY>/REVIEW.md
+```
+
+The findings, the Scope, Invariants, Sheets and Not covered lines stay in REVIEW.md. The user
+reads them there and can say "fix 2 and 5".
+
+With no open task, print the same line without the arrow and the path. Then print the numbered
+findings in the record grammar. Leave out the Scope, Invariants, Sheets and Not covered lines.
+
+**Teammate mode.** Write to the author as a colleague. Explain why, and suggest a change. Do not
+give orders. Use no record grammar, no numbers and no severity words.
+
+```
+## PR #<n> — <title>
+<two or three sentences: what the change does well, what to change before merge, the verdict in plain words>
+
+`path:line`
+<the comment text, ready to post as it is>
+
+`path:line`
+<the comment text>
+```
+
+- Put the comments that block the merge first.
+- Show 3 nits at most. Start each with `nit:`. Drop the rest without a count.
+- Show a question only when you cannot understand the code without the answer.
+- If the change is clean, say so in one sentence and show no comments.
+- Do not post the comments. Posting is a separate request.
+
+**Audit mode.** Use this report:
+
+```
+## Audit — <path or repo>
+<what the code does, and the load you assumed>
 
 ### Blocking
 - 1. `path:line` — what is wrong → why it matters → suggested fix
@@ -132,20 +184,16 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
 ### Questions
 
 ### Verdict
-<Approve | Approve with comments | Request changes> — one or two sentences
-Lean: -<N> lines possible   (add this line when a finding deletes or shrinks code)
+<healthy | what to fix first>
 ```
 
-Omit empty buckets. Give every finding its record number and a `file:line`. The user can then
-say "fix 2 and 5". On a re-review, list the resolved findings by number in one line. If the
-change is clean, say so briefly. Do not invent findings.
+- Omit empty buckets. Give each finding a number and a `file:line`.
+- Report 20 findings at most, the most important first. Say how many smaller ones you left out.
 
-In audit mode, title the report `## Audit — <path or repo>`. Follow the title with what the code
-does and the load you assumed. Report 20 findings at most, the most important first. Say how many
-smaller ones you left out. The verdict is "healthy" or what to fix first.
+In every mode, do not invent findings.
 
 ## Notes
 - Severity is blast radius: cross-tenant exposure, money errors, and data loss outrank style
   every time.
 - A confident false positive costs more than a missed nit.
-- `/create-pr` runs this before its push gate, so keep the output compact.
+- `/create-pr` runs this before its push gate. It shows the one line, and the findings when no file is written.

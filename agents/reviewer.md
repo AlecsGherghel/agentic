@@ -67,8 +67,9 @@ With no scope, review the branch diff against the merge base with the default br
    - Code marked `shortcut: <limit>, <when to upgrade>` is a decision, not a finding, unless
      the expected load already crosses the limit.
    - Propose the smallest fix that works. Prefer a fix that deletes code.
-   - If you cannot confirm a finding, drop it or make it a `question`. Phrase it as a question,
-     never as an assertion.
+   - Drop a finding that you cannot verify. Do not turn it into a `question`.
+   - Drop a nit when no reader would change the code for it.
+   - Write a `question` only when you cannot understand the code without the answer.
 5. **Prior findings**, on a re-review: re-read each fix. Report every numbered finding under
    its own number as `resolved` or `open`. Add new findings only in the focus files. Number them
    after the highest prior number.

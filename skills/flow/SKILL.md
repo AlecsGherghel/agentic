@@ -218,7 +218,8 @@ log it as `- <ISO> step K/N <stage> — <result>`. K/N counts the stages of this
   output excerpt. Go to the end gate.
 - `review`, on every tier: the driver never reviews a diff that it wrote while it can spawn a
   reviewer. Without the `Agent` tool (Codex), `/review` follows the reviewer method itself.
-  - Run `/review` on the branch diff. It writes `.docs/<KEY>/REVIEW.md`.
+  - Run `/review` on the branch diff. It writes `.docs/<KEY>/REVIEW.md` and prints one line.
+    Print that line as the stage line. Read the findings from REVIEW.md.
   - Apply comment-only Lean findings in place. These are docstrings, comments that restate the
     code, banners and narration.
   - Send Blocking and should-fix findings back as a fix round.
