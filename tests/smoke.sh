@@ -408,6 +408,29 @@ ck "doubled home path is explained"       '{ node "$REPO_ROOT/lib/projects.mjs" 
 ck "missing path says so"                 '{ node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/nope" 2>&1 || true; } | grep -q "no such directory"'
 ck "non-repo path says so"                'mkdir -p "$SANDBOX/plain"; { node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/plain" 2>&1 || true; } | grep -q "not a git repo"'
 
+echo "== knowledge base index"
+kbctx() { printf '{"cwd":"%s","hook_event_name":"SessionStart"}' "$1" | bash "$REPO_ROOT/hooks/session-context.sh"; }
+KN="$SANDBOX/nokb"; git init -q -b main "$KN"
+ck "no kb gives no kb output"             'out="$(kbctx "$KN")"; case "$out" in *"on branch"*) case "$out" in *"Knowledge base"*) false ;; *) true ;; esac ;; *) false ;; esac'
+mkdir -p "$SANDBOX/.agentic/kb"; printf '# Lessons\n- a lesson (source: session, verified: 2026-11-26)\n' > "$SANDBOX/.agentic/kb/lessons.md"
+ck "a kb in HOME is not a parent kb"      'out="$(kbctx "$KN")"; case "$out" in *"Knowledge base"*) false ;; *) true ;; esac'
+rm -rf "$SANDBOX/.agentic/kb"
+KO="$SANDBOX/org"; KG="$KO/group"; KR="$KG/svc"; mkdir -p "$KR" && git init -q -b main "$KR"
+mkdir -p "$KR/.agentic/kb" "$KG/.agentic/kb" "$KO/.agentic/kb"
+printf '# Services\n- api talks to db (source: session, verified: 2026-11-26)\n\n- worker reads queue (source: session, verified: 2026-11-26)\n' > "$KR/.agentic/kb/services.md"
+printf '# Queries\n' > "$KR/.agentic/kb/queries.md"
+printf '# Runbooks\n- restart with make restart (source: Makefile:3, verified: 2026-11-26)\n' > "$KG/.agentic/kb/runbooks.md"
+printf '# Decisions\n- use one org bus (source: session, verified: 2026-11-26)\n' > "$KO/.agentic/kb/decisions.md"
+KBOUT="$(kbctx "$KR")"
+ck "kb index gives topics and fact counts" 'case "$KBOUT" in *".agentic/kb: queries 0, services 2"*) true ;; *) false ;; esac'
+ck "kb index leaves out the content"      'case "$KBOUT" in *"api talks to db"*) false ;; *) true ;; esac'
+ck "parent kb is found"                   'case "$KBOUT" in *"~/org/group/.agentic/kb: runbooks 1"*) true ;; *) false ;; esac'
+ck "only the nearest parent kb is shown"  'case "$KBOUT" in *"~/org/.agentic/kb"*|*decisions*) false ;; *) true ;; esac'
+node "$REPO_ROOT/lib/projects.mjs" init "$KR" >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" update "$KR" >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" remove "$KR" >/dev/null 2>&1
+ck "init, update and remove keep the kb"  'grep -qF "worker reads queue" "$KR/.agentic/kb/services.md" && [ -f "$KR/.agentic/kb/queries.md" ]'
+
 echo "== stop nudge is scoped to onboarded repos"
 BARE="$SANDBOX/bare-repo"; git init -q -b main "$BARE"
 ( cd "$BARE" && printf 'x\n' > f.txt && git add f.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1

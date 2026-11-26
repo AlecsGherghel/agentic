@@ -39,6 +39,31 @@ if [ -f "$ROOT/.agentic/context.md" ]; then
 Project context: .agentic/context.md is present — read it before changing code."
 fi
 
+kb_index() {
+  local f n line=""
+  for f in "$1"/*.md; do
+    [ -f "$f" ] || continue
+    n="$(grep -cvE '^(#|[[:space:]]*$)' "$f" || true)"
+    f="${f##*/}"; line="$line, ${f%.md} $n"
+  done
+  printf '%s' "${line#, }"
+}
+KB=""; IDX="$(kb_index "$ROOT/.agentic/kb")"
+[ -n "$IDX" ] && KB="
+  .agentic/kb: $IDX"
+# Stop below $HOME: ~/.agentic belongs to the harness, not to a project group.
+# git prints the resolved path, so compare it with the resolved $HOME.
+H="$(cd "$HOME" 2>/dev/null && pwd -P)"; d="${ROOT%/*}"
+while [ -n "$H" ] && [[ $d == "$H"/?* ]]; do
+  IDX="$(kb_index "$d/.agentic/kb")"
+  if [ -n "$IDX" ]; then KB="$KB
+  ~${d#"$H"}/.agentic/kb: $IDX"; break; fi
+  d="${d%/*}"
+done
+[ -n "$KB" ] && OUT="$OUT
+
+Knowledge base, topic and fact count; read a topic file when the task needs it:$KB"
+
 # settings.local.json wins over settings.json, so the first file that sets the key decides.
 for f in settings.local.json settings.json; do
   STYLE="$(jq -r '.outputStyle // empty' "$ROOT/.claude/$f" 2>/dev/null)"

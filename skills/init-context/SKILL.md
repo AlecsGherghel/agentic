@@ -15,10 +15,11 @@ never sees.
 Arguments: $ARGUMENTS — `--refresh` updates existing files, `--share` writes a
 team-visible `AGENTS.md` instead (only when the user explicitly asks).
 
-**Default mode writes exactly three paths and nothing else:**
+**Default mode writes exactly these paths and nothing else:**
 - `<repo-root>/.agentic/context.md`
 - `<repo-root>/.agentic/harness.yml`
 - `<repo-root>/CLAUDE.local.md` — one line: `@.agentic/context.md`
+- `<repo-root>/.agentic/kb/*.md` — only the files that do not exist yet
 
 Never create or edit `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or any other
 tracked file in default mode. If they already exist, read them as input and
@@ -136,6 +137,23 @@ Codex picks the same file up through the global user-level instruction to read
 `.agentic/context.md` when present. Gemini: mention that it only reads
 `GEMINI.md`, which default mode does not write.
 
+## 5a. Create the knowledge base
+
+Create `<repo-root>/.agentic/kb/` with these six files:
+`services.md`, `queries.md`, `runbooks.md`, `decisions.md`, `lessons.md`, `inbox.md`.
+
+Write one header line in each new file, for example `# Services`.
+Never overwrite or empty a kb file that exists. The user owns the kb.
+
+Each fact in the kb is one line. End it with its source and the date you verified it:
+
+```
+- <fact> (source: <session|file:line|commit>, verified: <YYYY-MM-DD>)
+```
+
+The session-start hook lists each topic and its fact count, not the content.
+It also lists the nearest parent kb below `$HOME`, for example `~/projects/<group>/.agentic/kb`.
+
 ## 6. Refreshing
 
 With `--refresh`, or when the files already exist: show a section-by-section
@@ -151,7 +169,7 @@ team. Never edit a pre-existing team `AGENTS.md` without being asked.
 
 ## 8. Report
 
-List the three paths written, the commands recorded and how each was verified,
+List the paths written and the kb files created, the commands recorded and how each was verified,
 anything left `~`, and the exclude lines added. Confirm in one sentence that
 `git status` is unchanged.
 

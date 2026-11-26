@@ -66,6 +66,9 @@ test and lint commands to `.agentic/harness.yml` and a one-screen
 `.agentic/context.md`; `agentic init` registers the repo and keeps them,
 with `.docs/` and `CLAUDE.local.md`, out of git through `.git/info/exclude`.
 The skills and hooks read them; without them the harness uses defaults.
+`/init-context` also creates a local knowledge base in `.agentic/kb/`: one
+sourced, dated fact per line in `services`, `queries`, `runbooks`,
+`decisions`, `lessons` and `inbox`. No command overwrites or deletes it.
 
 **Lean code, measured.** Growth is counted as code plus tests at half weight
 against `budget.lines`; `bin/agentic growth` prints it and `/check` reports
@@ -90,7 +93,7 @@ two guards, which a repo's own files cannot disable.
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
 | `skill-run` | after Skill, Agent, Bash, their failures, compaction | Appends `ran /<skill>`, `spawned <type>`, `compacted` and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log; `ended-red` after 3 identical failing check runs. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. |
-| `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning and the codebase map; after a compaction, the task's stage and last Log lines. |
+| `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning, the topics and fact counts of the repo's kb and the nearest parent kb below `$HOME`, and the codebase map; after a compaction, the task's stage and last Log lines. |
 | `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump, new ad-hoc `.md` docs, debugger calls on added lines, files past the brief's `sized_files`, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage, or a failed `stop_check`. |
 
 ## Measuring it
