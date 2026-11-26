@@ -56,7 +56,7 @@ all, already here, stdlib, installed dependency, minimum code), a never-cut
 list, and comment rules. The build fails if it grows past 120 lines or loses
 a never-cut phrase.
 
-**Subagents**: `reviewer`, read-only on `opus` and the one copy of the
+**Subagents**: `reviewer`, read-only on `sonnet` (`opus` for risk areas) and the one copy of the
 review method, and `implementer`, which executes one track of a plan and
 never checks, reviews or commits, and `investigator`, a read-only
 query runner that reports measured facts and the queries that worked.

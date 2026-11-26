@@ -22,7 +22,7 @@ Read `.agentic/harness.yml` (`flow:`, `check:`), `.agentic/context.md` and
 ```yaml
 flow:
   tracks: [BE, FE, INFRA, QA]
-  models: { implementer: sonnet, implementer_high: opus, reviewer: opus, scout: haiku }
+  models: { implementer: sonnet, implementer_high: opus, reviewer: sonnet, reviewer_high: opus, scout: haiku }
   stages: [implement, check, review, commit, sync, pr, ci, comments, merge]
 ```
 
@@ -198,8 +198,9 @@ log it as `- <ISO> step K/N <stage> — <result> (session <id>)`. K/N counts the
 - `implement`, standard: a `.docs/<KEY>/HANDOVER_*.md` track is ready when it is not `done` and
   every `depends_on` is `done`.
   - Spawn one `implementer` for each ready track **in a single message**, in the same tree.
-  - Use `model: flow.models.implementer_high` for `complexity: high`, else
-    `flow.models.implementer`.
+  - Use `model: flow.models.implementer_high` for `complexity: high` with a `complexity_reason:`
+    set. Else use `flow.models.implementer`.
+  - When it uses implementer_high, log `- <ISO> implement — <TRACK> on <model>: <complexity_reason>`.
   - The prompt is the HANDOVER path plus "flow mode: edit and write tests
     only; never ask; blocked with blocked_reason instead".
   - Tracks with overlapping `files:` go in separate rounds. After each round, read the

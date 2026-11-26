@@ -74,8 +74,8 @@ a plain "fix X" request.
   lists every open one, and `skill-run` also logs Agent spawns.
 - **Config**: an optional `flow:` key in `.agentic/harness.yml` sets
   `tracks` (default BE, FE, INFRA, QA), `models` (implementer `sonnet`,
-  implementer_high `opus` for `complexity: high`, reviewer `opus`, scout
-  `haiku`) and the ordered `stages` (implement, check, review, commit, sync,
+  implementer_high `opus` for `complexity: high`, reviewer `sonnet`,
+  reviewer_high `opus` for risk areas, scout `haiku`) and the ordered `stages` (implement, check, review, commit, sync,
   pr, ci, comments, merge). A `{ skill: <name> }` entry runs that skill at its
   position. Without the key the defaults apply and the brief says so.
 - **Re-entry**: `/flow` with no argument, or `/loop 10m /flow`, reads CI and

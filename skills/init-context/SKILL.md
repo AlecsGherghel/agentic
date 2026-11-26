@@ -83,7 +83,7 @@ budget:
                            # stop hook warn when a session adds more
 # flow:                    # /flow; omit for defaults
 #   tracks: [BE, FE, INFRA, QA]
-#   models: { implementer: sonnet, implementer_high: opus, reviewer: opus, scout: haiku }
+#   models: { implementer: sonnet, implementer_high: opus, reviewer: sonnet, reviewer_high: opus, scout: haiku }
 #   stages: [implement, check, review, commit, sync, pr, ci, comments, merge]
 #   # a project skill runs in place: - { skill: deploy-preview }
 sources:                   # staleness detection — file: sha256 of first 4096 bytes

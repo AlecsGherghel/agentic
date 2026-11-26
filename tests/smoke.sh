@@ -1277,6 +1277,10 @@ ck "mcp wildcard and exact grants lint"   'node "$CAP/lib/build.mjs" >/dev/null 
 awk '/^tools:/ { print "tools: mcp__*"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
 node "$CAP/lib/build.mjs" > "$SANDBOX/bare.log" 2>&1; BARERC=$?
 ck "a bare mcp__* grant fails"            '[ "$BARERC" -ne 0 ] && grep -q "lint agents/implementer.md" "$SANDBOX/bare.log"'
+awk '/^model:/ { print "model: gpt"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+node "$CAP/lib/build.mjs" > "$SANDBOX/model.log" 2>&1; MODELRC=$?
+ck "an unknown agent model fails"         '[ "$MODELRC" -ne 0 ] && grep -q "unknown model" "$SANDBOX/model.log"'
+ck "the reviewer defaults to sonnet"      'grep -q "^model: sonnet" "$REPO_ROOT/agents/reviewer.md"'
 cp "$SANDBOX/implementer.md" "$CAP/agents/implementer.md"
 for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?

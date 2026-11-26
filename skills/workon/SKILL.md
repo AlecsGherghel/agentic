@@ -147,6 +147,7 @@ Otherwise, make `<repo-root>/.docs/<KEY>/` and write these files:
   blocked_reason: null
   files: []   # path globs this track alone edits
   complexity: low   # low | high; high runs on the stronger model
+  complexity_reason: null   # one line; required when complexity is high
   updated_at: <ISO date>
   ---
   ```
@@ -167,8 +168,7 @@ Otherwise, make `<repo-root>/.docs/<KEY>/` and write these files:
     migration, auth or permissions, or input that affects security.
   - Also set it for a hook or guard that blocks actions, concurrency, or a
     path where performance is critical.
-  - Also set it when the track spans more than ~150 lines or the public
-    interface of more than one module.
+  - For `high`, write `complexity_reason:` with one line that names the risk.
   - Set all other tracks to `low`.
 
 **Epic mode**: write one `<repo-root>/.docs/<STEP_KEY>/` for each step. Each
