@@ -64,7 +64,7 @@ a human sees them, across five or six parallel projects. Each open phase's
 
 ```
 /flow drives: /workon → /implement ×N → /check → /review → /commit → /sync-branch → /create-pr …
-/workon → /implement → /check → /review → /create-pr → CI → /fix-ci · /address-review → merge
+/workon → /implement → /check → /review → /create-pr → CI → /watch → merge
               /sync-branch keeps the branch current        /handoff closes every session
 
 hooks underneath every step:
@@ -92,7 +92,7 @@ deviations, are in `git show 3defd2c:ROADMAP.md`.
   `doctor --projects`. The registry is JSON, not YAML: a zero-dependency repo
   has no YAML parser. Code never rewrites merged files; `/init-context
   --refresh` does.
-- **3 Review and the PR lifecycle** (2026-09-25). `/review`, `/fix-ci`, the
+- **3 Review and the PR lifecycle** (2026-09-25). `/review`, CI repair (now in `/watch`), the
   `reviewer` agent, and `/create-pr`'s check-and-review pre-flight.
 
 ---

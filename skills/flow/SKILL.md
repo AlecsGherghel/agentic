@@ -333,9 +333,9 @@ current branch. Never pick the `TASK.md` of a goal.
 
 Front gate: print the same brief. Its Plan gives the CI and comment state and what will run.
 What will run is the `flow.stages` entries after `pr` that are present, in order:
-- `ci` → `/fix-ci` when red.
-- `comments` → `/address-review`'s triage plan when comments are open. Its confirmation moves
-  here.
+- `ci` → `/watch` section 3 when red.
+- `comments` → `/watch` section 4, its triage plan, when comments are open. Its confirmation
+  moves here.
 - `{ skill: x }` → `/x`.
 - `merge` → a merge proposal when green and approved.
 
@@ -343,7 +343,7 @@ Nothing to do → say so.
 
 After "go":
 - Set `stage: implementing`. The middle rule applies.
-- Run those stages in order (`/address-review` through its commit).
+- Run those stages in order (`/watch` through its commit).
 - Then run `/check`. Then run `/commit` for anything not committed.
 - Then go to the end gate with `On yes:` `push <branch>` or `merge #<n>`.
 - A merge → `stage: merged`. A drop → `stage: abandoned`.

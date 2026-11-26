@@ -89,8 +89,8 @@ while IFS= read -r f; do
   case "$stage" in
     sized) [ "$tier" = quick ] && next=edit || next=/workon ;;
     planned) next=implement ;; implementing) next=check ;; checked) next=review ;;
-    reviewed) next=commit ;; committed) next=pr ;; in-pr) next=ci ;; ci-red) next=/fix-ci ;;
-    ci-green) next="comments or merge" ;; review-requested) next=/address-review ;;
+    reviewed) next=commit ;; committed) next=pr ;; in-pr) next=ci ;; ci-red) next=/watch ;;
+    ci-green) next="comments or merge" ;; review-requested) next=/watch ;;
     *) next="" ;;
   esac
   pr="$(tfield pr "$f")"; case "$pr" in ''|null|'~') pr=none ;; esac

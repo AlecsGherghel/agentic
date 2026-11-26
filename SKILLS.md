@@ -7,8 +7,8 @@ any of them as `/<name>` — in any tool, in any repo.
 Every skill follows the shared conventions in `context/AGENTS.md`, and the
 hooks in the README's [Guardrails](README.md#guardrails) hold underneath them.
 Skills grant named `gh`/`git` sub-commands only, never a blanket `git` or `gh`.
-Some are writes: `commit`, `create-pr` and `address-review` stage and commit,
-`sync-branch` rebases, `flow` switches branches and stages, `address-review`
+Some are writes: `commit`, `create-pr` and `watch` stage and commit,
+`sync-branch` rebases, `flow` switches branches and stages, `watch`
 calls `gh api`. Nothing grants a push. The build enforces both.
 
 | Skill | Does | Invoke |
@@ -18,7 +18,7 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 | [`/create-pr`](#create-pr) | Create a PR following the repo's conventions | `/create-pr [--reconfigure] [summary]` |
 | [`/new-skill`](#new-skill) | Scaffold a new skill from a questionnaire | `/new-skill [name or description]` |
 | [`/init-context`](#init-context) | Write the repo's local agent context and commands into `.agentic/` | `/init-context [--refresh] [--share]` |
-| [`/address-review`](#address-review) | Apply a PR's review comments | `/address-review [PR number/URL]` |
+| [`/watch`](#watch) | Watch open PRs, fix red CI, triage review comments | `/watch [all \| PR number/URL]` |
 | [`/handoff`](#handoff) | Write a handoff note so the next session resumes here | `/handoff` |
 | [`/check`](#check) | Run the project's checks, fix what fails, report honestly | `/check` |
 | [`/test`](#test) | Add tests covering the current diff | `/test` |
@@ -26,7 +26,6 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 | [`/review`](#review) | Read-only review of a PR or branch, or an audit of a path | `/review [PR\|repo\|path]` |
 | [`/commit`](#commit) | One clean commit per the repo's conventions | `/commit [--wip] [summary]` |
 | [`/sync-branch`](#sync-branch) | Rebase onto the default branch | `/sync-branch` |
-| [`/fix-ci`](#fix-ci) | Reproduce and fix a failing CI job locally | `/fix-ci [PR]` |
 | [`/journal`](#journal) | Append a dated entry to the repo's journal | `/journal` |
 
 ---
@@ -80,8 +79,8 @@ a plain "fix X" request.
   pr, ci, comments, merge). A `{ skill: <name> }` entry runs that skill at its
   position. Without the key the defaults apply and the brief says so.
 - **Re-entry**: `/flow` with no argument, or `/loop 10m /flow`, reads CI and
-  review state for the branch's PR and offers the stages after `pr`: `/fix-ci`,
-  `/address-review`, any configured skill, a merge.
+  review state for the branch's PR and offers the stages after `pr`: `/watch` for red CI
+  and review comments, any configured skill, a merge.
 
 ## workon
 Scope a ticket — or a plain feature description when there's no ticket — into
@@ -163,14 +162,19 @@ Write the repo's agent context into `.agentic/`, without adding a tracked file.
 - `--refresh` shows an added/changed/dropped diff before writing. `--share`
   writes a tracked `AGENTS.md` instead, only on explicit request.
 
-## address-review
-Work through a PR's review comments methodically.
+## watch
+Show the open PRs of this repo, or of every registered project with `all`.
+Each row has the CI state, the review state and a link.
 
-- Pulls review + inline comments via `gh` and triages them into a checklist.
-- **Gate 1** — confirms the plan with you before editing any code.
-- Applies the agreed changes, then commits per the repo's conventions (issue key,
-  no co-author trailer).
-- **Gate 2** — asks permission before pushing.
+- **Loop**: in Claude it calls `ScheduleWakeup` until a state changes. Then it
+  prints one digest line for each change. Other tools do one pass.
+- **Red CI**: it reads the failed job logs and reproduces the failure with the
+  project's own command. Then it fixes the cause and runs `/check`. When it
+  cannot reproduce, it names the environment difference.
+- **Review comments**: it sorts them into a plan and edits only after your yes.
+  Then it runs `/check` and commits. It posts to the PR only when you ask.
+- **Push**: it proposes the push and waits for a yes. Under `/flow` it stops
+  after the commit, and `/flow` proposes the push.
 
 ## handoff
 Close a session by writing down what the next one needs.
@@ -230,11 +234,6 @@ not push.
 Fetch, rebase onto the default branch, resolve each conflict with your
 confirmation, then run `/check`. Refuses to run on the default branch, never
 pushes, never force-pushes.
-
-## fix-ci
-Fetches the failing jobs' logs, reproduces the failure locally with the
-project's own command, fixes the cause, and stops before pushing. When it
-cannot reproduce, it names the environment difference instead of guessing.
 
 ## journal
 Appends a dated entry to `HISTORY.md` — decisions and reasons, what was

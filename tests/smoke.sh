@@ -959,7 +959,7 @@ cases = {
     "precompact": {"session_id": "sr", "cwd": fx, "hook_event_name": "PreCompact", "trigger": "auto"},
     "start-compact": {"session_id": "sc", "cwd": fx, "hook_event_name": "SessionStart", "source": "compact"},
 }
-for sid in ("s1", "s2", "s3", "s4", "s5", "sx"):
+for sid in ("s1", "s2", "s3", "s4", "s5", "sx", "sw"):
     cases[f"start-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "SessionStart"}
     cases[f"stop-{sid}"] = {"session_id": sid, "cwd": fx, "hook_event_name": "Stop", "stop_hook_active": False}
 for k, v in cases.items():
@@ -1080,6 +1080,11 @@ fctx s4 >/dev/null; : > "$FX/new-a2.txt"
 ftask committed null 2020-01-01T00:00:00Z
 FR="$(freason s4)"
 ck "task left at a gate: later session is nudged" 'case "$FR" in "Task a is at stage committed (standard tier). "*) true ;; *) false ;; esac'
+ftask ci-red 7 "$NOW"; mkdir -p "$FX/.docs/w"
+printf -- '---\nkey: w\ntier: standard\nstage: review-requested\nbranch: feat/w\npr: 8\n---\n## Log\n' > "$FX/.docs/w/TASK.md"
+WCTX="$(fctx sw)"; rm -rf "$FX/.docs/w"
+ck "red CI points at /watch"              'case "$WCTX" in *"a · standard · stage ci-red · pr 7 · next: /watch"*) true ;; *) false ;; esac'
+ck "review comments point at /watch"      'case "$WCTX" in *"w · standard · stage review-requested · pr 8 · next: /watch"*) true ;; *) false ;; esac'
 
 # Stamped at write time: on-stop and guard-ask compare updated_at to the session start.
 flog() { printf -- '---\nkey: a\ntier: standard\nstage: %s\nbranch: feat/a\npr: null\nupdated_at: %s\n---\n## Log\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$FX/.docs/a/TASK.md"; printf '%b' "$2" >> "$FX/.docs/a/TASK.md"; }
@@ -1253,6 +1258,11 @@ cp "$SANDBOX/implementer.md" "$CAP/agents/implementer.md"
 for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?
 ck "oversized conventions fail the build" '[ "$CAPRC" -ne 0 ] && grep -q "the cap is 120" "$SANDBOX/cap.log"'
+
+echo "== /watch replaces fix-ci and address-review"
+ck "the watch skill lints"                '[ -f "$CAP/dist/gemini/watch.toml" ] && ! grep -q "lint watch" "$SANDBOX/cap.log"'
+ck "the folded skills are gone"           '[ ! -e "$REPO_ROOT/skills/fix-ci" ] && [ ! -e "$REPO_ROOT/skills/address-review" ]'
+ck "no reference to the folded skills"    '! git -C "$REPO_ROOT" grep -qE "fix-ci|address-review" -- ":!tests/smoke.sh" ":!.docs"'
 
 echo "== definitions: map, duplicates, removed callers"
 DF="$SANDBOX/defs"; git init -q -b main "$DF"; mkdir -p "$DF/.agentic" "$DF/lib"

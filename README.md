@@ -25,8 +25,8 @@ Install also sets the `ste` output style in each Claude config dir.
 ## What you get
 
 **Skills**, invoked as `/<name>` in any tool: `flow`, `workon`, `implement`,
-`check`, `test`, `review`, `commit`, `sync-branch`, `create-pr`, `fix-ci`,
-`address-review`, `init-context`, `handoff`, `journal`, `new-skill`. Each one
+`check`, `test`, `review`, `commit`, `sync-branch`, `create-pr`, `watch`,
+`init-context`, `handoff`, `journal`, `new-skill`. Each one
 runs alone; [SKILLS.md](SKILLS.md) has the details.
 
 **The loop.** `/flow` drives any change: it prints a brief and waits for one
@@ -46,8 +46,7 @@ flowchart LR
   review -- "findings, ≤2 rounds" --> implement
   commit --> report(["report: yes → push or PR"])
   report -. "later: /flow again" .-> pr["PR: CI + reviews"]
-  pr -- red --> fixci["/fix-ci"] --> pr
-  pr -- comments --> address["/address-review"] --> pr
+  pr -- "red or comments" --> watch["/watch"] --> pr
   pr -- "green, approved" --> merge(["merge"])
 ```
 

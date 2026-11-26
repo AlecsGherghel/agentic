@@ -15,7 +15,7 @@ The steps are the same; see [Roles](#roles).
   install time** — the installer just creates the config/symlinks they'll read.
   Install whichever ones you use.
 - `gh` (GitHub CLI) — needed at runtime by the skills that talk to GitHub:
-  `/create-pr`, `/review`, `/address-review`, `/fix-ci` and `/workon`.
+  `/create-pr`, `/review`, `/watch` and `/workon`.
 - **python3** — the guardrail hooks use it to parse a shell command into the
   commands it would actually run. macOS ships it with the Xcode command line
   tools. Without it the guards still hold, but in a noisier mode that can ask

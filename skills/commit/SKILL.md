@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Commit staged work using this repo's conventions — issue key from the branch or config, no attribution trailers — refusing when checks are red unless explicitly overridden. Use when the user asks to commit, or when another skill such as /create-pr or /address-review commits on the user's behalf.
+description: Commit staged work using this repo's conventions — issue key from the branch or config, no attribution trailers — refusing when checks are red unless explicitly overridden. Use when the user asks to commit, or when another skill such as /create-pr or /watch commits on the user's behalf.
 argument-hint: "[--wip] [short summary]"
 allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*), Read, Grep, Glob, AskUserQuestion
 ---
