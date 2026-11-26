@@ -125,6 +125,7 @@ and time per task, about $2 per run; it refuses to spend without `--yes`.
 agentic install | uninstall [--purge] | doctor [--projects] | build | test
 agentic init [path] | update [path...] | projects | unmanage <path>
 agentic growth [base] | debt [path]
+agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
 agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 ```
 

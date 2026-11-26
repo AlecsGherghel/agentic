@@ -44,7 +44,28 @@ Overwrite the file. It holds the *current* state. It is not a log. Keep it under
 Also append the same content to
 `<repo-root>/.docs/sessions/<YYYY-MM-DD-HHMM>.md`. This keeps the history.
 
-## 3. Keep it out of git
+## 3. Feed the knowledge base
+
+Skip this step when `<repo-root>/.agentic/kb/` does not exist.
+
+Append each durable fact from this session to `<repo-root>/.agentic/kb/inbox.md`.
+A durable fact stays true after the task ends. Examples are a service name, a query, a runbook step or a decision.
+Do not add task progress. `SESSION.md` holds that.
+
+Write one fact in each line, in the kb format:
+
+```
+- <fact> (source: <session <id>|file:line|commit>, verified: <YYYY-MM-DD>)
+```
+
+- Give the source that you can show. Use `session <id>` only for a fact the user told you.
+- Do not write a key, a token, a password, an email address or a patient identifier.
+- Do not repeat a fact that a kb topic file already holds.
+- Do not edit the topic files. `/kb-tend` merges the inbox into them.
+
+Tell the user how many facts you added to the inbox.
+
+## 4. Keep it out of git
 
 Skip this when the repo already tracks `.docs/` — `git ls-files
 --error-unmatch .docs` succeeds. It committed the folder on purpose, and an
@@ -53,7 +74,7 @@ silently uncommitted. Otherwise check `<repo-root>/.git/info/exclude` for a
 `.docs/` entry and append one if missing. Never touch the tracked
 `.gitignore`.
 
-## 4. Report
+## 5. Report
 
 Tell the user that you wrote the file. Give the user the one line that resumes
 this work later:
@@ -67,7 +88,7 @@ exact conversation. Suggest a name for it with `/rename <project> <ticket>
 ## Notes
 - Overwrite `SESSION.md` every time. The dated copies under
   `.docs/sessions/` hold the history.
-- Never write anything outside `.docs/`. This is the whole footprint of this
-  skill.
+- Never write anything outside `.docs/` and `.agentic/kb/inbox.md`. This is
+  the whole footprint of this skill.
 - The stop hook asks for this once per session when files changed. If you write the
   note, the hook accepts it. If you tell the user you skip it, the hook also accepts that.

@@ -64,6 +64,19 @@ done
 
 Knowledge base, topic and fact count; read a topic file when the task needs it:$KB"
 
+# An unread inbox is the only reason to nudge a kb that was never tended:
+# a fresh kb from /init-context has nothing to tend yet.
+if [ -d "$ROOT/.agentic/kb" ]; then
+  TENDED="$(head -1 "$ROOT/.agentic/kb/.tended" 2>/dev/null | tr -d '[:space:]')"
+  WEEK_AGO="$(date -u -v-7d +%F 2>/dev/null || date -u -d '7 days ago' +%F 2>/dev/null)"
+  INBOX_N="$(grep -cvE '^(#|[[:space:]]*$)' "$ROOT/.agentic/kb/inbox.md" 2>/dev/null || true)"
+  if { [ -n "$TENDED" ] && [[ $TENDED < $WEEK_AGO ]]; } || { [ -z "$TENDED" ] && [ "${INBOX_N:-0}" -gt 0 ]; }; then
+    OUT="$OUT
+
+The kb was last tended ${TENDED:-never}, and the inbox holds ${INBOX_N:-0} fact(s). Offer to run /kb-tend in this session."
+  fi
+fi
+
 # settings.local.json wins over settings.json, so the first file that sets the key decides.
 for f in settings.local.json settings.json; do
   STYLE="$(jq -r '.outputStyle // empty' "$ROOT/.claude/$f" 2>/dev/null)"

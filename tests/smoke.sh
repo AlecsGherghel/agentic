@@ -1593,6 +1593,54 @@ for _ in $(seq 50); do
 done
 ck "on-stop indexes the transcript in the background" 'hasin "$OUT" "claude --resume $A_ID"'
 
+echo "== kb tend nudge"
+KT="$SANDBOX/kbtend"; git init -q -b main "$KT"; mkdir -p "$KT/.agentic/kb"; printf '# Inbox\n' > "$KT/.agentic/kb/inbox.md"
+kbctx "$KT" > "$SANDBOX/kt.out"
+ck "a fresh kb with an empty inbox gives no nudge" 'grep -q "on branch" "$SANDBOX/kt.out" && ! grep -q kb-tend "$SANDBOX/kt.out"'
+printf -- '- api uses port 8080 (source: session s1, verified: 2026-11-26)\n' >> "$KT/.agentic/kb/inbox.md"
+kbctx "$KT" > "$SANDBOX/kt.out"
+ck "an untended kb with inbox facts is nudged" 'grep -q "last tended never, and the inbox holds 1 fact" "$SANDBOX/kt.out" && grep -q /kb-tend "$SANDBOX/kt.out"'
+date -u +%F > "$KT/.agentic/kb/.tended"; kbctx "$KT" > "$SANDBOX/kt.out"
+ck "a kb tended today gives no nudge"     'grep -q "on branch" "$SANDBOX/kt.out" && ! grep -q kb-tend "$SANDBOX/kt.out"'
+echo 2020-01-01 > "$KT/.agentic/kb/.tended"; kbctx "$KT" > "$SANDBOX/kt.out"
+ck "a kb tended over 7 days ago is nudged" 'grep -q "last tended 2020-01-01" "$SANDBOX/kt.out"'
+
+echo "== lessons"
+LH="$SANDBOX/lh"
+mkdir -p "$LH/.claude/projects/-tmp-p1/memory" "$LH/.claude-work/projects/-tmp-p2/memory" "$LH/.claude-work/projects/-tmp-p3/memory"
+mem() { printf -- '---\nname: %s\ndescription: %s\nmetadata:\n  type: %s\n---\nbody\n' "$2" "$3" "$4" > "$1"; }
+mem "$LH/.claude/projects/-tmp-p1/memory/tests.md" tests "Always run the tests before you commit." feedback
+mem "$LH/.claude-work/projects/-tmp-p2/memory/t.md" t "run tests, before commit" feedback
+mem "$LH/.claude/projects/-tmp-p1/memory/tabs.md" tabs "Prefer tabs over spaces" feedback
+mem "$LH/.claude-work/projects/-tmp-p3/memory/tabs.md" tabs "Prefer tabs over spaces" user
+mem "$LH/.claude/projects/-tmp-p1/memory/line.md" line "Keep every commit message to one line" feedback
+mem "$LH/.claude-work/projects/-tmp-p2/memory/subject.md" subject "One line per commit message, subject only" feedback
+mem "$LH/.claude-work/projects/-tmp-p3/memory/log.md" log "Read the commit log first" feedback
+mem "$LH/.claude-work/projects/-tmp-p3/memory/body.md" body "Never keep every commit message to one line" feedback
+mem "$LH/.claude-work/projects/-tmp-p3/memory/doesnt.md" doesnt "A commit message doesn't keep to one line" feedback
+mkdir -p "$LH/r1/.agentic/kb" "$LH/r2/.agentic/kb" "$LH/r1/.docs/a" "$LH/r2/.docs/b" "$LH/r2/.docs/c" "$LH/.agentic"
+printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"}]}\n' "$LH/r1" "$LH/r2" > "$LH/.agentic/projects.json"
+printf -- '# Lessons\n- Quote every hook path (source: session, verified: 2026-11-26)\n' > "$LH/r1/.agentic/kb/lessons.md"
+printf -- '# Lessons\n- quote every hook path!\n' > "$LH/r2/.agentic/kb/lessons.md"
+printf -- '- 1. should-fix · open · `x.js:3` — Missing null check on input\n- 2. nit · open · `x.js:9` — Name the flag\n- 3. nit · open · `x.js:5` — name the flag again\n- 4. nit · open · `s.js:1` — Quote the hook path in settings\n' > "$LH/r1/.docs/a/REVIEW.md"
+printf -- '- 1. blocking · open · `y.js:9` — Missing null-check on input.\n- 2. nit · open · `y.js:2` — name the flag\n- 3. nit · open · `y.js:4` — Quote the hook path and the cache key\n' > "$LH/r2/.docs/b/REVIEW.md"
+printf -- '- 1. should-fix · fixed · `z.js:1` — missing null check on the input\n- 2. nit · open · `z.js:7` — Hash the cache key per path\n' > "$LH/r2/.docs/c/REVIEW.md"
+find "$LH" -type f -exec shasum {} + | sort > "$SANDBOX/lh.before"
+HOME="$LH" bash "$REPO_ROOT/bin/agentic" lessons > "$SANDBOX/lessons.out" 2>&1
+find "$LH" -type f -exec shasum {} + | sort > "$SANDBOX/lh.after"
+ck "lessons says matches are approximate"  'grep -q "Matches are approximate" "$SANDBOX/lessons.out"'
+ck "lessons finds a memory lesson in 2 projects" 'grep -qF "(2 projects: -tmp-p1, -tmp-p2)" "$SANDBOX/lessons.out"'
+ck "lessons finds a kb lesson in 2 projects" 'grep -qF "Quote every hook path  (2 projects: r1, r2)" "$SANDBOX/lessons.out"'
+ck "lessons groups a paraphrased lesson"   'grep -qF "Keep every commit message to one line  (2 projects: -tmp-p1, -tmp-p2)" "$SANDBOX/lessons.out"'
+ck "lessons leaves out a lesson sharing one word" '! grep -q "Read the commit log" "$SANDBOX/lessons.out"'
+ck "lessons keeps an opposite rule apart"  '! grep -q "Never keep every commit" "$SANDBOX/lessons.out"'
+ck "lessons reads doesn't as a negative"  '! grep -qF "p3/memory/doesnt.md" "$SANDBOX/lessons.out"'
+ck "lessons reads only feedback memories" '! grep -q "Prefer tabs" "$SANDBOX/lessons.out"'
+ck "lessons finds a finding in 3 reviews"  'grep -qF "Missing null check on input  (3 reviews)" "$SANDBOX/lessons.out"'
+ck "lessons counts reviews, not lines"     '! grep -qi "name the flag" "$SANDBOX/lessons.out"'
+ck "lessons does not chain A~B~C findings" '! grep -qE "Quote the hook path in settings|Hash the cache key" "$SANDBOX/lessons.out"'
+ck "lessons edits nothing"                'cmp -s "$SANDBOX/lh.before" "$SANDBOX/lh.after"'
+
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'

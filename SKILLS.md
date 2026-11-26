@@ -19,6 +19,7 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 | [`/init-context`](#init-context) | Write the repo's local agent context and commands into `.agentic/` | `/init-context [--refresh] [--share]` |
 | [`/watch`](#watch) | Watch open PRs, fix red CI, triage review comments | `/watch [all \| PR number/URL]` |
 | [`/handoff`](#handoff) | Write a handoff note so the next session resumes here | `/handoff` |
+| [`/kb-tend`](#kb-tend) | Merge the kb inbox, check facts, expire stale ones, print a digest | `/kb-tend` |
 | [`/check`](#check) | Run the project's checks, fix what fails, report honestly | `/check` |
 | [`/test`](#test) | Add tests covering the current diff | `/test` |
 | [`/implement`](#implement) | Execute one track of a `/workon` plan | `/implement [track]` |
@@ -173,8 +174,30 @@ Close a session by writing down what the next one needs.
   else.
 - The `session-context` hook feeds that note back in at the start of the next
   session, in any tool on this machine. It does **not** travel with a clone.
+- When `.agentic/kb/` exists, it also appends the session's durable facts to
+  `.agentic/kb/inbox.md`, one line each, with a source. `/kb-tend` merges them.
 - The `on-stop` hook asks for a handoff once per session when files changed.
   Writing the note satisfies it, and so does saying you are skipping it.
+
+## kb-tend
+Tends `.agentic/kb/` in the current session. It never starts a headless or
+paid run.
+
+- Removes keys, tokens, passwords, emails and patient identifiers before it
+  writes, and counts what it removed.
+- Merges `inbox.md` into the topic files and removes duplicates.
+- Checks each fact with a `file:line` or commit source against the code. It
+  expires a fact older than 90 days that it cannot check again.
+- Never deletes a fact that conflicts with the user's words. It keeps both and
+  shows the conflict.
+- Writes the date to `.agentic/kb/.tended`. The `session-context` hook offers a
+  tend again after 7 days, or when an untended kb has inbox facts.
+- Ends with a digest: what it learned, what it changed, and 1 to 3 decisions.
+
+`agentic lessons` is the cross-project half. It uses no LLM and prints
+proposals only: lessons from feedback memories and `kb/lessons.md` that two or
+more registered projects share, and `REVIEW.md` findings that repeat three or
+more times. Matches are approximate.
 
 ## check
 Run the project's own commands from `.agentic/harness.yml` — quick first, then
