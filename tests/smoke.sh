@@ -1638,6 +1638,34 @@ OUT="$(smx sessions index --rebuild)"
 ck "sessions index --rebuild indexes every transcript again" 'hasin "$OUT" "indexed 4 of 4"'
 OUT="$(smx stats)"; ck "stats survive a rebuild" 'grep -Eq "^TOTAL +4 +5 " <<<"$OUT"'
 
+echo "== session corrections"
+SC="$SANDBOX/ss-corr"; CA_ID=eeee5555-0000-4000-8000-000000000005; CB_ID=ffff6666-0000-4000-8000-000000000006
+mkdir -p "$SC/.claude/projects/-tmp-pa" "$SC/.claude-work/projects/-tmp-pa" "$SC/.claude-work/projects/-tmp-pb"
+cp "$FXS/corr-a.jsonl" "$SC/.claude/projects/-tmp-pa/$CA_ID.jsonl"
+head -n 3 "$FXS/corr-a.jsonl" > "$SC/.claude-work/projects/-tmp-pa/$CA_ID.jsonl"
+touch -t 202001010000 "$SC/.claude-work/projects/-tmp-pa/$CA_ID.jsonl"
+cp "$FXS/corr-b.jsonl" "$SC/.claude-work/projects/-tmp-pb/$CB_ID.jsonl"
+scx() { HOME="$SC" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+OUT="$(scx sessions index)"; ck "a session in two config dirs is one session" 'hasin "$OUT" "indexed 2 of 2 session(s)"'
+T1="$(scx stats | grep '^TOTAL')"
+OUT="$(scx sessions index)"; ck "a second index of a duplicated id indexes nothing" 'hasin "$OUT" "indexed 0 of"'
+T2="$(scx stats | grep '^TOTAL')"
+scx sessions index --rebuild > /dev/null
+T3="$(scx stats | grep '^TOTAL')"
+ck "TOTAL is equal after index, index again and --rebuild" '[ -n "$T1" ] && [ "$T1" = "$T2" ] && [ "$T1" = "$T3" ] && grep -Eq "^TOTAL +2 +3 " <<<"$T1"'
+HOME="$SC" node "$REPO_ROOT/lib/sessions.mjs" index "$SC/.claude-work/projects/-tmp-pa/$CA_ID.jsonl" >/dev/null 2>&1
+OUT="$(scx sessions index)"; ck "a one-transcript run keeps the merged row of a duplicated id" 'hasin "$OUT" "indexed 0 of"'
+OUT="$(scx corrections)"
+ck "a correction is stored"                'hasin "$OUT" "Why did you delete the migration file"'
+ck "a Stop hook message is not a correction" '! hasin "$OUT" "handoffword" && ! hasin "$OUT" "arrayhandoffword" && ! hasin "$OUT" "Looks good"'
+ck "a plain dont instruction is not a correction, a you-forgot prompt is" '! hasin "$OUT" "dont open the PR" && hasin "$OUT" "You forgot to run the tests"'
+ck "two paraphrases in two projects group, once per user uuid" 'hasin "$OUT" "2x  2 project(s)" && hasin "$OUT" "    pa, pb"'
+OUT="$(scx corrections --project pb --since 2026-11-25)"; ck "corrections filters by project and date" 'hasin "$OUT" "1x  1 project(s)" && ! hasin "$OUT" "    pa"'
+OUT="$(scx corrections --since 2027-01-01)"; ck "corrections with no match says so" 'hasin "$OUT" "No corrections match."'
+OUT="$(scx lessons)"
+ck "lessons shows corrections from 2 projects" 'hasin "$OUT" "From session corrections" && hasin "$OUT" "(2 corrections, 2 projects: pa, pb)"'
+ck "corrections hold no prompt beyond 300 characters" 'python3 -I -c "import sqlite3,sys; sys.exit(any(len(t) > 300 for (t,) in sqlite3.connect(sys.argv[1]).execute(\"SELECT text FROM corrections\")))" "$SC/.agentic/sessions.db"'
+
 echo "== kb tend nudge"
 KT="$SANDBOX/kbtend"; git init -q -b main "$KT"; mkdir -p "$KT/.agentic/kb"; printf '# Inbox\n' > "$KT/.agentic/kb/inbox.md"
 kbctx "$KT" > "$SANDBOX/kt.out"

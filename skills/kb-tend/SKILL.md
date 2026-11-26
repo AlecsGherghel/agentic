@@ -1,7 +1,7 @@
 ---
 name: kb-tend
 description: Tend this repo's knowledge base in .agentic/kb/ — merge the inbox into the topic files, remove duplicates, check each fact against the code, expire stale facts, remove secrets and PHI, then print a digest. Use when the session-start hook says the kb needs a tend, or when the user asks to tend, clean or update the kb.
-allowed-tools: Bash(git rev-parse:*), Bash(git log:*), Bash(git show:*), Bash(date:*), Bash(ls:*), Read, Write, Edit, Grep, Glob
+allowed-tools: Bash(git rev-parse:*), Bash(git log:*), Bash(git show:*), Bash(date:*), Bash(ls:*), Bash(agentic stats:*), Bash(agentic corrections:*), Read, Write, Edit, Grep, Glob
 ---
 
 # kb-tend
@@ -22,6 +22,7 @@ The user owns it. This skill tidies it.
 2. If `.agentic/kb/` does not exist, tell the user to run `/init-context`. Then stop.
 3. Read every topic file and `inbox.md`.
 4. Read `.agentic/context.md`, `AGENTS.md` and `CLAUDE.md` when they exist.
+5. Note the date in `.agentic/kb/.tended`. It is the last tend. Step 6 overwrites it.
 
 The user's words are these:
 - a fact with the source `user` or `session`
@@ -75,7 +76,15 @@ Delete a stale fact, unless it is the user's words. Then keep it and put it in t
 Write today's date as `YYYY-MM-DD` in `.agentic/kb/.tended`. Overwrite the file.
 The session-start hook reads this date. It asks for a tend again after 7 days.
 
-## 7. Digest
+## 7. Session signals
+
+1. Run `agentic stats --since <last tend>`. If there was no tend, leave out `--since`.
+2. Copy the top 3 lines of "Improvement areas".
+3. Run `agentic corrections --since <last tend>`. Keep the groups in 2 or more projects.
+4. If a command fails or prints nothing, write "none" for that part.
+5. Put both parts in the digest as the **Signals** line.
+
+## 8. Digest
 
 End with this digest. Keep it to one screen:
 
@@ -85,6 +94,7 @@ End with this digest. Keep it to one screen:
 **Learned:** <N> facts from the inbox. <one line for each important new fact>
 **Changed:** <N> merged, <N> re-verified, <N> expired, <N> deleted as wrong
 **Removed:** <N> keys, <N> tokens, <N> passwords, <N> emails, <N> patient identifiers, or "nothing"
+**Signals:** <top improvement areas>. <correction groups in 2 or more projects>
 
 **Decisions for you:**
 1. <a conflict with your words, the two facts and the files>
