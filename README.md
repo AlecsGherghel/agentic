@@ -26,7 +26,7 @@ Install also sets the `ste` output style in each Claude config dir.
 
 **Skills**, invoked as `/<name>` in any tool: `flow`, `workon`, `implement`,
 `check`, `test`, `review`, `commit`, `sync-branch`, `create-pr`, `watch`,
-`init-context`, `handoff`, `journal`, `new-skill`. Each one
+`init-context`, `handoff`. Each one
 runs alone; [SKILLS.md](SKILLS.md) has the details.
 
 **The loop.** `/flow` drives any change: it prints a brief and waits for one

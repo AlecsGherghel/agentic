@@ -16,7 +16,6 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 | [`/flow`](#flow) | Drive a change from brief to PR proposal through the other skills | `/flow [ticket \| "description"]` |
 | [`/workon`](#workon) | Scope a ticket (or a plain feature description) into a plan + per-track handover docs | `/workon <ISSUE_KEY_OR_URL \| "description">` |
 | [`/create-pr`](#create-pr) | Create a PR following the repo's conventions | `/create-pr [--reconfigure] [summary]` |
-| [`/new-skill`](#new-skill) | Scaffold a new skill from a questionnaire | `/new-skill [name or description]` |
 | [`/init-context`](#init-context) | Write the repo's local agent context and commands into `.agentic/` | `/init-context [--refresh] [--share]` |
 | [`/watch`](#watch) | Watch open PRs, fix red CI, triage review comments | `/watch [all \| PR number/URL]` |
 | [`/handoff`](#handoff) | Write a handoff note so the next session resumes here | `/handoff` |
@@ -26,7 +25,6 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 | [`/review`](#review) | Read-only review of a PR or branch, or an audit of a path | `/review [PR\|repo\|path]` |
 | [`/commit`](#commit) | One clean commit per the repo's conventions | `/commit [--wip] [summary]` |
 | [`/sync-branch`](#sync-branch) | Rebase onto the default branch | `/sync-branch` |
-| [`/journal`](#journal) | Append a dated entry to the repo's journal | `/journal` |
 
 ---
 
@@ -65,7 +63,7 @@ a plain "fix X" request.
   growth, an `Agents:` line, open items) and proposes the exact outbound
   action: the commits, PR title and body, or a push of the default branch, or
   a merge. It acts only on yes; `guard-outbound` still prompts at the push.
-  Then `/handoff`, and `/journal` when the repo keeps a journal.
+  Then `/handoff`.
 - **State**: `.docs/<KEY>/TASK.md` holds key, tier, stage, branch and PR plus a
   Log. A steps goal has its own `TASK.md` with a `## Steps` table; each step's
   `TASK.md` names it in `parent:`. The `session-context`, `skill-run`,
@@ -133,18 +131,6 @@ Create a pull request that follows the conventions configured for the current re
 - **Gate** — always previews and asks before pushing / opening the PR, regardless
   of the `push` setting. Under `/flow`, the end-gate report is that preview and
   its yes the approval; after opening, the PR number goes into `TASK.md`.
-
-## new-skill
-Bootstrap a new skill so you don't hand-write `SKILL.md` files.
-
-- Asks: name, description, what it does, **scope** (this project vs your global
-  library), trigger style, target tools, tracking.
-- Authors one canonical `SKILL.md`, then compiles it via `lib/build.mjs` (no
-  duplicated translation logic).
-- **Project scope** → `.claude/skills/<name>/` + `.gemini/commands/<name>.toml` in
-  the repo. Codex reads only user-level skills — use global scope (or
-  `--codex-user`, which writes `~/.codex/skills/<name>/`) for Codex coverage.
-- **Global scope** → adds it to `skills/` here and re-runs `install.sh`.
 
 ## init-context
 Write the repo's agent context into `.agentic/`, without adding a tracked file.
@@ -235,14 +221,9 @@ Fetch, rebase onto the default branch, resolve each conflict with your
 confirmation, then run `/check`. Refuses to run on the default branch, never
 pushes, never force-pushes.
 
-## journal
-Appends a dated entry to `HISTORY.md` — decisions and reasons, what was
-verified, what deviated from the plan, what is still open. Matches the file's
-existing conventions and respects whether it is tracked.
-
 ---
 
 ## Adding a skill
-Run `/new-skill`, or by hand: drop `skills/<name>/SKILL.md`, run `bin/agentic build`
+Drop `skills/<name>/SKILL.md`, run `bin/agentic build`
 (then `./install.sh` to link it into Gemini/Codex). Match the style of the existing
 skills; keep bodies tool-agnostic — the generator handles per-tool token differences.

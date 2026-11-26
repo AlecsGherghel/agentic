@@ -316,8 +316,7 @@ A question → answer it and wait here. Unrelated work → its own `/flow` run. 
 outbound. A drop → `stage: abandoned`. Record the no or the drop in the Log.
 
 After a yes, a no or a drop, and after every re-entry, run `/handoff`. Then `SESSION.md` points
-at `REPORT.md`. Run `/journal` only when `HISTORY.md`, `JOURNAL.md` or `CHANGELOG.local.md`
-exists at the repo root.
+at `REPORT.md`.
 
 ## 9. Re-entry
 

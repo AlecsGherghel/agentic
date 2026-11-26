@@ -99,7 +99,7 @@ deviations, are in `git show 3defd2c:ROADMAP.md`.
 
 ## Phase 4 — Package, measure, prune (ongoing)
 
-Status 2026-09-25: `/journal` shipped. The rest stays open on purpose —
+Status 2026-09-25: the rest stays open on purpose —
 the plugin spike would change how every skill is invoked and needs verification
 against Rover's own `create-pr` plugin before it is safe; `claude plugin eval`
 is early-access and not enabled for this account; `/skill-doctor` is a monthly
@@ -114,8 +114,6 @@ habit rather than code; Codex hook parity is blocked with 1.8.
       for `exit-scan` and `report-issue`: fold in as generic, or stay local.
 - [ ] **Evals.** `evals/<skill>/` cases for the gated skills, run with
       `claude plugin eval` once it is enabled for this account.
-- [x] **`/journal`.** Append a dated entry to `HISTORY.md` — decisions and
-      reasons, what was verified, what deviated, what is open.
 - [ ] **Codex parity.** Permission rules generated from the same sources;
       document that `agents/` has no Codex equivalent.
 - [ ] **Codex hooks** (was 1.8). **Blocked 2026-09-24: the config format is

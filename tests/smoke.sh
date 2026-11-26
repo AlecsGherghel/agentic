@@ -1290,6 +1290,8 @@ echo "== /watch replaces fix-ci and address-review"
 ck "the watch skill lints"                '[ -f "$CAP/dist/gemini/watch.toml" ] && ! grep -q "lint watch" "$SANDBOX/cap.log"'
 ck "the folded skills are gone"           '[ ! -e "$REPO_ROOT/skills/fix-ci" ] && [ ! -e "$REPO_ROOT/skills/address-review" ]'
 ck "no reference to the folded skills"    '! git -C "$REPO_ROOT" grep -qE "fix-ci|address-review" -- ":!tests/smoke.sh" ":!.docs"'
+ck "journal and new-skill are gone"       '[ ! -e "$REPO_ROOT/skills/journal" ] && [ ! -e "$REPO_ROOT/skills/new-skill" ]'
+ck "no reference to journal or new-skill" '! git -C "$REPO_ROOT" grep -qiE "journal|new-skill" -- ":!tests/smoke.sh" ":!.docs"'
 
 echo "== definitions: map, duplicates, removed callers"
 DF="$SANDBOX/defs"; git init -q -b main "$DF"; mkdir -p "$DF/.agentic" "$DF/lib"

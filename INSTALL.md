@@ -34,7 +34,7 @@ agentic doctor                   # verify everything linked (bin/agentic doctor 
 ```
 
 That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
-`/new-skill`. (Gemini may need `/commands reload`; restart Codex if it was open.)
+`/flow` and the rest. (Gemini may need `/commands reload`; restart Codex if it was open.)
 
 ## What the installer does
 
