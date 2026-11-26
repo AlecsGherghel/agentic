@@ -50,6 +50,7 @@ Count each removal by its kind. Never show the removed value, also not in the di
 ## 3. Merge the inbox
 
 1. Put each inbox fact in the topic file that fits it: `services`, `queries`, `runbooks`, `decisions` or `lessons`.
+   If that topic file does not exist, create it with one header line, for example `# Services`.
 2. If a topic file already holds the same fact, keep one line.
 3. On that line, keep both sources and the newer `verified:` date.
 4. If two facts disagree, apply section 5 (Handle a conflict).

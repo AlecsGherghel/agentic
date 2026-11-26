@@ -139,9 +139,11 @@ if comparable and _growth:
     except Exception: m = None
     try: budget = _growth.budget(root)
     except Exception: budget = None
-    # growth_flagged holds the highest multiple of the budget already crossed; an
+    # growth_flagged counts the doubled thresholds crossed (budget, 2x, 4x, ...); an
     # older session file holds True, which compares as 1.
-    level = (_growth.weighted(m) - 1) // budget if m and budget else 0
+    level, nxt = 0, budget
+    while m and budget and _growth.weighted(m) > nxt:
+        level += 1; nxt *= 2
     if level > int(b.get("growth_flagged") or 0):
         b["growth_flagged"] = level; save = True
         parts.append("{} grew code +{} −{}, tests +{} −{} across {} file(s) ({} new) since this session started: "
@@ -150,7 +152,7 @@ if comparable and _growth:
                      "again only past {} weighted lines.".format(os.path.basename(root), m["code_added"],
                                                                  m["code_removed"], m["test_added"], m["test_removed"],
                                                                  m["files"], m["new_files"], _growth.weighted(m),
-                                                                 budget, (level + 1) * budget))
+                                                                 budget, nxt))
 
 try:
     import _bloat

@@ -167,11 +167,13 @@ give orders. Use no record grammar, no numbers and no severity words.
 <the comment text>
 ```
 
-- Put the comments that block the merge first.
-- Show 3 nits at most. Start each with `nit:`. Drop the rest without a count.
+- Show 5 comments at most. Put the comments that block the merge first.
+- Show 2 nits at most, inside the 5. Start each with `nit:`. Drop the rest without a count.
 - Show a question only when you cannot understand the code without the answer.
 - If the change is clean, say so in one sentence and show no comments.
-- Do not post the comments. Posting is a separate request.
+- With AskUserQuestion, print only the summary. Then ask about each comment in turn: keep, change or drop.
+  Put its `path:line` and text in the question. Without AskUserQuestion, print the report above.
+- List the kept comments at the end. Do not post them. Posting is a separate request.
 
 **Audit mode.** Use this report:
 

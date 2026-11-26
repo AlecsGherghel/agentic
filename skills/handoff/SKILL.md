@@ -46,7 +46,8 @@ Also append the same content to
 
 ## 3. Feed the knowledge base
 
-Skip this step when `<repo-root>/.agentic/kb/` does not exist.
+Skip this step when `<repo-root>/.agentic/` does not exist.
+If `<repo-root>/.agentic/kb/` does not exist, create it with one file, `inbox.md`, that holds the line `# Inbox`.
 
 Append each durable fact from this session to `<repo-root>/.agentic/kb/inbox.md`.
 A durable fact stays true after the task ends. Examples are a service name, a query, a runbook step or a decision.

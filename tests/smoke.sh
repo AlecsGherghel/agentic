@@ -808,9 +808,11 @@ ck "growth past the budget asks once"     'grep -q "asks again only past 20 weig
 glines 18 mid.py; gstop g10 > "$SANDBOX/g10-2.out"
 ck "growth under the next threshold is quiet" '[ ! -s "$SANDBOX/g10-2.out" ]'
 glines 25 mid.py; gstop g10 > "$SANDBOX/g10-3.out"
-ck "growth past the next threshold asks again" 'grep -q "asks again only past 30 weighted lines" "$SANDBOX/g10-3.out"'
-glines 28 mid.py; gstop g10 > "$SANDBOX/g10-4.out"
-ck "and is quiet until the one after"     '[ ! -s "$SANDBOX/g10-4.out" ]'
+ck "growth past the next threshold asks again" 'grep -q "asks again only past 40 weighted lines" "$SANDBOX/g10-3.out"'
+glines 35 mid.py; gstop g10 > "$SANDBOX/g10-4.out"
+ck "and is quiet until the doubled one after" '[ ! -s "$SANDBOX/g10-4.out" ]'
+glines 45 mid.py; gstop g10 > "$SANDBOX/g10-5.out"
+ck "past the doubled threshold it asks again" 'grep -q "asks again only past 80 weighted lines" "$SANDBOX/g10-5.out"'
 rm "$GR/mid.py"
 
 GW="$SANDBOX/growsplit"; git init -q -b main "$GW"; mkdir -p "$GW/.agentic" "$GW/tests"
@@ -1297,7 +1299,7 @@ echo "== definitions: map, duplicates, removed callers"
 DF="$SANDBOX/defs"; git init -q -b main "$DF"; mkdir -p "$DF/.agentic" "$DF/lib"
 printf 'import os\n\n\ndef format_price(cents):\n    return cents\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
 printf 'from lib.money import format_price\nprint(format_price(3))\nload()\ntax_rate()\n' > "$DF/app.py"
-printf 'x = 1\n' > "$DF/lib/cart.py"; printf 'def load():\n    return 2\n' > "$DF/lib/other.py"
+printf 'x = 1\n' > "$DF/lib/cart.py"; printf 'def load():\n    return 2\n\n\nclass Command:\n    pass\n' > "$DF/lib/other.py"
 ( cd "$DF" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
 DN="$SANDBOX/defs-bare"; git init -q -b main "$DN"; cp "$DF/app.py" "$DN/"; mkdir -p "$DN/lib"; cp "$DF/lib/money.py" "$DN/lib/"
 SC="$SANDBOX/defs-check"; git init -q -b main "$SC"; mkdir -p "$SC/.agentic" "$SC/.docs"
@@ -1325,6 +1327,12 @@ printf 'class cart_total:\n    pass\n' > "$DF/lib/cart.py"
 ck "a renamed-case class is named"        'dh on-stop.sh stop | grep -q "cart_total. in lib/cart.py; .CartTotal. exists at lib/money.py:8"'
 printf 'def Load():\n    return 2\n' > "$DF/lib/cart.py"
 ck "a generic name is silent"             '! dh on-stop.sh stop | grep -q "New definition"'
+printf 'class Command:\n    pass\n' > "$DF/lib/cmd.py"
+ck "a Django Command class is silent"     '! dh on-stop.sh stop | grep -q "New definition"'
+rm "$DF/lib/cmd.py"
+mkdir -p "$DF/bots"; printf 'def apply_discount(t):\n    return t\n' > "$DF/bots/forms.py"
+ck "a match in another top folder is silent" '! dh on-stop.sh stop | grep -q "New definition"'
+rm -r "$DF/bots"
 printf 'def TaxRate():\n    return 0\n' > "$DF/lib/new.py"
 ck "an untracked file counts"             'dh on-stop.sh stop | grep -q "TaxRate. in lib/new.py; .tax_rate. exists at lib/money.py:16"'
 printf 'import os\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
@@ -1671,6 +1679,8 @@ ck "improvement areas print a rate per 100 sessions" 'hasin "$OUT" "  50  \"chec
 ck "improvement areas leave out Opus messages and stop at five" '! hasin "$OUT" "Opus messages" && ! hasin "$OUT" "Stop hook: size"'
 OUT="$(smx stats --since 2026-11-21)"
 ck "stats --since leaves out older sessions" 'grep -Eq "^TOTAL +3 " <<<"$OUT" && ! grep -Eq "^alpha " <<<"$OUT"'
+OUT="$(smx stats --since 2026-11-21T10:01)"
+ck "stats --since leaves out a session that started before it" 'grep -Eq "^TOTAL +2 " <<<"$OUT" && ! grep -Eq "^beta " <<<"$OUT" && hasin "$OUT" "started since"'
 OUT="$(smx stats --since 2026-11-22 --project gam)"
 ck "stats --project filters by cwd"       'grep -Eq "^TOTAL +2 +5 " <<<"$OUT" && ! grep -Eq "^beta " <<<"$OUT"'
 OUT="$(smx stats --since 2027-01-01)"; ck "stats with no match says so" 'hasin "$OUT" "No sessions match."'

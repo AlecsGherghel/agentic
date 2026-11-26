@@ -25,7 +25,7 @@ PATTERNS = {
 }
 GENERIC = {"main", "init", "run", "get", "set", "test", "setup", "open", "close", "read", "write", "start", "stop",
            "load", "save", "update", "create", "delete", "handle", "render", "index", "new", "call", "apply",
-           "config", "admin"}
+           "config", "admin", "command"}
 # Names shared by design: a receiver method, a method inside a Ruby class, an
 # unexported module const. In the map, never a duplicate or open-callers finding.
 METHOD = {
@@ -254,7 +254,10 @@ def duplicates(root, session_json, added, removed):
         norm = normalise(name)
         if norm in seen or generic(name) or is_test(rel):
             continue
-        hit = next((e for e in index.get(norm, []) if e[0] != rel and not e[3] and (e[0], e[2]) not in gone), None)
+        # Top folders are separate apps in a monorepo; a match across them is rarely a reuse.
+        top = os.path.dirname(rel).split("/")[0]
+        hit = next((e for e in index.get(norm, []) if e[0] != rel and not e[3] and (e[0], e[2]) not in gone
+                    and os.path.dirname(e[0]).split("/")[0] == top), None)
         if hit:
             out.append(f"New definition `{name}` in {rel}; `{hit[2]}` exists at {hit[0]}:{hit[1]}. "
                        "Lean rung 2: reuse it or say why not.")
