@@ -156,7 +156,9 @@ Then the goal becomes `merged`:
 
 `## Log` stays last. In Claude, the skill-run hook appends `ran /<skill>` and
 `spawned <type> (<model>)` lines there. On each stage change, read `TASK.md` again. Edit
-`stage:` and `updated_at:`. Append one Log line. Never write the whole file again.
+`stage:` and `updated_at:`. Append one Log line. Never write the whole file again. End that
+line with `(session ${CLAUDE_SESSION_ID})`, so `claude --resume <id>` can reopen it. Where that
+text is not a real session id, leave the suffix out.
 
 ## 6. The middle rule
 
@@ -188,7 +190,7 @@ Set the branch first:
 
 Walk `flow.stages` in order, without the skipped stages, up to the proposal of `pr`. `ci`,
 `comments` and `merge` belong to re-entry. Each stage ends with one line. Print that line and
-log it as `- <ISO> step K/N <stage> — <result>`. K/N counts the stages of this run
+log it as `- <ISO> step K/N <stage> — <result> (session <id>)`. K/N counts the stages of this run
 (`step 3/6 check — pass`).
 - `implement`, quick: edit here. Make the smallest change. Add tests for new branch logic.
   Past the quick limits, or at a design choice → finish what is safe. Add the Open item

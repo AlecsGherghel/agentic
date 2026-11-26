@@ -28,17 +28,7 @@ IMPORT="@$REPO_ROOT/context/AGENTS.md"
 
 want() { case ",$TOOLS," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
-claude_dirs() {
-  if [ -n "${AGENTIC_CLAUDE_DIRS:-}" ]; then printf '%s\n' ${AGENTIC_CLAUDE_DIRS}; return; fi
-  local d
-  for d in "$HOME/.claude" "$HOME"/.claude-*; do
-    [ -d "$d" ] || continue
-    [ -e "$d/.agentic-ignore" ] && continue
-    if [ -f "$d/settings.json" ] || [ -f "$d/.claude.json" ] || [ -d "$d/sessions" ] || [ -d "$d/projects" ]; then
-      printf '%s\n' "$d"
-    fi
-  done
-}
+. "$REPO_ROOT/lib/claude-dirs.sh"
 
 # A skills/ that is a symlink already points at another managed dir's skills;
 # that arrangement is the user's, so leave it alone.

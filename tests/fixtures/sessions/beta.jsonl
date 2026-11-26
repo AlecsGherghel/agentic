@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"Make the cache faster"},"cwd":"/tmp/beta","gitBranch":"main","sessionId":"bbbb2222-0000-4000-8000-000000000002","timestamp":"2026-11-21T10:00:00.000Z"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Write","input":{"file_path":"/tmp/beta/cache.py","content":"writtenword"}}]},"cwd":"/tmp/beta","gitBranch":"main","sessionId":"bbbb2222-0000-4000-8000-000000000002","timestamp":"2026-11-21T10:05:00.000Z"}

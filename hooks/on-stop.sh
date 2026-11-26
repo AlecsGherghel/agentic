@@ -5,6 +5,10 @@ set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled on-stop && exit 0
 
+# Detached with every stream closed, so a slow or broken index never holds the stop.
+TRANSCRIPT="$(jqr '.transcript_path')"
+[ -f "$TRANSCRIPT" ] && (node "$HOOK_DIR/../lib/sessions.mjs" index "$TRANSCRIPT" </dev/null >/dev/null 2>&1 &)
+
 [ "$(jqr '.stop_hook_active')" = "true" ] && exit 0
 [ -n "$HOOK_SESSION" ] || exit 0
 BASE="$HOME/.agentic/sessions/$HOOK_SESSION.json"

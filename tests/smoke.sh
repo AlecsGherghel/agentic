@@ -1507,6 +1507,63 @@ python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM2" add-coupon b 1 "$SANDBOX/fe
 ck "flow metrics count check.full and a reviewer spawn" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"ran_check\"] and r[\"ran_review\"] and r[\"review_rounds\"]==0 and r[\"review_findings\"]==0))" "$SANDBOX/fe/row2.json"'
 ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out" && grep -q "findings 3, blocking open 1" "$SANDBOX/fe/an.out"'
 
+echo "== session search"
+SS="$SANDBOX/ss"; FXS="$REPO_ROOT/tests/fixtures/sessions"
+A_ID=aaaa1111-0000-4000-8000-000000000001; B_ID=bbbb2222-0000-4000-8000-000000000002
+mkdir -p "$SS/.claude/projects/-tmp-alpha" "$SS/.claude-work/projects/-tmp-beta"
+cp "$FXS/alpha.jsonl" "$SS/.claude/projects/-tmp-alpha/$A_ID.jsonl"
+cp "$FXS/beta.jsonl" "$SS/.claude-work/projects/-tmp-beta/$B_ID.jsonl"
+sx() { HOME="$SS" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+has() { grep -qF -- "$2" <<<"$1"; }
+OUT="$(sx sessions index)"
+ck "sessions index reads every config dir" 'has "$OUT" "indexed 2 of 2 session(s)"'
+OUT="$(sx sessions index)"
+ck "sessions index skips unchanged files"  'has "$OUT" "indexed 0 of 2 session(s)"'
+touch -t 202701010000 "$SS/.claude-work/projects/-tmp-beta/$B_ID.jsonl"
+OUT="$(sx sessions index)"
+ck "sessions index redoes a changed file"  'has "$OUT" "indexed 1 of 2 session(s)"'
+OUT="$(sx find login redirect)"
+ck "find prints date, project and the /rename title" 'has "$OUT" "2026-11-20  alpha  Login redirect work"'
+ck "find resumes ~/.claude with no CLAUDE_CONFIG_DIR" 'has "$OUT" "  cd /tmp/alpha && claude --resume $A_ID"'
+ck "find leaves out a session that does not match" '! has "$OUT" "$B_ID"'
+OUT="$(sx find ABC-42)"; ck "find matches a ticket key" 'has "$OUT" "$A_ID"'
+OUT="$(sx find login.js)"; ck "find matches an edited file" 'has "$OUT" "$A_ID"'
+OUT="$(sx find github.com/o/r/pull/7)"; ck "find matches a PR URL" 'has "$OUT" "$A_ID"'
+OUT="$(sx find cache)"
+ck "find resumes in the session's config dir" 'has "$OUT" "CLAUDE_CONFIG_DIR=$SS/.claude-work claude --resume $B_ID"'
+ck "find labels an untitled session by its first prompt" 'has "$OUT" "beta  Make the cache faster"'
+OUT="$(sx find toolresultword)"; ck "tool output is not indexed" 'has "$OUT" "No sessions match."'
+OUT="$(sx find oldword)"; ck "edit contents are not indexed" 'has "$OUT" "No sessions match."'
+OUT="$(sx find caveatword)"; ck "prompts that start with < are not indexed" 'has "$OUT" "No sessions match."'
+OUT="$(sx find metaword)"; ck "meta prompts are not indexed" 'has "$OUT" "No sessions match."'
+OUT="$(sx find summaryword)"; ck "compact summaries are not indexed" 'has "$OUT" "No sessions match."'
+OUT="$(sx find arrayword)"; ck "text blocks in a prompt array are indexed" 'has "$OUT" "$A_ID"'
+OUT="$(sx find reminderword)"; ck "tags in a prompt array are not indexed" 'has "$OUT" "No sessions match."'
+OUT="$(sx find nestedresultword)"; ck "tool results in a prompt array are not indexed" 'has "$OUT" "No sessions match."'
+OUT="$(sx find github.com/o/r/pull/9)"; ck "find matches a pr-link record" 'has "$OUT" "$A_ID"'
+rm "$SS/.claude-work/projects/-tmp-beta/$B_ID.jsonl"
+OUT="$(sx sessions index)"
+ck "sessions index drops a deleted transcript" 'has "$OUT" "dropped 1 deleted"'
+OUT="$(sx find cache)"; ck "find leaves out a deleted session" 'has "$OUT" "No sessions match."'
+OUT="$(HOME="$SANDBOX/ss-none" bash "$REPO_ROOT/bin/agentic" find x 2>&1)"; RC=$?
+ck "find with no index says how to build one" '[ "$RC" = 1 ] && has "$OUT" "agentic sessions index"'
+SL="$SANDBOX/ss-like"; mkdir -p "$SL/.claude/projects/-tmp-alpha"
+cp "$FXS/alpha.jsonl" "$SL/.claude/projects/-tmp-alpha/$A_ID.jsonl"
+OUT="$(AGENTIC_NO_FTS5=1 HOME="$SL" bash "$REPO_ROOT/bin/agentic" sessions index 2>&1)"
+ck "no FTS5 is said once"                  '[ "$(grep -c "falls back to LIKE" <<<"$OUT")" = 1 ] && has "$OUT" "indexed 1 of 1"'
+OUT="$(AGENTIC_NO_FTS5=1 HOME="$SL" bash "$REPO_ROOT/bin/agentic" find redirect ABC-42 2>&1)"
+ck "LIKE fallback finds the session"       'has "$OUT" "claude --resume $A_ID"'
+SH="$SANDBOX/ss-stop"; mkdir -p "$SH/.claude/projects/-tmp-alpha"
+cp "$FXS/alpha.jsonl" "$SH/.claude/projects/-tmp-alpha/$A_ID.jsonl"
+printf '{"session_id":"%s","transcript_path":"%s","cwd":"/tmp/alpha"}' "$A_ID" "$SH/.claude/projects/-tmp-alpha/$A_ID.jsonl" > "$SANDBOX/ss-stop.json"
+OUT="$(HOME="$SH" bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/ss-stop.json")"; RC=$?
+ck "on-stop stays silent while it indexes" '[ "$RC" = 0 ] && [ -z "$OUT" ]'
+for _ in $(seq 50); do
+  OUT="$(HOME="$SH" bash "$REPO_ROOT/bin/agentic" find redirect 2>&1)"
+  has "$OUT" "$A_ID" && break; sleep 0.1
+done
+ck "on-stop indexes the transcript in the background" 'has "$OUT" "claude --resume $A_ID"'
+
 echo "== degraded mode (python3 unavailable)"
 nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'
