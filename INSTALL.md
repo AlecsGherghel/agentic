@@ -132,6 +132,13 @@ project skills, MCP config, permission lists, and every tracked file are never
 touched. `bin/agentic unmanage <path>` stops managing a project without
 deleting anything of yours.
 
+The hooks read a trusted copy of `harness.yml` from `~/.agentic/trusted/`.
+`init` and `update` make it when none exists, and never replace it. After a
+change to `harness.yml`, run `bin/agentic trust` in the project. It prints the
+diff and then trusts the new file. Until then the hooks use the old copy.
+`stop_check` runs `check.quick` without a shell. Put a command with shell
+operators in a script.
+
 ## Roles
 
 - **Maintainer machine** (where you write skills): edit under `skills/`, then

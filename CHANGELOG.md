@@ -5,6 +5,11 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v2.0.0 (not released yet)
+- Each final message starts with `ASK: <what the session needs>`, or `ASK: none`. The `/flow` brief and report start with it.
+- Add the `ask-status` hook: in Rex, a session shows its ask as a `blocked` status record until the next prompt.
+- The hooks read a trusted copy of `.agentic/harness.yml`. Run `agentic trust` after a change to the file.
+
 ## v1.1.0
 - Add `agentic release <version>`: tag HEAD, move `~/.agentic/release` to the tag, install from it.
 - Add `agentic rollback [version]`: move `~/.agentic/release` to the version before, or to the one you name, and install from it.

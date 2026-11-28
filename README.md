@@ -70,6 +70,13 @@ The skills and hooks read them; without them the harness uses defaults.
 sourced, dated fact per line in `services`, `queries`, `runbooks`,
 `decisions`, `lessons` and `inbox`. No command overwrites or deletes it.
 
+**Trusted harness.** The hooks read a trusted copy of `harness.yml` in
+`~/.agentic/trusted/`, not the live file. `agentic init` and `update` make
+the copy once. After you or `/init-context` change the file, run
+`agentic trust` to see the diff and accept it. Until then the hooks use the
+old copy and say so. `stop_check` runs `check.quick` without a shell, so put
+a command with pipes or `&&` in a script.
+
 **Lean code, measured.** Growth is counted as code plus tests at half weight
 against `budget.lines`; `bin/agentic growth` prints it and `/check` reports
 it. Sessions in a managed repo start with a map of the definitions that
@@ -152,7 +159,7 @@ and time per task, about $2 per run; it refuses to spend without `--yes`.
 ```
 agentic install [--dev] | uninstall [--purge] | doctor [--projects] | build | test
 agentic release <version> | rollback [version] | version
-agentic init [path] | update [path...] | projects | unmanage <path>
+agentic init [path] | update [path...] | projects | unmanage <path> | trust [path]
 agentic growth [base] | debt [path]
 agentic sessions index [--rebuild] | find [--kb] <query> | stats [--since <date>] [--project <substr>]
 agentic corrections [--since <date>] [--project <substr>]

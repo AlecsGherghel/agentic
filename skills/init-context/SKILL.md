@@ -94,6 +94,10 @@ review: .agentic/review.md # optional, project invariants for /review
 Use `~` for anything the project genuinely does not have. An honest gap beats
 an invented command.
 
+Each time you write `harness.yml`, on a first run or a refresh, tell the user to
+run `agentic trust`. The hooks read the trusted copy until then. Do not run it
+yourself.
+
 ## 4. Write `.agentic/context.md`
 
 Aim for one screen. Every factual line names where it came from, so a reader

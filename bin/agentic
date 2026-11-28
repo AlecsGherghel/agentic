@@ -20,6 +20,7 @@ case "${1:-help}" in
   update)    node "$REPO_ROOT/lib/projects.mjs" update "${@:2}" ;;
   projects)  node "$REPO_ROOT/lib/projects.mjs" list ;;
   unmanage)  node "$REPO_ROOT/lib/projects.mjs" remove "${@:2}" ;;
+  trust)     node "$REPO_ROOT/lib/projects.mjs" trust "${@:2}" ;;
   growth)    root="$(git rev-parse --show-toplevel)" || exit 1
              python3 "$REPO_ROOT/hooks/_growth.py" "$root" "${@:2}" ;;
   debt)      node "$REPO_ROOT/lib/debt.mjs" "${@:2}" ;;
@@ -54,6 +55,7 @@ usage: agentic <command>
                        (--dry-run to preview, --only=shim,exclude,agentic)
   projects             list registered projects
   unmanage <path>      stop managing a project, leaving its files in place
+  trust [path]         show the harness.yml diff, then make it the copy the hooks read
   growth [base]        code and test lines added since base (merge base by default); exit 2 over budget.lines
   debt [path]          list shortcut: markers, flagging any with no upgrade trigger
   ste <file>... | -    STE pass rate of prose; a .jsonl file is read as a Claude transcript
