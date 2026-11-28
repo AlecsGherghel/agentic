@@ -5,7 +5,7 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
-## v1.1.0 (not released yet)
+## v1.1.0
 - Add `agentic release <version>`: tag HEAD, move `~/.agentic/release` to the tag, install from it.
 - Add `agentic rollback [version]`: move `~/.agentic/release` to the version before, or to the one you name, and install from it.
 - Add `agentic version`: print the live version. `agentic doctor` prints it on a `Version:` line.
