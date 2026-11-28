@@ -9,6 +9,7 @@ Version rule:
 - Each final message starts with `ASK: <what the session needs>`, or `ASK: none`. The `/flow` brief and report start with it.
 - Add the `ask-status` hook: in Rex, a session shows its ask as a `blocked` status record until the next prompt.
 - The hooks read a trusted copy of `.agentic/harness.yml`. Run `agentic trust` after a change to the file.
+- Add `gates:` modes (`ask`, `task`, `off`) for push, PR and comment: `/flow` sends them in the run, and the report lists each one.
 
 ## v1.1.0
 - Add `agentic release <version>`: tag HEAD, move `~/.agentic/release` to the tag, install from it.

@@ -51,7 +51,7 @@ flowchart LR
 ```
 
 **Conventions** in `context/AGENTS.md`, loaded by every tool: commit and PR
-shape, outbound actions always confirmed, the lean-code ladder (needed at
+shape, outbound actions confirmed (or covered by a gate mode), the lean-code ladder (needed at
 all, already here, stdlib, installed dependency, minimum code), a never-cut
 list, and comment rules. The build fails if it grows past 120 lines or loses
 a never-cut phrase.
@@ -77,6 +77,34 @@ the copy once. After you or `/init-context` change the file, run
 old copy and say so. `stop_check` runs `check.quick` without a shell, so put
 a command with pipes or `&&` in a script.
 
+**Gate modes.** A `gates:` block in `harness.yml` sets a mode for each
+outbound action of a `/flow` task:
+
+```yaml
+gates:
+  push: task      # ask | task | off
+  pr: task
+  comment: ask
+```
+
+- `ask` is the default. The hook asks, as before.
+- `task`: the hook passes the action when the `go:` line of `TASK.md` names it.
+  `/flow` writes that line at the go.
+- `off`: the hook passes the action with no `go:` line.
+- Only Claude has the hooks. In other tools, every mode is `ask`.
+
+Both `task` and `off` pass only in an open `/flow` task, with a check and a
+review after the last implement, and no open Blocking finding. Each pass adds
+a `gate —` line to the task Log, and the `/flow` report lists it. These rules
+are fixed:
+- A merge and an MCP message always ask.
+- A force push, a tag push, `--all`, `--mirror`, a delete, or a push of
+  another branch always asks or is denied.
+- A tracked `harness.yml` or a missing trusted copy gives `ask`.
+
+A mode change counts only after `agentic trust`. `agentic doctor --projects`
+prints the modes of each project.
+
 **Lean code, measured.** Growth is counted as code plus tests at half weight
 against `budget.lines`; `bin/agentic growth` prints it and `/check` reports
 it. Sessions in a managed repo start with a map of the definitions that
@@ -93,7 +121,7 @@ two guards, which a repo's own files cannot disable.
 
 | Hook | Runs on | What it does |
 |---|---|---|
-| `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. |
+| `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. A push, a PR or a comment passes when its gate mode allows it. |
 | `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, and the repo's `protected` globs. Shell writes bypass it. |

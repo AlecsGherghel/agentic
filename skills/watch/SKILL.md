@@ -122,12 +122,16 @@ Do not post to the PR unless the user asks for it in this session. For a reply o
 summary comment, propose the exact text. Get a yes. Then run `gh pr comment <pr> -R <owner>/<repo> --body ...`.
 Never post before the push. Resolve threads through the GraphQL API only if the user asks.
 
+Inside a `/flow` task, do not post. Put each reply text in the triage plan. `/flow` posts them
+after its push.
+
 ## 5. Propose the push
 
 Show the branch and the new commits. Ask for an explicit yes. Push to the PR branch only
 after the yes. If the user says no, keep the commits local and say so.
 
-When `/flow` runs section 3 or 4, stop after the commit. `/flow` proposes the push at its end gate.
+When `/flow` runs section 3 or 4, stop after the commit. `/flow` pushes per its gate mode, or
+proposes the push at its end gate.
 
 The `guard-outbound` hook also stops a push or a post for a prompt. That prompt is a backstop.
 It is not a yes that you already have.

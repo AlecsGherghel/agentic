@@ -14,15 +14,15 @@
 
 ## Outbound actions — always confirm
 Anything that leaves this machine needs an explicit yes **in the current
-session**, in every permission mode, including auto mode:
-- GitHub/GitLab writes: PR or issue comments, reviews, merges, closes, edits,
-  creating PRs or issues, writing API calls, releases.
-- `git push` in any form.
-- Messages sent through a connected tool: Slack, email, and similar.
-
+session**, in every permission mode, including auto mode: GitHub/GitLab writes
+(comments, reviews, merges, closes, edits, new PRs or issues, API writes,
+releases), `git push` in any form, and messages through Slack, email and such.
 Propose the exact target and text, wait for a yes, then act. A permission
-prompt appearing is a backstop, not the approval itself. Reading is always
-fine: `gh pr view`, `gh pr diff`, `gh issue view`, `git status`, `git log`.
+prompt is a backstop, not the approval. Reads need no yes: `gh pr view`, `git log`.
+
+One exception, in Claude only: in a `/flow` task, a `gates:` mode of `task` or
+`off` (default `ask`) in the local `harness.yml` covers a push, a PR or a comment.
+The guard hooks decide, and the report lists each one. A merge and a message always need a yes.
 
 ## Project context
 When a repo contains `.agentic/context.md`, read it before changing code — it

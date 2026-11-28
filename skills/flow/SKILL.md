@@ -29,6 +29,11 @@ flow:
 A model that the Agent tool rejects → the default of that role, plus an Open item. `<remote>` is
 `create-pr.local.yml`'s `remote`, else `origin`.
 
+Read the gate modes of `push`, `pr` and `comment`. Use the `gates:` line of
+`bin/agentic doctor --projects`, else the `gates:` block of `.agentic/harness.yml`. A mode is
+`ask`, `task` or `off`. An absent block, action or mode is `ask`. The hooks read the trusted copy,
+so their decision wins. Only Claude has the hooks. In other tools, every mode is `ask`.
+
 ## 2. Detect the setup
 
 Put each stage that cannot apply on the brief's `Skipped:` line, with the reason:
@@ -92,6 +97,7 @@ Tracks: <one line for each track: TRACK → model, files it owns>   (standard/st
 Steps: <N steps, one PR each. This run does step K: <key> — why>   (steps)
 Stages: <the stages that will run>
 Skipped: <stage — why, for example no remote>
+Gates: push <mode>, pr <mode>, comment <mode>
 I do not ask again until the report. I commit as I go.
 Permission mode: <mode>. In default mode, tool prompts can still appear. Mode acceptEdits or auto gives an uninterrupted run. I never change settings.
 ```
@@ -104,6 +110,7 @@ ASK: say go, or change the brief
 ## /flow brief — <KEY> · quick — <the change, in one line> (<files>; branch <branch>; key <commit key|none>)
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
 Stages: <the stages that will run>. Skipped: <stage — why>. Config: <harness.yml|defaults>.
+Gates: push <mode>, pr <mode>, comment <mode>
 I ask nothing until the report. I commit as I go.
 Permission mode: <mode>. In default mode, tool prompts can still appear. I never change settings.
 ```
@@ -111,6 +118,8 @@ Permission mode: <mode>. In default mode, tool prompts can still appear. I never
 - `Plan` also carries the branch, the commit key and "config: defaults".
 - `Tracks` marks the tracks that run in turn because their `files:` overlap.
 - The permission mode comes from the session context, else `unknown`.
+- `Gates` shows the modes from section 1. With `task` or `off`, the run sends that action
+  without its own yes. The go approves this. In other tools, print `Gates: ask (no hook)`.
 - Steps: the goal's `TASK.md` has `tier: steps`, `branch: null`, `step:` and `## Steps`.
   The step's `.docs/<STEP_KEY>/TASK.md` (`tier: standard`, `parent: <KEY>`) gives the brief its
   key and tracks.
@@ -122,12 +131,19 @@ Permission mode: <mode>. In default mode, tool prompts can still appear. I never
   step. Or offer to file tickets, with each title and body in the brief. Tickets are outbound,
   so they need this yes.
 
-Edits → apply them, print the brief again, and wait again. A no → `stage: abandoned`. "go" or
-any clear yes → every tier sets `stage: implementing` before any edit. Then it enters the
-middle.
+Read the reply:
+- "go" or any clear yes is a go.
+- A yes with a small change ("go, but change X") is also a go. Apply the change. Log
+  `go — with change: <one line>`. Continue.
+- Changes and no yes → apply them, print the brief again, and wait again.
+- A no → `stage: abandoned`.
+
+At the go, write `go: <actions>` into the frontmatter, with each action whose mode is `task`
+(`go: push pr`). Omit the line when no mode is `task`. Then every tier sets
+`stage: implementing` before any edit. Then it enters the middle.
 
 `TASK.md` holds plain values and no inline comments. `sized_files` is the scout's file count.
-Omit that key when you skip the scout. Every `<ISO>`, and every timestamp that this skill
+Omit that key when you skip the scout. `go:` holds action names only, separated by spaces. Every `<ISO>`, and every timestamp that this skill
 writes, is `date -u +%Y-%m-%dT%H:%M:%SZ` at that moment. These are the stages. In Claude, on-stop
 blocks any other value:
 `sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned`
@@ -141,6 +157,7 @@ pr: null
 parent: null
 step: null
 sized_files: <N>
+go: <actions>
 updated_at: <ISO>
 ---
 ## Log
@@ -169,15 +186,17 @@ From the yes to the report, these rules apply:
 - Ask no questions.
 - Do not weaken tests.
 - Do not edit settings or permissions.
-- Send nothing outbound.
+- Send only what a gate mode of `task` or `off` covers. The hooks decide.
+- Never answer a hook ask for the user. That action waits for the end gate.
 - A question from a skill or a subagent takes the plan's default, or it becomes an Open item.
 
 In Claude, hooks enforce these rules:
 - guard-ask refuses questions while the stage is implementing, checked or reviewed.
 - protect-files holds settings.
-- guard-outbound holds outbound actions.
+- guard-outbound holds outbound actions. A gate that passes writes a `gate —` line to the Log.
 
-In other tools, the skill enforces them. Print one line for each stage. Show raw output only for
+In other tools, the skill enforces them. No hook decides a gate there, so every outbound action
+waits for the end gate. Print one line for each stage. Show raw output only for
 a failure, and only in `REPORT.md`. Commits are allowed. A blocked track does not stop the
 others.
 
@@ -259,7 +278,15 @@ log it as `- <ISO> step K/N <stage> — <result> (session <id>)`. K/N counts the
   - Else run `/sync-branch`. At a conflict, it takes its stop path. Add the Open item "run
     /sync-branch", and set `On yes: nothing`.
   - `stage:` stays `committed`.
-- `pr`: do not run `/create-pr` yet. Its preview is the end-gate proposal.
+- The push, after `commit` and `sync` (no stage of its own): in Claude, do it only when the mode
+  of `push` is `task` or `off`, and `sync` hit no conflict. In other tools, skip it.
+  - On a task branch, run `git push -u <remote> <branch>`. On the default branch, run
+    `git push <remote> <default>`.
+  - Ask nothing. The hook decides. If the hook asks, do not retry. The push goes to the end gate.
+  - Print and log `push — <ran|waits for the end gate>`. Do not change `stage:` yet.
+- `pr`: in Claude, the push ran, and the mode of `pr` is `task` or `off` → run `/create-pr "<summary>"`.
+  The hook decides. If the hook asks, the PR goes to the end gate. Otherwise do not run
+  `/create-pr` yet. Its preview is the end-gate proposal.
 - `{ skill: <name> }`: run `/<name>`. Put its result line in the report. Do not change
   `stage:`. Log `ran /<name> — <result>`. Not installed → Open item.
 
@@ -284,16 +311,23 @@ Review: <REVIEW.md verdict>
 - Lean: <"−N lines possible">
 Agents:
 - <one line for each spawned Log line: type (model)>   (or "none")
+Outbound without its own yes:
+- <one line for each `gate —` Log line: action, mode, command>   (or "none")
 Growth: <lines added/removed, new files, new dependencies with the reason given, new `shortcut:` markers on the changed paths>
 Open items:
 - <one item for each blocked track (with reason), default taken, or anything skipped>
-On yes: <push <branch> to <remote>, open PR against <base> | push <default> | merge #<n> | nothing>
+On yes: <push <branch> to <remote>, open PR against <base> | push <default> | post <n> comments | merge #<n> | nothing>
         <each commit to push>
+        <each comment to post: thread and exact text>
         <PR title and full body>
         <draft, labels and reviewers, when set>
 ```
 
 - The ask is `none` when `On yes` is `nothing` and no Open item needs an answer.
+- `On yes` holds only what is still to send. A gate that passed removes its action from it.
+  When nothing is left, it is `nothing`.
+- The push ran in the run → set `stage: merged` on the default branch. On a task branch,
+  `/create-pr` sets `stage: in-pr`. Without a PR, the stage stays `committed`.
 - `What changed`: `git diff --numstat <merge-base>`, grouped by `files:`.
 - `Growth`: `/check`'s Growth line plus the `bin/agentic debt` markers. Without `bin/agentic`,
   use `agentic debt` when it is on PATH. Else use none. Keep only rows whose file is in
@@ -307,7 +341,8 @@ On yes: <push <branch> to <remote>, open PR against <base> | push <default> | me
 
 On yes: run `/create-pr "<summary>"`. On the default branch, push `<default>` to `<remote>`
 instead (not pre-granted). Then set `stage: merged`. Say that `guard-outbound` still prompts at
-the push, as the backstop for this decision.
+the push, as the backstop for this decision, when no gate mode covers it. For
+`post <n> comments`, run `gh pr comment <n> --body <text>` for each comment, after the push.
 
 A request for more work on this task is the front-gate yes for that delta:
 - Set `stage: implementing`. Log `more work — <one line>`. Add it to `What you asked`.
@@ -352,5 +387,12 @@ After "go":
 - Set `stage: implementing`. The middle rule applies.
 - Run those stages in order (`/watch` through its commit).
 - Then run `/check`. Then run `/commit` for anything not committed.
-- Then go to the end gate with `On yes:` `push <branch>` or `merge #<n>`.
+- Then set `stage: committed`, or `stage: in-pr` when `pr:` is set. The gate passes only from
+  these stages.
+- Then push as section 7 does, by the mode of `push`.
+- Then post the replies that the triage plan holds, only after the push ran. In Claude, with
+  the mode of `comment` at `task` or `off`, run `gh pr comment <n> --body <text>`.
+  Use no `-R` and no URL, because the hook asks for those. If the hook asks, do not retry.
+- Then go to the end gate with `On yes:` `push <branch>`, `post <n> comments`, `merge #<n>` or
+  `nothing`. A held comment goes in `post <n> comments`. A merge always waits for this yes.
 - A merge → `stage: merged`. A drop → `stage: abandoned`.

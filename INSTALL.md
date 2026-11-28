@@ -139,6 +139,9 @@ diff and then trusts the new file. Until then the hooks use the old copy.
 `stop_check` runs `check.quick` without a shell. Put a command with shell
 operators in a script.
 
+For the `gates:` modes of a `/flow` task, see Gate modes in [README.md](README.md#what-you-get).
+A mode change counts only after `bin/agentic trust`.
+
 ## Roles
 
 - **Maintainer machine** (where you write skills): edit under `skills/`, then

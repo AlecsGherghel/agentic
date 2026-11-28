@@ -110,6 +110,10 @@ Before a step that leaves this machine, show a preview and get explicit permissi
 
 **Always ask before a push, whatever the `push` value is.**
 
+The one exception is in Claude, in a `/flow` task on this branch. The project's gate mode for
+the action (`push` or `pr`) can be `task` or `off`. Then do not ask for that action. Run the
+command, and let the hook decide. If the hook asks, stop. The action waits for the `/flow` end gate.
+
 The preview shows:
 - the branch, the commits to push, and the target base branch.
 - the PR title and body, plus draft / labels / reviewers.
@@ -118,7 +122,7 @@ The preview shows:
 preview, and the yes is the approval. Do not ask again. A `TASK.md` alone never counts as
 approval.
 
-Only after the user approves:
+Only after the user approves, or a gate mode covers the action:
 - When `push` is true, push the branch to `remote`, setting upstream if needed.
 - Open the PR with the configured `tool`:
   - `gh` → `gh pr create --base <base> --title <title> --body <body>` plus
