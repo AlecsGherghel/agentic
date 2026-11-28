@@ -1781,6 +1781,73 @@ ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-com
 ck "git guard holds"                      'nop guard-git.sh p1-reset.json | grep -q deny'
 ck "reads stay silent"                    '[ -z "$(nop guard-git.sh p1-gitstatus.json)" ]'
 
+echo "== release"
+# A copy, so the suite never releases the real repo; its smoke.sh is a stub
+# because release runs the suite.
+SRC="$SANDBOX/agentic-src"; REL="$HOME/.agentic/release"; A="$SRC/bin/agentic"
+git -C "$REPO_ROOT" ls-files -co --exclude-standard -z | while IFS= read -r -d '' f; do
+  [ -e "$REPO_ROOT/$f" ] || [ -L "$REPO_ROOT/$f" ] || continue
+  mkdir -p "$SRC/$(dirname "$f")"; cp -pP "$REPO_ROOT/$f" "$SRC/$f"
+done
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SRC/tests/smoke.sh"
+echo v1 > "$SRC/skills/review/smoke-marker.txt"
+commit_src() { ( cd "$SRC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm "$1" ) >/dev/null 2>&1; }
+git init -q -b main "$SRC"; commit_src init
+in_rel() { case "$(readlink "$1")" in "$REL"/*) return 0 ;; esac; return 1; }
+marker() { cat "$SANDBOX/$1/skills/review/smoke-marker.txt" 2>/dev/null; }
+bash "$A" release 1.0 > "$SANDBOX/rel-bad.log" 2>&1; rc=$?
+ck "release rejects a bad version"        '[ "$rc" != 0 ] && [ -z "$(git -C "$SRC" tag)" ]'
+bash "$A" release v0.1.0 > "$SANDBOX/rel1.log" 2>&1; rc=$?
+ck "release tags and makes the worktree"  '[ "$rc" = 0 ] && git -C "$SRC" rev-parse -q --verify refs/tags/v0.1.0 >/dev/null && git -C "$SRC" worktree list --porcelain | grep -q "^worktree .*/.agentic/release$" && [ "$(git -C "$REL" describe --tags --exact-match)" = v0.1.0 ]'
+ck "skill links resolve into the release" 'in_rel "$SANDBOX/.claude/skills/review" && in_rel "$SANDBOX/.claude-work/skills/review"'
+hooks_in_rel() {
+  local s f
+  for s in .claude .claude-work; do
+    f="$SANDBOX/$s/settings.json"
+    grep -qF "'$REL/hooks/guard-git.sh'" "$f" && ! grep -qF "$SRC/" "$f" && ! grep -qF "$REPO_ROOT/hooks/" "$f" || return 1
+  done
+}
+ck "hook paths are in the release folder" 'hooks_in_rel'
+ck "CLAUDE.md imports from the release"   'grep -qF "@$REL/context/AGENTS.md" "$SANDBOX/.claude/CLAUDE.md"'
+ck "CLI link points at the release"       '[ "$(readlink "$AGENTIC_BIN_DIR/agentic")" = "$REL/bin/agentic" ]'
+# Captured first: under pipefail, grep -q closing the pipe early fails doctor.
+doc="$("$AGENTIC_BIN_DIR/agentic" doctor 2>&1)"
+ck "version and doctor print v0.1.0"      '[ "$(bash "$A" version)" = v0.1.0 ] && grep -q "^Version: v0.1.0$" <<<"$doc"'
+echo v2 > "$SRC/skills/review/smoke-marker.txt"
+ck "an edit in the copy is not live"      '[ "$(marker .claude)" = v1 ]'
+bash "$A" release v0.2.0 > "$SANDBOX/rel-dirty.log" 2>&1; rc=$?
+ck "release refuses changed tracked files" '[ "$rc" != 0 ] && ! git -C "$SRC" rev-parse -q --verify refs/tags/v0.2.0 >/dev/null'
+before="$(readlink "$SANDBOX/.claude/skills/review")"
+bash "$SRC/install.sh" > "$SANDBOX/rel-nodev.log" 2>&1; rc=$?
+ck "install without --dev stops"          '[ "$rc" != 0 ] && [ "$(readlink "$SANDBOX/.claude/skills/review")" = "$before" ] && [ "$(readlink "$AGENTIC_BIN_DIR/agentic")" = "$REL/bin/agentic" ]'
+commit_src second
+echo new > "$SRC/lib/smoke-untracked.txt"
+bash "$A" release v0.2.0 > "$SANDBOX/rel-untracked.log" 2>&1; rc=$?
+ck "release refuses untracked files"      '[ "$rc" != 0 ] && ! git -C "$SRC" rev-parse -q --verify refs/tags/v0.2.0 >/dev/null && grep -q "untracked" "$SANDBOX/rel-untracked.log"'
+rm -f "$SRC/lib/smoke-untracked.txt"
+bash "$A" release v0.2.0 > "$SANDBOX/rel2.log" 2>&1
+ck "a second release moves the folder"    '[ "$(bash "$A" version)" = v0.2.0 ] && [ "$(marker .claude)" = v2 ]'
+head="$(git -C "$SRC" rev-parse HEAD)"
+bash "$A" rollback > "$SANDBOX/rb.log" 2>&1
+ck "rollback moves to v0.1.0 content"     '[ "$(bash "$A" version)" = v0.1.0 ] && [ "$(marker .claude)" = v1 ] && [ "$(marker .claude-work)" = v1 ]'
+ck "rollback leaves the copy alone"       '[ "$(git -C "$SRC" rev-parse HEAD)" = "$head" ] && [ -z "$(git -C "$SRC" status --porcelain)" ] && [ "$(cat "$SRC/skills/review/smoke-marker.txt")" = v2 ]'
+ck "rollback names install and update"    'grep -q "rolled back v0.2.0 -> v0.1.0" "$SANDBOX/rb.log" && grep -q "agentic install" "$SANDBOX/rb.log" && grep -q "agentic update" "$SANDBOX/rb.log"'
+bash "$A" rollback v0.2.0 > "$SANDBOX/rb2.log" 2>&1
+ck "rollback to a named version"          '[ "$(bash "$A" version)" = v0.2.0 ] && [ "$(marker .claude)" = v2 ]'
+bash "$A" rollback >/dev/null 2>&1
+bash "$A" rollback > "$SANDBOX/rb3.log" 2>&1; rc=$?
+ck "rollback with no earlier version fails" '[ "$rc" != 0 ] && [ "$(bash "$A" version)" = v0.1.0 ]'
+printf '#!/usr/bin/env bash\nexit 1\n' > "$SRC/tests/smoke.sh"; commit_src failing
+bash "$A" release v0.3.0 > "$SANDBOX/rel3.log" 2>&1; rc=$?
+ck "failing tests stop the release"       '[ "$rc" != 0 ] && ! git -C "$SRC" rev-parse -q --verify refs/tags/v0.3.0 >/dev/null && [ "$(bash "$A" version)" = v0.1.0 ]'
+bash "$SRC/install.sh" --dev > "$SANDBOX/rel-dev.log" 2>&1
+ck "install --dev links the copy"         '[ "$(readlink "$SANDBOX/.claude/skills/review")" = "$SRC/skills/review" ] && bash "$A" version | grep -q "^dev ("'
+# Last: the purge removes the sandbox install.
+bash "$REL/install.sh" > "$SANDBOX/rel-back.log" 2>&1
+bash "$REL/install.sh" --uninstall --purge > "$SANDBOX/rel-purge.log" 2>&1; rc=$?
+wt="$(git -C "$SRC" worktree list --porcelain)"
+ck "purge from the release removes it"    '[ "$rc" = 0 ] && [ ! -e "$REL" ] && ! grep -q "/.agentic/release$" <<<"$wt" && ! in_rel "$SANDBOX/.claude/skills/review" && ! in_rel "$SANDBOX/.claude-work/skills/review"'
+
 echo
 if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; fi
 exit "$fails"

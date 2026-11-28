@@ -5,20 +5,23 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="install"; PURGE=0; PROJECTS=0
+MODE="install"; PURGE=0; PROJECTS=0; DEV=0
 for arg in "$@"; do
   case "$arg" in
     --doctor)    MODE="doctor" ;;
     --uninstall) MODE="uninstall" ;;
     --purge)     PURGE=1 ;;
     --projects)  PROJECTS=1 ;;
-    *) echo "unknown option: $arg (use --doctor, --uninstall, --purge, --projects)" >&2; exit 1 ;;
+    --dev)       DEV=1 ;;
+    *) echo "unknown option: $arg (use --doctor, --uninstall, --purge, --projects, --dev)" >&2; exit 1 ;;
   esac
 done
 
 CODEX_DIR="$HOME/.codex"
 GEMINI_DIR="$HOME/.gemini"
 AGENTIC_HOME="$HOME/.agentic"
+RELEASE_DIR="$AGENTIC_HOME/release"
+PREV_ROOT="$(cat "$AGENTIC_HOME/repo" 2>/dev/null || true)"
 BIN_DIR="${AGENTIC_BIN_DIR:-$HOME/.local/bin}"
 BIN_LINK="$BIN_DIR/agentic"
 TOOLS="${AGENTIC_TOOLS:-claude,codex}"
@@ -80,22 +83,28 @@ report() {
   else echo "  MISS $link"; fi
 }
 
+# Links into the release folder or the last installed tree are ours too, so a
+# switch between the work tree and the release folder leaves no dead link.
+ours_target() {
+  case "$1" in "$REPO_ROOT"/*|"$RELEASE_DIR"/*) return 0 ;; esac
+  [ -n "$PREV_ROOT" ] && case "$1" in "$PREV_ROOT"/*) return 0 ;; esac
+  return 1
+}
+
 remove_if_ours() {
   local link="$1"
   [ -L "$link" ] || return 0
-  case "$(readlink "$link")" in
-    "$REPO_ROOT"/*)
-      rm -f "$link"; echo "  removed $link"
-      if [ -e "$link.pre-agentic.bak" ]; then mv "$link.pre-agentic.bak" "$link"; echo "    restored backup -> $link"; fi ;;
-    *) echo "  kept    $link (not ours)" ;;
-  esac
+  if ours_target "$(readlink "$link")"; then
+    rm -f "$link"; echo "  removed $link"
+    if [ -e "$link.pre-agentic.bak" ]; then mv "$link.pre-agentic.bak" "$link"; echo "    restored backup -> $link"; fi
+  else echo "  kept    $link (not ours)"; fi
 }
 
 prune_dead_links() {
   local link
   for link in "$1"/*; do
     [ -L "$link" ] && [ ! -e "$link" ] || continue
-    case "$(readlink "$link")" in "$REPO_ROOT"/*) rm -f "$link"; echo "  removed dead link $link" ;; esac
+    ours_target "$(readlink "$link")" && { rm -f "$link"; echo "  removed dead link $link"; }
   done
   return 0
 }
@@ -117,6 +126,7 @@ remove_import_block() {
 
 if [ "$MODE" = "doctor" ]; then
   echo "agentic doctor (repo: $REPO_ROOT, tools: $TOOLS)"
+  echo "Version: $(bash "$REPO_ROOT/lib/release.sh" version 2>/dev/null || echo unknown)"
   echo "Dependencies:"
   for dep in node git python3 jq; do
     if command -v "$dep" >/dev/null 2>&1; then echo "  ok   $dep ($(command -v "$dep"))"
@@ -187,15 +197,25 @@ if [ "$MODE" = "uninstall" ]; then
     node "$REPO_ROOT/lib/projects.mjs" remove --all
   fi
   rm -f "$AGENTIC_HOME/repo"
-  if [ "$PURGE" = "1" ]; then rm -rf "$AGENTIC_HOME"; echo "  purged $AGENTIC_HOME"
+  if [ "$PURGE" = "1" ]; then
+    # Read before the rm: REPO_ROOT can be the release folder that it deletes.
+    MAIN="$(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0, 10); exit}' || true)"
+    rm -rf "$AGENTIC_HOME"; echo "  purged $AGENTIC_HOME"
+    [ -z "$MAIN" ] || git -C "$MAIN" worktree prune 2>/dev/null || true
   elif [ -e "$AGENTIC_HOME/create-pr.defaults.yml" ]; then echo "  kept $AGENTIC_HOME/create-pr.defaults.yml (use --purge to remove)"; fi
   [ "$PROJECTS" = "1" ] || echo "Done. Project-level .agentic configs in your repos are untouched."
   exit "${FAILED:-0}"
 fi
 
+if [ "$DEV" = 0 ] && [ -d "$RELEASE_DIR" ] && [ "$(cd -P "$REPO_ROOT" && pwd)" != "$(cd -P "$RELEASE_DIR" && pwd)" ]; then
+  echo "install: $RELEASE_DIR exists, so this tree is not the live one." >&2
+  echo "  Run agentic release <version> to ship this tree, or install --dev to link it for a test." >&2
+  exit 1
+fi
+
 echo "Installing agentic from $REPO_ROOT (tools: $TOOLS)"
 
-if command -v git >/dev/null 2>&1 && [ ! -d "$REPO_ROOT/.git" ]; then
+if command -v git >/dev/null 2>&1 && [ ! -e "$REPO_ROOT/.git" ]; then
   ( cd "$REPO_ROOT" && git init -q ) && echo "  initialized git repo"
 fi
 
@@ -243,7 +263,7 @@ if [ "$PROJECTS" = "1" ]; then
   node "$REPO_ROOT/lib/projects.mjs" update
 fi
 
-if [ -e "$BIN_LINK" ] && { [ ! -L "$BIN_LINK" ] || [ "$(readlink "$BIN_LINK")" != "$REPO_ROOT/bin/agentic" ]; }; then
+if [ -e "$BIN_LINK" ] && { [ ! -L "$BIN_LINK" ] || ! ours_target "$(readlink "$BIN_LINK")"; }; then
   echo "  WARN $BIN_LINK exists and is not our symlink; left untouched"
 else
   mkdir -p "$BIN_DIR"; ln -sfn "$REPO_ROOT/bin/agentic" "$BIN_LINK"; echo "  linked CLI -> $BIN_LINK"
