@@ -69,12 +69,15 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
    each config dir's `CLAUDE.md` and to `~/.gemini/GEMINI.md`, pointing at
    `@<repo>/context/AGENTS.md` (these tools don't read AGENTS.md natively; Codex
    does, hence the direct symlink above). Existing content is preserved.
-5. Writes `~/.agentic/repo` (the repo path, so skills can find the framework) and
+   After the first `agentic release`, the links point at `~/.agentic/release`.
+   Before it, they point at the clone.
+5. Writes `~/.agentic/repo` (the tree that the last install linked from, so skills can find the framework) and
    copies `config/create-pr.defaults.yml` to `~/.agentic/` (never overwriting an
    existing copy).
 
 > **Symlinks mean the clone must stay put.** If you move/delete the repo, the
-> links break — re-run `./install.sh` from the new location.
+> links break — re-run `./install.sh` from the new location. The release
+> folder is a git worktree of the clone, so it breaks too when the clone moves.
 
 ## Verify
 
@@ -91,8 +94,11 @@ file is in the way (it'll be backed up on the next install).
 cd ~/agentic
 git pull && ./install.sh     # picks up new/removed skills and content changes
 ```
-After editing an *existing* skill on the maintainer machine, `bin/agentic build`
-alone is enough (Claude is already live via the source symlink).
+Once a release folder exists, `./install.sh` from the clone stops. Run
+`agentic release <version>` to ship the clone, or `./install.sh --dev` to link it
+for a test. Before the first release, an edit to an *existing* skill needs only
+`bin/agentic build`: Claude is live via the source symlink. After a release,
+the edit is live only after the next release.
 
 ## Per-project setup
 

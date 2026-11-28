@@ -149,7 +149,8 @@ and time per task, about $2 per run; it refuses to spend without `--yes`.
 ## Commands
 
 ```
-agentic install | uninstall [--purge] | doctor [--projects] | build | test
+agentic install [--dev] | uninstall [--purge] | doctor [--projects] | build | test
+agentic release <version> | rollback [version] | version
 agentic init [path] | update [path...] | projects | unmanage <path>
 agentic growth [base] | debt [path]
 agentic sessions index [--rebuild] | find [--kb] <query> | stats [--since <date>] [--project <substr>]
@@ -158,6 +159,26 @@ agentic history <key|PR URL|task>
 agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
 agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 ```
+
+## Versions
+
+`agentic release v1.2.0` tags HEAD, moves the release folder
+`~/.agentic/release` to that tag and installs from it. After the first
+release, every link points at the release folder. An edit in the clone is not
+live until the next release. The CHANGELOG has the version rule.
+
+`agentic rollback` moves the release folder to the version before. Name a
+version to go to another one. `agentic version` prints the live version.
+
+A rollback does not cover these steps:
+- `agentic install`, for `settings.json` and the links of added or removed skills.
+- `agentic update`, for the `.agentic/` files of each project.
+- A restart of the sessions that run now.
+
+A release and a rollback are local. A push of a tag needs a yes from the user.
+
+To test a change in the work tree, run `agentic install --dev`. It links every
+config folder to the work tree. The next release moves them back.
 
 ## Environment
 
