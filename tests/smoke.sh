@@ -1288,6 +1288,10 @@ for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?
 ck "oversized conventions fail the build" '[ "$CAPRC" -ne 0 ] && grep -q "the cap is 120" "$SANDBOX/cap.log"'
 
+echo "== the ask line"
+ck "conventions carry the ASK rule"       'grep -qF "Start each final message with \`ASK:" "$REPO_ROOT/context/AGENTS.md"'
+ck "each flow template opens with ASK:"   '[ "$(grep -B1 -E "^(## /flow brief — <KEY>( ·|$)|# /flow report — <KEY>)" "$REPO_ROOT/skills/flow/SKILL.md" | grep -c "^ASK: ")" -eq 3 ]'
+
 echo "== /watch replaces fix-ci and address-review"
 ck "the watch skill lints"                '[ -f "$CAP/dist/gemini/watch.toml" ] && ! grep -q "lint watch" "$SANDBOX/cap.log"'
 ck "the folded skills are gone"           '[ ! -e "$REPO_ROOT/skills/fix-ci" ] && [ ! -e "$REPO_ROOT/skills/address-review" ]'

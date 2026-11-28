@@ -83,6 +83,7 @@ proposes to continue as steps.
 Write `.docs/<KEY>/TASK.md` with `stage: sized` (quick) or `stage: planned`. Print the brief.
 Then **end the turn**. The brief carries this content, in this order:
 ```
+ASK: say go, or change the brief
 ## /flow brief — <KEY>
 Tier: <quick|standard|steps> — <one sentence: why>
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
@@ -93,16 +94,18 @@ Stages: <the stages that will run>
 Skipped: <stage — why, for example no remote>
 I do not ask again until the report. I commit as I go.
 Permission mode: <mode>. In default mode, tool prompts can still appear. Mode acceptEdits or auto gives an uninterrupted run. I never change settings.
-Say go, or change anything above.
 ```
+
+The ask line is one sentence of 160 characters at most. Every reply that ends a turn under `/flow` starts with it.
 
 The quick brief carries this content, in this order, one line each:
 ```
+ASK: say go, or change the brief
 ## /flow brief — <KEY> · quick — <the change, in one line> (<files>; branch <branch>; key <commit key|none>)
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
 Stages: <the stages that will run>. Skipped: <stage — why>. Config: <harness.yml|defaults>.
 I ask nothing until the report. I commit as I go.
-Permission mode: <mode>. In default mode, tool prompts can still appear. I never change settings. Say go, or change anything above.
+Permission mode: <mode>. In default mode, tool prompts can still appear. I never change settings.
 ```
 
 - `Plan` also carries the branch, the commit key and "config: defaults".
@@ -268,6 +271,7 @@ for the goal. At the end, update the step's row and the goal's `step:`.
 Write `.docs/<KEY>/REPORT.md` (overwrite). Print it as the reply. Append its one-line summary to
 the Log. Then **end the turn**. REPORT.md carries this content, in this order:
 ```
+ASK: <the On yes decision, in one sentence | none>
 # /flow report — <KEY> · <tier> · <stage>
 What you asked: <one sentence>
 What changed:
@@ -289,6 +293,7 @@ On yes: <push <branch> to <remote>, open PR against <base> | push <default> | me
         <draft, labels and reviewers, when set>
 ```
 
+- The ask is `none` when `On yes` is `nothing` and no Open item needs an answer.
 - `What changed`: `git diff --numstat <merge-base>`, grouped by `files:`.
 - `Growth`: `/check`'s Growth line plus the `bin/agentic debt` markers. Without `bin/agentic`,
   use `agentic debt` when it is on PATH. Else use none. Keep only rows whose file is in
