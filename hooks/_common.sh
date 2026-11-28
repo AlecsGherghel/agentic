@@ -42,8 +42,9 @@ segments() {
   printf '%s\n' "$1" \
     | awk '{ gsub(/&&|\|\||[;&|(){}`]|\$\(/, "\n"); print }' \
     | awk '{ gsub(/["\047]/, " "); gsub(/[[:space:]]+/, " ")
-             if (match($0, /(^|[^[:alnum:]_.-])(git|gh|glab|curl|wget|http|xh)( |$)/)) {
-               s = substr($0, RSTART); sub(/^[^[:alnum:]]/, "", s); print s } }' \
+             if (match($0, /(^|[^[:alnum:]_.-])(git|gh|glab|curl|wget|http|xh|agentic)( |$)/)) {
+               s = substr($0, RSTART); sub(/^[^[:alnum:]]/, "", s); print s }
+             else if ($0 ~ /\.agentic\/trust|projects\.mjs/) print }' \
     | sed -E -e ':a' -e 's/^git (-C|-c|--git-dir|--work-tree|--namespace) [^ ]+/git/' -e 's/^git -[^ ]+/git/' -e 'ta' \
              -e 's/^(gh|glab) ([^ ]+) (-R|--repo) [^ ]+/\1 \2/' -e 's/^(gh|glab) ([^ ]+) --repo=[^ ]+/\1 \2/'
 }
@@ -81,8 +82,21 @@ task_for_branch() {
   return 0
 }
 
+# The name must match trustedPath() in lib/projects.mjs: the physical root, each / as %.
+harness_file() {
+  local real t
+  real="$(cd -P "$1" 2>/dev/null && pwd)" || real="$1"
+  t="$HOME/.agentic/trusted/$(printf '%s' "$real" | tr / %).yml"
+  if [ -f "$t" ]; then printf '%s' "$t"; else printf '%s' "$1/.agentic/harness.yml"; fi
+}
+
+harness_changed() {
+  local f; f="$(harness_file "$1")"
+  [ "$f" != "$1/.agentic/harness.yml" ] && ! cmp -s "$f" "$1/.agentic/harness.yml"
+}
+
 harness_cmd() {
-  local f="$1/.agentic/harness.yml" v; [ -f "$f" ] || return 0
+  local f v; f="$(harness_file "$1")"; [ -f "$f" ] || return 0
   v="$(sed -n '/^check:/,/^[A-Za-z]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
     | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//")"
   [ "$v" = "~" ] || printf '%s' "$v"
@@ -94,7 +108,7 @@ disabled() {
   case "$1" in guard-outbound|guard-git) return 1 ;; esac
   local root f
   root="$(repo_root)"; [ -n "$root" ] || return 1
-  f="$root/.agentic/harness.yml"; [ -f "$f" ] || return 1
+  f="$(harness_file "$root")"; [ -f "$f" ] || return 1
   sed -n '/^hooks:/,/^[^[:space:]#]/p' "$f" | sed -n '/disable:/,$p' | tr ',[]' '\n\n\n' \
     | sed -E "s/^[[:space:]]*(-|disable:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" \
     | grep -qx "$1"

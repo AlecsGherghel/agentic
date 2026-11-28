@@ -6,7 +6,19 @@ set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-git && exit 0
 
-load_segments '(^|[^A-Za-z])git([^A-Za-z]|$)' || exit 0
+# An ask, so it waits until every deny below has had its say.
+TRUSTASK=""
+# Raw text misses "$HOME/bin/agentic" trust; the segments strip quotes and paths.
+if load_segments 'trust|unmanage|projects\.mjs'; then
+  seg '^((ba|z|da|k)?sh +)?([^ ]*/)?agentic +trust( |$)|(^| |/)projects\.mjs +trust( |$)' \
+    && TRUSTASK="agentic trust makes the live harness.yml the copy the hooks obey. Only the user decides that."
+  seg '^((ba|z|da|k)?sh +)?([^ ]*/)?agentic +unmanage( |$)|(^| |/)projects\.mjs +remove( |$)' \
+    && TRUSTASK="agentic unmanage deletes the trusted harness.yml copy, so the live file rules again. Only the user decides that."
+  seg '\.agentic/trust' \
+    && TRUSTASK="That touches the trusted harness.yml copies, which the hooks obey. Only the user changes them."
+fi
+
+load_segments '(^|[^A-Za-z])git([^A-Za-z]|$)' || { [ -n "$TRUSTASK" ] && ask "$TRUSTASK"; exit 0; }
 
 ROOT="$(repo_root)"
 dirty() { [ -n "$ROOT" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; }
@@ -243,7 +255,7 @@ PY
 # skips a stage the project's flow.stages leaves out. REVIEW.md is model-written, so its check
 # guards forgetting an open Blocking finding, not an adversarial model that edits the file.
 flow_stages() {
-  local f="$1/.agentic/harness.yml"; [ -f "$f" ] || return 0
+  local f; f="$(harness_file "$1")"; [ -f "$f" ] || return 0
   sed -n '/^flow:/,/^[^[:space:]#]/p' "$f" | sed -n '/^[[:space:]]*stages:/,$p' | tr ',[]' '\n\n\n' \
     | sed -E "s/^[[:space:]]*(-|stages:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" | grep -E '^[a-z-]+$'
 }
@@ -294,4 +306,5 @@ if seg '^git commit( |$)'; then
   esac
 fi
 
+[ -n "$TRUSTASK" ] && ask "$TRUSTASK"
 exit 0

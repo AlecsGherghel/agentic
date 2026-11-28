@@ -87,8 +87,13 @@ Output style override: .claude/$f sets outputStyle \"$STYLE\", so this project d
   break
 done
 
+harness_changed "$ROOT" && OUT="$OUT
+
+harness.yml changed since trusted; the hooks use the trusted copy. Run: agentic trust $ROOT"
+
 # /init-context records sources: as "file: sha256 of its first 4096 bytes";
-# a stored prefix of any length counts as a match.
+# a stored prefix of any length counts as a match. Read from the live file: it
+# says how fresh that file is, not a setting a hook obeys.
 HY="$ROOT/.agentic/harness.yml"
 if [ -f "$HY" ] && { command -v shasum || command -v sha256sum; } >/dev/null 2>&1; then
   STALE=""

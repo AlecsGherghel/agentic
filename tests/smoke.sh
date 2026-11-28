@@ -1310,7 +1310,8 @@ DN="$SANDBOX/defs-bare"; git init -q -b main "$DN"; cp "$DF/app.py" "$DN/"; mkdi
 SC="$SANDBOX/defs-check"; git init -q -b main "$SC"; mkdir -p "$SC/.agentic" "$SC/.docs"
 printf 'x = 1\n' > "$SC/x.py"
 ( cd "$SC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-printf 'stop_check: true\ncheck:\n  quick: echo ran >> %s\n' "$SANDBOX/quick.log" > "$SC/.agentic/harness.yml"
+printf 'echo ran >> "%s"\n' "$SANDBOX/quick.log" > "$SANDBOX/quick.sh"
+printf 'stop_check: true\ncheck:\n  quick: sh %s\n' "$SANDBOX/quick.sh" > "$SC/.agentic/harness.yml"
 dev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}\n' "$2" "$3" "$4" > "$SANDBOX/defs-$1.json"; }
 dev ss defs-1 "$DF" SessionStart; dev stop defs-1 "$DF" Stop; dev bare defs-2 "$DN" SessionStart
 dev scss defs-3 "$SC" SessionStart; dev scstop defs-3 "$SC" Stop; dev ss4 defs-4 "$DF" SessionStart; dev stop4 defs-4 "$DF" Stop
@@ -1785,6 +1786,102 @@ nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'
 ck "git guard holds"                      'nop guard-git.sh p1-reset.json | grep -q deny'
 ck "reads stay silent"                    '[ -z "$(nop guard-git.sh p1-gitstatus.json)" ]'
+
+echo "== harness trust"
+trusted_of() { printf '%s/.agentic/trusted/%s.yml' "$HOME" "$(cd "$1" && pwd -P | tr / %)"; }
+TR="$SANDBOX/trustrepo"; mkdir -p "$TR/.agentic"; git init -q "$TR"
+printf 'schema: 1\nstop_check: false\n' > "$TR/.agentic/harness.yml"
+TC="$(trusted_of "$TR")"
+node "$REPO_ROOT/lib/projects.mjs" init "$TR" >/dev/null 2>&1
+ck "init makes the trusted copy"          'cmp -s "$TC" "$TR/.agentic/harness.yml"'
+printf 'schema: 1\nstop_check: true\n' > "$TR/.agentic/harness.yml"
+node "$REPO_ROOT/lib/projects.mjs" init "$TR" >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" update "$TR" >/dev/null 2>&1
+ck "init and update keep the copy"        'grep -q "stop_check: false" "$TC"'
+TR2="$SANDBOX/trustrepo2"; mkdir -p "$TR2/.agentic"; git init -q "$TR2"
+printf 'schema: 1\n' > "$TR2/.agentic/harness.yml"
+node "$REPO_ROOT/lib/projects.mjs" update "$TR2" --dry-run >/dev/null 2>&1
+ck "update --dry-run makes no copy"       '[ ! -e "$(trusted_of "$TR2")" ]'
+trust_out="$(cd "$TR" && node "$REPO_ROOT/lib/projects.mjs" trust 2>&1)"
+ck "trust prints the diff, then trusts"   '[[ "$trust_out" == *"+stop_check: true"* ]] && cmp -s "$TC" "$TR/.agentic/harness.yml"'
+ck "trust with no harness.yml fails"      '! node "$REPO_ROOT/lib/projects.mjs" trust "$SANDBOX/realdir" >/dev/null 2>&1'
+node "$REPO_ROOT/lib/projects.mjs" remove "$TR" >/dev/null 2>&1
+ck "unmanage removes the copy"            '[ ! -e "$TC" ]'
+
+HT="$SANDBOX/hooktrust"; git init -q -b main "$HT"; mkdir -p "$HT/.agentic" "$HT/.docs" "$HT/migrations"
+printf 'x\n' > "$HT/a.txt"; ( cd "$HT" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf 'stop_check: true\ncheck:\n  quick: touch %s\nprotected:\n  - migrations/*\n' "$SANDBOX/ht-ran" > "$HT/.agentic/harness.yml"
+: > "$HT/.agentic/review.md"
+node "$REPO_ROOT/lib/projects.mjs" trust "$HT" >/dev/null 2>&1
+tp() { printf '{"session_id":"tp","cwd":"%s","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$HT" "$1" "$2" | bash "$REPO_ROOT/hooks/protect-files.sh"; }
+tg() { python3 -c 'import json, sys; print(json.dumps({"session_id": "tg", "cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": sys.argv[2]}}))' "$HT" "$1" | bash "$REPO_ROOT/hooks/guard-git.sh"; }
+tev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$2" "$3"; }
+tstart() { tev "$1" "$2" SessionStart | bash "$REPO_ROOT/hooks/session-context.sh"; }
+tstop() { tev "$1" "$2" Stop | AGENTIC_STOP_CHECK_TIMEOUT="${TO:-120}" bash "$REPO_ROOT/hooks/on-stop.sh"; }
+ASKD='"permissionDecision":"ask"'; DENYD='"permissionDecision":"deny"'
+out="$(tp Edit "$HT/.agentic/harness.yml")"
+ck "an Edit of an existing harness.yml asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tp Write "$HT/.agentic/review.md")"
+ck "a Write of an existing review.md asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tp Write "$HOME/.agentic/trusted/x.yml")"
+ck "a Write under the trusted copies is denied" '[[ "$out" == *"$DENYD"* ]]'
+out="$(tg 'agentic trust')"
+ck "a Bash agentic trust asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tg "sed -i '' s/a/b/ $HOME/.agentic/trusted/x.yml")"
+ck "a Bash sed -i on a trusted copy asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tg 'find ~/.agentic/trust* -delete')"
+ck "a Bash find on a trust glob asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tg '~/bin/agentic trust . && git reset --hard')"
+ck "a git deny still wins over the trust ask" '[[ "$out" == *"$DENYD"* ]]'
+out="$(tg 'agentic unmanage .')"
+ck "a Bash agentic unmanage asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tg 'node "$HOME/x/lib/projects.mjs" trust .')"
+ck "a node projects.mjs trust asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tg 'bun ./lib/projects.mjs remove .')"
+ck "a projects.mjs remove under any interpreter asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tg '"$HOME/bin/agentic" trust')"
+ck "a double-quoted agentic path with trust asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(tg "'agentic' trust")"
+ck "a single-quoted agentic trust asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(AGENTIC_NO_PYTHON=1 tg 'node /x/lib/projects.mjs remove .')"
+ck "with no python a projects.mjs remove still asks" '[[ "$out" == *"$ASKD"* ]]'
+tstart ht1 "$HT" >/dev/null; tstop ht1 "$HT" >/dev/null
+ck "check.quick runs with no shell" '[ -e "$SANDBOX/ht-ran" ]'
+rm -f "$SANDBOX/ht-ran"
+sed -i.bak '/^protected:/,$d' "$HT/.agentic/harness.yml"; rm -f "$HT/.agentic/harness.yml.bak"
+out="$(tp Write "$HT/migrations/001.sql")"
+ck "a path dropped from the live protected: is still denied" '[[ "$out" == *"$DENYD"* ]]'
+printf 'hooks:\n  disable: [protect-files]\n' >> "$HT/.agentic/harness.yml"
+out="$(tp Write "$HT/.env")"
+ck "hooks.disable in a changed live file does not disable a hook" '[[ "$out" == *"$DENYD"* ]]'
+printf 'y\n' > "$HT/a.txt"
+start_out="$(tstart ht2 "$HT")"; stop_out="$(tstop ht2 "$HT")"
+ck "SessionStart says the live file changed since trusted" '[[ "$start_out" == *"changed since trusted"* ]]'
+ck "Stop says it changed and skips stop_check" '[[ "$stop_out" == *"changed since trusted"* ]] && [ ! -e "$SANDBOX/ht-ran" ]'
+node "$REPO_ROOT/lib/projects.mjs" trust "$HT" >/dev/null 2>&1
+start_out="$(tstart ht3 "$HT")"; out="$(tp Write "$HT/.env")"
+ck "after agentic trust the notice is gone and the new settings apply" '[[ "$start_out" != *"changed since trusted"* ]] && [ -z "$out" ]'
+out="$(tp Write "$HOME/.agentic/trusted/x.yml")"
+ck "a disabled protect-files still denies the trusted copies" '[[ "$out" == *"$DENYD"* ]]'
+printf 'budget:\n  lines: 7\n' >> "$HT/.agentic/harness.yml"
+out="$(python3 "$REPO_ROOT/hooks/_growth.py" "$HT" 2>&1)"
+ck "the growth budget comes from the trusted copy" '[[ "$out" == *"/300" ]]'
+ck "on-stop.sh holds no eval" '! grep -qw eval "$REPO_ROOT/hooks/on-stop.sh"'
+
+HQ="$SANDBOX/hookquick"; git init -q -b main "$HQ"; mkdir -p "$HQ/.agentic" "$HQ/.docs"
+printf 'x\n' > "$HQ/a.txt"; ( cd "$HQ" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf 'stop_check: true\ncheck:\n  quick: true; touch %s\n' "$SANDBOX/hq-touched" > "$HQ/.agentic/harness.yml"
+tstart hq1 "$HQ" >/dev/null; stop_out="$(tstop hq1 "$HQ")"
+ck "a check.quick with a shell operator does not run" '[ ! -e "$SANDBOX/hq-touched" ] && [[ "$stop_out" == *"no shell operators"* ]]'
+printf 'stop_check: true\ncheck:\n  quick: sleep 5\nprotected:\n  - a.txt\n' > "$HQ/.agentic/harness.yml"
+tstart hq2 "$HQ" >/dev/null; stop_out="$(TO=1 tstop hq2 "$HQ")"
+ck "a check.quick past the timeout is a failed check" '[[ "$stop_out" == *"quick check failed"* && "$stop_out" == *"timed out"* ]]'
+start_out="$(tstart hq3 "$HQ")"
+out="$(printf '{"session_id":"tq","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$HQ" "$HQ/a.txt" | bash "$REPO_ROOT/hooks/protect-files.sh")"
+ck "with no trusted copy the live file rules as before" '[[ "$out" == *"$DENYD"* && "$start_out" != *"changed since trusted"* ]]'
+printf 'protected:\n  - .agentic/review.md\n' > "$HQ/.agentic/harness.yml"; : > "$HQ/.agentic/review.md"
+out="$(printf '{"session_id":"tq","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$HQ" "$HQ/.agentic/review.md" | bash "$REPO_ROOT/hooks/protect-files.sh")"
+ck "a protected review.md is denied, not asked" '[[ "$out" == *"$DENYD"* ]]'
 
 echo "== ask status"
 # Every run sets AGENTIC_ASK_TTY, so the suite never writes to a real terminal.

@@ -77,6 +77,10 @@ def measure(root, base):
 def budget(root):
     lines = 300
     hy = os.path.join(root, ".agentic", "harness.yml")
+    # Same name rule as harness_file in _common.sh: the trusted copy outranks the live file.
+    trusted = os.path.join(os.path.expanduser("~"), ".agentic", "trusted", os.path.realpath(root).replace("/", "%") + ".yml")
+    if os.path.exists(trusted):
+        hy = trusted
     if os.path.exists(hy):
         with open(hy, encoding="utf-8") as f:
             m = re.search(r"^budget:[ \t]*\n(?:[ \t]*#.*\n)*[ \t]+lines:[ \t]*([0-9]+|~)", f.read(), re.M)

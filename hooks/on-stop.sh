@@ -32,23 +32,58 @@ for rel in sys.stdin.buffer.read().split(b"\0"):
         except OSError: continue
         sys.stdout.buffer.write(rel + b" %d %d\n" % (st.st_size, st.st_mtime_ns))' "$ROOT"; } 2>/dev/null | $SHA | cut -d' ' -f1)"
 fi
-HY="$ROOT/.agentic/harness.yml"
-if [ -n "$SIG" ] && [ -f "$HY" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HY"; then
+bset() { python3 -c 'import json,sys
+p=sys.argv[1]
+d=json.load(open(p, encoding="utf-8")); d[sys.argv[2]]=sys.argv[3]; json.dump(d,open(p,"w",encoding="utf-8"),ensure_ascii=False)' "$BASE" "$1" "$2" 2>/dev/null || true; }
+bseen() { grep -qF "\"$1\": " "$BASE" 2>/dev/null; }
+
+# No shell, so a harness.yml edit cannot chain a command onto the check. A function,
+# not $( ) around the heredoc: bash 3.2 misparses a quoted heredoc inside $( ).
+# AGENTIC_STOP_CHECK_TIMEOUT exists for the smoke test only.
+run_quick() { python3 - "$ROOT" "$1" "${AGENTIC_STOP_CHECK_TIMEOUT:-120}" <<'PY'
+import shlex, subprocess, sys
+root, cmd, limit = sys.argv[1:4]
+try: limit = float(limit)
+except ValueError: limit = 120.0
+try:
+    r = subprocess.run(shlex.split(cmd), cwd=root, timeout=limit, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+except subprocess.TimeoutExpired as e:
+    sys.stdout.write((e.output or b"").decode(errors="replace"))
+    print(f"\ncheck.quick timed out after {limit:g} seconds.")
+    sys.exit(124)
+except (OSError, ValueError) as e:
+    print(f"check.quick could not start: {e}")
+    sys.exit(127)
+sys.stdout.write(r.stdout.decode(errors="replace"))
+sys.exit(r.returncode if r.returncode > 0 else (1 if r.returncode else 0))
+PY
+}
+
+NOTICE=""
+HY="$ROOT/.agentic/harness.yml"; HF="$([ -n "$ROOT" ] && harness_file "$ROOT")"
+if [ -n "$ROOT" ] && harness_changed "$ROOT"; then
+  bseen trust_noticed || { bset trust_noticed 1
+    NOTICE="harness.yml changed since trusted; the hooks use the trusted copy. Run: agentic trust $ROOT"; }
+elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HF"; then
   if ! grep -qF "\"checked\": \"$SIG\"" "$BASE" 2>/dev/null; then
     QUICK="$(harness_cmd "$ROOT" quick)"
-    if [ -n "$QUICK" ]; then
-      OUT="$(cd "$ROOT" && eval "$QUICK" 2>&1)"; RC=$?
-      python3 -c 'import json,sys
-p=sys.argv[1]
-d=json.load(open(p, encoding="utf-8")); d["checked"]=sys.argv[2]; json.dump(d,open(p,"w",encoding="utf-8"),ensure_ascii=False)' "$BASE" "$SIG" 2>/dev/null || true
-      if [ "$RC" -ne 0 ]; then
-        block "The project's quick check failed, so this work is not done yet:
+    case "$QUICK" in
+      '') ;;
+      *[\;\&\|\<\>\$\`]*)
+        bseen quick_refused || { bset quick_refused 1
+          NOTICE="stop_check needs a command with no shell operators; put it in a script"; } ;;
+      *)
+        OUT="$(run_quick "$QUICK" 2>&1)"; RC=$?
+        bset checked "$SIG"
+        if [ "$RC" -ne 0 ]; then
+          block "The project's quick check failed, so this work is not done yet:
 
 $(printf '%s' "$OUT" | tail -40)
 
 Fix it, or say you are leaving it red on purpose — this will not ask again."
-      fi
-    fi
+        fi ;;
+    esac
   fi
 fi
 
@@ -71,9 +106,9 @@ fi
 # same SIG as the session repo had, while the session repo itself may have changed.
 STOP_SIG=""
 NOTE=""; [ -e "$ROOT/.docs/SESSION.md" ] && NOTE=1
-HYSTAT="$(stat -c '%s %Y' "$HY" 2>/dev/null || stat -f '%z %m' "$HY" 2>/dev/null)"
+HYSTAT="$(for f in "$HY" "$HF"; do stat -c '%s %Y' "$f" 2>/dev/null || stat -f '%z %m' "$f" 2>/dev/null; done)"
 [ -n "$SIG" ] && STOP_SIG="$(printf '%s\n%s\n%s %s %s\n%s\n' "$SIG" "$ROOT" "$MIDRUN" "$UPDATED" "$NOTE" "$HYSTAT" | $SHA | cut -d' ' -f1)"
-[ -n "$STOP_SIG" ] && grep -qF "\"last_stop_sig\": \"$STOP_SIG\"" "$BASE" 2>/dev/null && exit 0
+[ -z "$NOTICE" ] && [ -n "$STOP_SIG" ] && grep -qF "\"last_stop_sig\": \"$STOP_SIG\"" "$BASE" 2>/dev/null && exit 0
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
@@ -225,5 +260,8 @@ if save: json.dump(b, open(p, "w", encoding="utf-8"), ensure_ascii=False)
 print("\n\n".join(parts))
 PY
 )"
+[ -n "$NOTICE" ] && REASON="$NOTICE${REASON:+
+
+$REASON}"
 [ -n "$REASON" ] && block "$REASON"
 exit 0
