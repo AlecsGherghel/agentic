@@ -90,15 +90,23 @@ file is in the way (it'll be backed up on the next install).
 
 ## Updating
 
+Before the first release, the links point at the clone:
 ```sh
 cd ~/agentic
 git pull && ./install.sh     # picks up new/removed skills and content changes
 ```
-Once a release folder exists, `./install.sh` from the clone stops. Run
-`agentic release <version>` to ship the clone, or `./install.sh --dev` to link it
-for a test. Before the first release, an edit to an *existing* skill needs only
-`bin/agentic build`: Claude is live via the source symlink. After a release,
-the edit is live only after the next release.
+An edit to an *existing* skill is live at once, and needs only `bin/agentic build`.
+
+After the first release, the links point at `~/.agentic/release`, and
+`./install.sh` from the clone stops:
+```sh
+cd ~/agentic
+git pull
+bin/agentic release v1.2.0   # a new version: build, test, tag, install
+agentic rollback v1.2.0      # or move to a version that already has a tag
+```
+An edit in the clone is live only after the next release. To test it before
+that, run `./install.sh --dev`.
 
 ## Per-project setup
 
@@ -126,10 +134,10 @@ deleting anything of yours.
 
 ## Roles
 
-- **Maintainer machine** (where you write skills): edit under `skills/`, run
-  `./install.sh` after adding/removing a skill. Commit + push so consumers can pull.
-- **Consumer machines** (use only): `git clone && ./install.sh`; update with
-  `git pull && ./install.sh`. Don't author global-scope skills here — they won't
+- **Maintainer machine** (where you write skills): edit under `skills/`, then
+  update as in [Updating](#updating). Commit + push so consumers can pull.
+- **Consumer machines** (use only): `git clone && ./install.sh`; update as in
+  [Updating](#updating). Don't author global-scope skills here — they won't
   propagate back.
 
 ## Uninstall

@@ -1828,15 +1828,21 @@ rm -f "$SRC/lib/smoke-untracked.txt"
 bash "$A" release v0.2.0 > "$SANDBOX/rel2.log" 2>&1
 ck "a second release moves the folder"    '[ "$(bash "$A" version)" = v0.2.0 ] && [ "$(marker .claude)" = v2 ]'
 head="$(git -C "$SRC" rev-parse HEAD)"
+rm -f "$SANDBOX/.claude-work/skills/review"
 bash "$A" rollback > "$SANDBOX/rb.log" 2>&1
 ck "rollback moves to v0.1.0 content"     '[ "$(bash "$A" version)" = v0.1.0 ] && [ "$(marker .claude)" = v1 ] && [ "$(marker .claude-work)" = v1 ]'
 ck "rollback leaves the copy alone"       '[ "$(git -C "$SRC" rev-parse HEAD)" = "$head" ] && [ -z "$(git -C "$SRC" status --porcelain)" ] && [ "$(cat "$SRC/skills/review/smoke-marker.txt")" = v2 ]'
-ck "rollback names install and update"    'grep -q "rolled back v0.2.0 -> v0.1.0" "$SANDBOX/rb.log" && grep -q "agentic install" "$SANDBOX/rb.log" && grep -q "agentic update" "$SANDBOX/rb.log"'
+ck "rollback runs install, names update" 'grep -q "rolled back v0.2.0 -> v0.1.0" "$SANDBOX/rb.log" && in_rel "$SANDBOX/.claude-work/skills/review" && hooks_in_rel && grep -q "agentic update" "$SANDBOX/rb.log"'
 bash "$A" rollback v0.2.0 > "$SANDBOX/rb2.log" 2>&1
 ck "rollback to a named version"          '[ "$(bash "$A" version)" = v0.2.0 ] && [ "$(marker .claude)" = v2 ]'
 bash "$A" rollback >/dev/null 2>&1
 bash "$A" rollback > "$SANDBOX/rb3.log" 2>&1; rc=$?
 ck "rollback with no earlier version fails" '[ "$rc" != 0 ] && [ "$(bash "$A" version)" = v0.1.0 ]'
+( cd "$SRC" && git checkout -q -b broken && printf '#!/usr/bin/env bash\nexit 1\n' > install.sh ) && commit_src broken
+git -C "$SRC" tag v0.0.9; git -C "$SRC" checkout -q main
+bash "$A" rollback v0.0.9 > "$SANDBOX/rb-broken.log" 2>&1; rc=$?
+ck "rollback reports a failed install"    '[ "$rc" != 0 ] && grep -q "install of v0.0.9 failed" "$SANDBOX/rb-broken.log" && ! grep -q "rolled back" "$SANDBOX/rb-broken.log"'
+bash "$A" rollback v0.1.0 >/dev/null 2>&1
 printf '#!/usr/bin/env bash\nexit 1\n' > "$SRC/tests/smoke.sh"; commit_src failing
 bash "$A" release v0.3.0 > "$SANDBOX/rel3.log" 2>&1; rc=$?
 ck "failing tests stop the release"       '[ "$rc" != 0 ] && ! git -C "$SRC" rev-parse -q --verify refs/tags/v0.3.0 >/dev/null && [ "$(bash "$A" version)" = v0.1.0 ]'

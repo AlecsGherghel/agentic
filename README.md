@@ -167,11 +167,11 @@ agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 release, every link points at the release folder. An edit in the clone is not
 live until the next release. The CHANGELOG has the version rule.
 
-`agentic rollback` moves the release folder to the version before. Name a
-version to go to another one. `agentic version` prints the live version.
+`agentic rollback` moves the release folder to the version before and installs
+from it. Name a version to go to another one. `agentic version` prints the
+live version.
 
 A rollback does not cover these steps:
-- `agentic install`, for `settings.json` and the links of added or removed skills.
 - `agentic update`, for the `.agentic/` files of each project.
 - A restart of the sessions that run now.
 

@@ -54,10 +54,10 @@ rollback() {
   [ -n "$target" ] || { echo "rollback: no version before ${current:-the current one}" >&2; exit 1; }
   git -C "$RELEASE_DIR" rev-parse -q --verify "refs/tags/$target" >/dev/null || { echo "rollback: no tag $target" >&2; exit 1; }
   git -C "$RELEASE_DIR" checkout -q --detach "$target"
+  bash "$RELEASE_DIR/install.sh" || { echo "rollback: the install of $target failed; fix it, then run: agentic install" >&2; exit 1; }
   main="$(main_tree)"
   echo "rolled back ${current:-unknown} -> $target"
   echo "Not covered by the rollback:"
-  echo "  agentic install   update settings.json and the links of added or removed skills"
   echo "  agentic update    refresh the .agentic/ files of each project"
   echo "  restart the agent sessions that run now"
   echo "  $main/bin/agentic   use it when the old CLI has no release command"
