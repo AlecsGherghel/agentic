@@ -117,7 +117,8 @@ Permission mode: <mode>. In default mode, tool prompts can still appear. I never
 
 - `Plan` also carries the branch, the commit key and "config: defaults".
 - `Tracks` marks the tracks that run in turn because their `files:` overlap.
-- The permission mode comes from the session context, else `unknown`.
+- The permission mode comes from the newest `Permission mode:` line that a hook put in the
+  context, else `unknown`.
 - `Gates` shows the modes from section 1. With `task` or `off`, the run sends that action
   without its own yes. The go approves this. In other tools, print `Gates: ask (no hook)`.
 - Steps: the goal's `TASK.md` has `tier: steps`, `branch: null`, `step:` and `## Steps`.

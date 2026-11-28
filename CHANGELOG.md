@@ -5,6 +5,9 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v2.0.1
+- Add the `permission-mode` hook: the `/flow` brief shows the permission mode, not `unknown`.
+
 ## v2.0.0
 - Each final message starts with `ASK: <what the session needs>`, or `ASK: none`. The `/flow` brief and report start with it.
 - Add the `ask-status` hook: in Rex, a session shows its ask as a `blocked` status record until the next prompt.
