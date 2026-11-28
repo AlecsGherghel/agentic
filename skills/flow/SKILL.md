@@ -385,8 +385,11 @@ Nothing to do → say so.
 
 After "go":
 - Set `stage: implementing`. The middle rule applies.
-- Run those stages in order (`/watch` through its commit).
-- Then run `/check`. Then run `/commit` for anything not committed.
+- When `/watch` will change files, first log `- <ISO> implement — re-entry: <one line>`. The
+  gates then need a new check and a new review, not the lines of the first run.
+- Run those stages in order. `/watch` stops before its `/commit` step.
+- Then run `/check`. After an implement line, also run `/review` on the new changes, with its
+  fix rounds. Then run `/commit` for anything not committed.
 - Then set `stage: committed`, or `stage: in-pr` when `pr:` is set. The gate passes only from
   these stages.
 - Then push as section 7 does, by the mode of `push`.

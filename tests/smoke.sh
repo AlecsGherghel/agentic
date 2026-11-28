@@ -1960,6 +1960,7 @@ ck "a quoted < or > in a PR body still passes" '[ "$(gdec "gh pr create --fill -
 ck "an unquoted redirect on a PR asks" '[ "$(gdec "gh pr create --fill > /tmp/pr")" = ask ] && [ "$(gdec "gh pr create --fill --body x 2>&1")" = ask ]'
 printf 'import sys\nsys.exit(0)\n' > "$GM/shlex.py"
 ck "a repo-root shlex.py cannot shadow the parser" '[ "$(cd "$GM" && gdec "git -c push.default=matching push")" = ask ] && [ "$(cd "$GM" && gdec "$(gcmd push)")" = allow ]'
+ck "a repo-root shlex.py cannot shadow guard-git" '[ "$(cd "$GM" && den guard-git.sh noverify)" = 1 ]'
 rm -f "$GM/shlex.py"
 ck "git -c on a push asks" '[ "$(gdec "git -c push.default=matching push")" = ask ] && [ "$(gdec "git -c remote.origin.mirror=true push origin")" = ask ] && [ "$(gdec "\"git\" '"'"'-c'"'"' push.default=matching push")" = ask ]'
 ck "git --config-env on a push asks" '[ "$(gdec "git --config-env=push.default=PD push")" = ask ]'

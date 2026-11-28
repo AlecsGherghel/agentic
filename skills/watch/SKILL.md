@@ -83,7 +83,7 @@ not, say so and skip the fix.
 8. Never weaken a test or silence a lint rule. Keep the change to the failure.
 9. Run `/check`. For an environment cause, say why CI will now agree with the local run.
    Examples are the same version pin, the same seed or the committed file.
-10. Commit with `/commit`. Then go to section 5.
+10. Unless `/flow` runs this section, commit with `/commit`. Then go to section 5.
 
 A failure that you cannot reproduce is a finding. Report the difference in the environment.
 Do not patch on a guess. A job re-run is an outbound action. Ask before you re-run a job.
@@ -111,7 +111,7 @@ not, say so and skip the edits. Pass `-R <owner>/<repo>` to each `gh` command.
 9. Show a short summary and the diff.
 10. Run `/check`. A comment is not addressed until the checks ran. If they fail, fix the
     failure, or report it and stop.
-11. Commit with `/commit`. Make one focused commit, or a few logical ones.
+11. Unless `/flow` runs this section, commit with `/commit`. Make one focused commit, or a few logical ones.
 12. Give each comment a status: done, deferred with a reason, or discussed.
     Never drop a comment silently.
 
@@ -127,11 +127,12 @@ after its push.
 
 ## 5. Propose the push
 
-Show the branch and the new commits. Ask for an explicit yes. Push to the PR branch only
-after the yes. If the user says no, keep the commits local and say so.
-
-When `/flow` runs section 3 or 4, stop after the commit. `/flow` pushes per its gate mode, or
+When `/flow` runs section 3 or 4, skip this proposal and stop before the `/commit` step.
+`/flow` runs the check, the review and the commit. Then it pushes per its gate mode, or
 proposes the push at its end gate.
+
+Otherwise, show the branch and the new commits. Ask for an explicit yes. Push to the PR branch
+only after the yes. If the user says no, keep the commits local and say so.
 
 The `guard-outbound` hook also stops a push or a post for a prompt. That prompt is a backstop.
 It is not a yes that you already have.
