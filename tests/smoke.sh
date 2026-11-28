@@ -2,7 +2,7 @@
 # Runs against a throwaway HOME: this installs and uninstalls for real, so it
 # must never be able to reach the actual config dirs.
 set -uo pipefail
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SANDBOX="$(mktemp -d)"; trap 'rm -rf "$SANDBOX"' EXIT
 fails=0
 ck() { if eval "$2"; then echo "  pass  $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }

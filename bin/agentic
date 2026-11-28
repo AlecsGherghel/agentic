@@ -2,11 +2,12 @@
 set -euo pipefail
 src="${BASH_SOURCE[0]}"
 while [ -L "$src" ]; do
-  dir="$(cd "$(dirname "$src")" && pwd)"
+  # -P because the OS resolves a relative link from the physical folder.
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
   src="$(readlink "$src")"
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
-REPO_ROOT="$(cd "$(dirname "$src")/.." && pwd)"
+REPO_ROOT="$(cd -P "$(dirname "$src")/.." && pwd)"
 
 case "${1:-help}" in
   build)     node "$REPO_ROOT/lib/build.mjs" ;;
