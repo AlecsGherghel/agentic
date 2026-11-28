@@ -95,6 +95,7 @@ two guards, which a repo's own files cannot disable.
 | `skill-run` | after Skill, Agent, Bash, their failures, compaction | Appends `ran /<skill>`, `spawned <type>`, `compacted` and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log; `ended-red` after 3 identical failing check runs. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. |
 | `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning, the topics and fact counts of the repo's kb and the nearest parent kb below `$HOME`, and the codebase map; after a compaction, the task's stage and last Log lines. |
 | `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump, new ad-hoc `.md` docs, debugger calls on added lines, files past the brief's `sized_files`, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage, or a failed `stop_check`. |
+| `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
 
 ## Measuring it
 

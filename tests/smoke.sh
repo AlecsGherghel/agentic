@@ -89,6 +89,7 @@ ck "codex skills removed"                '[ ! -e "$SANDBOX/.codex/skills/create-
 ck "codex agent links removed"           '[ ! -e "$SANDBOX/.codex/agents/reviewer.md" ]'
 ck "output style link and folder removed" '[ ! -e "$SANDBOX/.claude/output-styles" ] && [ ! -e "$SANDBOX/.claude-work/output-styles" ]'
 ck "CLI link removed"                    '[ ! -e "$AGENTIC_BIN_DIR/agentic" ]'
+ck "ask-status hook entries removed"     '! grep -q "ask-status.sh" "$SANDBOX/.claude/settings.json" && ! grep -q "ask-status.sh" "$SANDBOX/.claude-work/settings.json"'
 ck "outputStyle removed when none before" '! grep -q outputStyle "$SANDBOX/.claude/settings.json" && grep -q "\"theme\": \"dark\"" "$SANDBOX/.claude/settings.json"'
 
 echo "== reinstall"
@@ -1784,6 +1785,67 @@ nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'
 ck "git guard holds"                      'nop guard-git.sh p1-reset.json | grep -q deny'
 ck "reads stay silent"                    '[ -z "$(nop guard-git.sh p1-gitstatus.json)" ]'
+
+echo "== ask status"
+# Every run sets AGENTIC_ASK_TTY, so the suite never writes to a real terminal.
+AQ="$SANDBOX/ask"; AO="$SANDBOX/ask.out"; mkdir -p "$AQ"
+ask_reg() { python3 - "$1" <<'PYEOF'
+import json, sys
+h = json.load(open(sys.argv[1]))["hooks"]
+def has(event, script):
+    return any(x["command"].endswith("hooks/" + script + "'") for g in h.get(event, []) for x in g["hooks"])
+sys.exit(not (has("Stop", "ask-status.sh") and has("UserPromptSubmit", "ask-status.sh") and has("Stop", "on-stop.sh")))
+PYEOF
+}
+ck "ask-status registered on Stop and UserPromptSubmit" 'ask_reg "$SANDBOX/.claude/settings.json" && ask_reg "$SANDBOX/.claude-work/settings.json"'
+askj() { python3 -c 'import json, sys; print(json.dumps({"hook_event_name": sys.argv[1], "last_assistant_message": sys.argv[2]}))' "$1" "$2" > "$AQ/$3"; }
+askj Stop 'ASK: push main?' first.json
+askj Stop $'Pushed nothing yet.\n\nASK: push main?\nmore text' later.json
+askj Stop $'All done.\nASK: none' none.json
+askj Stop 'All done, nothing to ask.' noask.json
+askj UserPromptSubmit '' prompt.json
+python3 -c 'import json, sys
+ask = ("héllo \U0001F680\tq\\n\x1b[31m 世界 " * 400)[:5000]
+print(json.dumps({"hook_event_name": "Stop", "last_assistant_message": "intro\nASK: " + ask}))' > "$AQ/long.json"
+: > "$AQ/empty.json"
+ask_run() {
+  rm -f "$AO"
+  if [ "$1" = norex ]; then env -u REX_BLOCK AGENTIC_ASK_TTY="$AO" bash "$REPO_ROOT/hooks/ask-status.sh" < "$AQ/$2" > "$AQ/stdout"
+  else REX_BLOCK=x AGENTIC_ASK_TTY="$AO" bash "$REPO_ROOT/hooks/ask-status.sh" < "$AQ/$2" > "$AQ/stdout"; fi
+  printf '%s %s %s\n' "$2" "$?" "$([ -s "$AQ/stdout" ] && echo loud || echo quiet)" >> "$AQ/runs"
+}
+ask_is() { [ -f "$AO" ] && [ "$(cat "$AO")" = "$(printf '\033]7501;%s\033\\' "$1")" ]; }
+ASK_CLEAR="state=clear:id=ask"
+ASK_PUSH="state=blocked:kind=question:id=ask:app=agentic:msg=$(printf '%s' 'push main?' | base64)"
+ask_run rex first.json
+ck "a Stop with an ask writes the question record" 'ask_is "$ASK_PUSH"'
+ask_run rex later.json
+ck "the ask line is found past the first line"  'ask_is "$ASK_PUSH"'
+ask_run rex none.json
+ck "ASK: none writes the clear"                 'ask_is "$ASK_CLEAR"'
+ask_run rex noask.json
+ck "a message with no ask line writes the clear" 'ask_is "$ASK_CLEAR"'
+ask_run rex prompt.json
+ck "UserPromptSubmit writes the clear"          'ask_is "$ASK_CLEAR"'
+ask_clean() { python3 - "$AO" <<'PYEOF'
+import base64, re, sys, unicodedata
+m = re.fullmatch(rb"\x1b\]7501;state=blocked:kind=question:id=ask:app=agentic:msg=([A-Za-z0-9+/=]+)\x1b\\", open(sys.argv[1], "rb").read())
+t = base64.b64decode(m.group(1)).decode() if m else ""
+sys.exit(not (len(t) == 160 and not any(unicodedata.category(c) == "Cc" for c in t)))
+PYEOF
+}
+ask_run rex long.json
+ck "a long, dirty ask gives a clean msg of 160 chars" 'ask_clean'
+ask_run norex first.json
+ck "no REX_BLOCK writes nothing"                '[ ! -s "$AO" ]'
+ask_run rex empty.json
+ck "empty stdin writes nothing"                 '[ ! -s "$AO" ]'
+AR="$SANDBOX/ask-repo"; git init -q "$AR"; mkdir -p "$AR/.agentic"
+printf 'hooks:\n  disable: [ask-status]\n' > "$AR/.agentic/harness.yml"
+python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "Stop", "cwd": sys.argv[1], "last_assistant_message": "ASK: push main?"}))' "$AR" > "$AQ/off.json"
+ask_run rex off.json
+ck "ask-status can be disabled"                 '[ ! -s "$AO" ]'
+ck "ask-status always exits 0 with empty stdout" '[ "$(wc -l < "$AQ/runs")" -eq 9 ] && ! grep -qv " 0 quiet$" "$AQ/runs"'
 
 echo "== release"
 # A copy, so the suite never releases the real repo; its smoke.sh is a stub
