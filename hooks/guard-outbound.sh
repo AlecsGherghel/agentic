@@ -91,15 +91,103 @@ esac
 
 load_segments '(^|[^A-Za-z])(git|gh|glab|curl|wget|http|xh)([^A-Za-z]|$)' || exit 0
 
-seg '^git push( |$)' && ask "This pushes to a remote. Show the branch and the commits, then get an explicit yes."
+ROOT="$(repo_root)"
+BRANCH="$([ -n "$ROOT" ] && git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+PUSHASK="This pushes to a remote. Show the branch and the commits, then get an explicit yes."
+GATED=""
+
+# Only the plain forms: segments() drops -C, --git-dir, -R and env assignments, so a push or a
+# PR aimed elsewhere looks like one here. The raw text can only take a pass away, never give one.
+elsewhere() {
+  mentions "$CMD" '(^|[[:space:]])(-C|-R[^[:space:]]*|--repo|--git-dir|--work-tree|--namespace)([[:space:]=]|$)|(^|[[:space:];&|(])(GIT_[A-Z_]*|GH_REPO|GH_HOST|GITLAB_HOST)='
+}
+
+# Each raw segment must be a bare git push, gh or glab: segments() hides git -c, --config-env,
+# env assignments, wrappers such as xargs, paths and quoting, which can redirect a push.
+# A URL can name another repo as a comment target; a PR create takes no positional target.
+plain_gated() { python3 -I - "$HOOK_DIR" "$CMD" <<'PY'
+import shlex, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from _segments import split
+segs, subs = split(sys.argv[2].replace("\\\n", " "))
+if subs:
+    sys.exit(1)
+def redirects(s):
+    lex = shlex.shlex(s, posix=True, punctuation_chars=True)
+    lex.whitespace_split, lex.commenters = True, ""
+    return any(set(w) <= set("();<>|&") and set(w) & set("<>") for w in lex)
+for s in segs:
+    t = shlex.split(s)
+    if not t or redirects(s):
+        sys.exit(1)
+    if t[:2] == ["git", "push"]:
+        continue
+    if t[0] not in ("gh", "glab") or any(a.startswith(("-R", "--repo")) for a in t):
+        sys.exit(1)
+    if t[1:3] not in (["pr", "create"], ["mr", "create"]) and any("://" in a for a in t):
+        sys.exit(1)
+PY
+}
+
+# An implicit push can follow push.default=matching or upstream, or a configured refspec, to other branches.
+implicit_push_ok() {
+  case "$(git -C "$ROOT" config push.default)" in ''|simple|current) ;; *) return 1 ;; esac
+  ! git -C "$ROOT" config --get-regexp '^remote\..*\.(push|mirror)$' >/dev/null 2>&1
+}
+
+push_ok() {
+  [ -n "$BRANCH" ] && [ "$BRANCH" != HEAD ] || return 1
+  set -f; set -- $1; set +f; shift 2
+  case "${1:-}" in -u|--set-upstream) shift ;; esac
+  case $# in
+    0) implicit_push_ok ;;
+    1) git -C "$ROOT" remote | grep -Fqx -- "$1" && implicit_push_ok ;;
+    2) git -C "$ROOT" remote | grep -Fqx -- "$1" && [ "$2" = "$BRANCH" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+forge_action() {
+  case "$1 ${2:-} ${3:-}" in
+    "gh pr create"|"glab mr create") echo pr ;;
+    "gh pr comment"|"gh issue comment")
+      printf '%s' "$4" | grep -Eq ' --delete-last( |$)' || echo comment ;;
+    "gh pr review")
+      printf '%s' "$4" | grep -Eq ' (--comment|-c)( |$)' \
+        && ! printf '%s' "$4" | grep -Eq ' (--approve|-a|--request-changes|-r)( |$)' && echo comment ;;
+    "glab mr note"|"glab issue note") echo comment ;;
+  esac
+}
+
+gate_passes() {
+  local mode task
+  [ -n "$ROOT" ] || return 1
+  mode="$(gate_mode "$ROOT" "$1")"; [ "$mode" != ask ] || return 1
+  task="$(task_for_branch "$ROOT")"; [ -n "$task" ] || return 1
+  case "$(tfield stage "$task")" in committed|in-pr|ci-red|ci-green|review-requested) ;; *) return 1 ;; esac
+  green_evidence "$ROOT" "$task" || return 1
+  [ "$mode" = off ] || in_list "$1" "$(tfield go "$task")" || return 1
+  GATE_TASK="$task"; GATE_MODE="$mode"
+}
+
+if seg '^git push( |$)'; then
+  elsewhere && ask "$PUSHASK"
+  while IFS= read -r line; do
+    case "$line" in "git push"|"git push "*) push_ok "$line" || ask "$PUSHASK"; GATED+="push"$'\t'"$line"$'\t'"$PUSHASK"$'\n' ;; esac
+  done <<< "$SEGS"
+fi
 seg '^git send-email( |$)' && ask "This sends email. Confirm the recipients and the patch first."
 
 while IFS= read -r line; do
   set -f; set -- $line; set +f
   case "${1:-}" in
     gh|glab)
-      forge_reads "$line" "${2:-}" "${3:-}" \
-        || ask "'$1 ${2:-} ${3:-}' can write to $([ "$1" = gh ] && echo GitHub || echo GitLab), where others will see it. Confirm the exact target and content first." ;;
+      forge_reads "$line" "${2:-}" "${3:-}" && continue
+      FORGEASK="'$1 ${2:-} ${3:-}' can write to $([ "$1" = gh ] && echo GitHub || echo GitLab), where others will see it. Confirm the exact target and content first."
+      ACTION="$(forge_action "$1" "${2:-}" "${3:-}" "$line")"
+      { [ -n "$ACTION" ] && ! elsewhere; } || ask "$FORGEASK"
+      GATED+="$ACTION"$'\t'"$line"$'\t'"$FORGEASK"$'\n' ;;
     curl|wget|http|xh)
       printf '%s' "$line" | grep -Eiq ' (-d|--data[a-z-]*|-F|--form[a-z-]*|-T|--upload-file|--json|--post-data|--post-file|--body-data)( |=|$)| (-X|--request|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)|^(http|xh) (POST|PUT|PATCH|DELETE) ' \
         && ! local_only "$line" \
@@ -107,4 +195,26 @@ while IFS= read -r line; do
   esac
 done <<< "$SEGS"
 
-exit 0
+[ -n "$GATED" ] || exit 0
+
+# An allow covers the whole command, so every segment must be a gated action, split by the
+# parser: the degraded split drops the segments it does not know.
+FIRSTWHY="$(printf '%s' "$GATED" | head -1 | cut -f3)"
+{ [ -n "$SEG_PARSED" ] \
+  && [ "$(printf '%s\n' "$SEGS" | grep -c .)" = "$(printf '%s' "$GATED" | grep -c .)" ] \
+  && plain_gated 2>/dev/null; } || ask "$FIRSTWHY"
+
+# Judged in full before anything is written: one asking segment means no Log line and no allow.
+PASSED=""
+while IFS=$'\t' read -r action line why; do
+  [ -n "$action" ] || continue
+  gate_passes "$action" || ask "$why"
+  PASSED+="$action"$'\t'"$GATE_MODE"$'\t'"$line"$'\n'
+done <<< "$GATED"
+
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+[ -z "$(tail -c1 "$GATE_TASK")" ] || printf '\n' >> "$GATE_TASK"
+while IFS=$'\t' read -r action mode line; do
+  [ -n "$action" ] && printf -- '- %s gate — %s passed, mode %s: %s\n' "$NOW" "$action" "$mode" "${line:0:80}" >> "$GATE_TASK"
+done <<< "$PASSED"
+allow "Gate passed for task $(tfield key "$GATE_TASK"): $(printf '%s' "$PASSED" | cut -f1 | tr '\n' ' ')"

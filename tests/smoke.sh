@@ -28,7 +28,7 @@ ck "attribution hidden"                  'grep -q "attribution" "$SANDBOX/.claud
 ck "pre-existing settings preserved"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agents linked in .claude"            '[ -L "$SANDBOX/.claude/agents/reviewer.md" ]'
 ck "agents linked in discovered dir"     '[ -L "$SANDBOX/.claude-work/agents/reviewer.md" ]'
-ck "permission baseline applied"         'grep -q "gh pr create" "$SANDBOX/.claude/settings.json"'
+ck "permission baseline applied"         'grep -q "Bash(sudo:\*)" "$SANDBOX/.claude/settings.json"'
 ck "codex native skill linked"           '[ -L "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
 ck "agents linked in .codex"             '[ -L "$SANDBOX/.codex/agents/reviewer.md" ]'
@@ -84,7 +84,7 @@ ck "skill links removed"                 '[ ! -e "$SANDBOX/.claude/skills/create
 ck "hook entry removed"                  '! grep -q "guard-outbound.sh" "$SANDBOX/.claude-work/settings.json"'
 ck "user settings survive uninstall"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agent links removed"                 '[ ! -e "$SANDBOX/.claude/agents/reviewer.md" ]'
-ck "permission baseline removed"         '! grep -q "gh pr create" "$SANDBOX/.claude/settings.json"'
+ck "permission baseline removed"         '! grep -q "Bash(sudo:\*)" "$SANDBOX/.claude/settings.json"'
 ck "codex skills removed"                '[ ! -e "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex agent links removed"           '[ ! -e "$SANDBOX/.codex/agents/reviewer.md" ]'
 ck "output style link and folder removed" '[ ! -e "$SANDBOX/.claude/output-styles" ] && [ ! -e "$SANDBOX/.claude-work/output-styles" ]'
@@ -1882,6 +1882,113 @@ ck "with no trusted copy the live file rules as before" '[[ "$out" == *"$DENYD"*
 printf 'protected:\n  - .agentic/review.md\n' > "$HQ/.agentic/harness.yml"; : > "$HQ/.agentic/review.md"
 out="$(printf '{"session_id":"tq","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$HQ" "$HQ/.agentic/review.md" | bash "$REPO_ROOT/hooks/protect-files.sh")"
 ck "a protected review.md is denied, not asked" '[[ "$out" == *"$DENYD"* ]]'
+
+echo "== gate modes"
+# The guard only judges a command; nothing here runs one, and the remote is a bare repo in the sandbox.
+GM="$SANDBOX/gates"; git init -q --bare "$SANDBOX/gates-remote.git"; git init -q -b main "$GM"
+( cd "$GM" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
+  && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
+mkdir -p "$GM/.agentic" "$GM/.docs/g"
+gm_cfg() { printf 'schema: 1\ngates:\n  push: %s\n  pr: %s\n  comment: %s\n' "$1" "$2" "$3" > "$GM/.agentic/harness.yml"
+  node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1; }
+GNOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+GLOG="- $GNOW step 1/1 implement — done\n- $GNOW ran /check\n- $GNOW ran /review\n"
+GOALL='go: push pr comment\n'
+gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n%b---\n## Log\n%b' "$1" "$2" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; }
+gout() { python3 -c 'import json, sys; print(json.dumps({"session_id": "gm", "cwd": sys.argv[1], "tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}))' \
+  "$GM" "$1" "${2:-Bash}" | bash "$REPO_ROOT/hooks/${3:-guard-outbound.sh}"; }
+gdec() { local out; out="$(gout "$@")"
+  case "$out" in *'"permissionDecision":"allow"'*) echo allow ;; *'"permissionDecision":"ask"'*) echo ask ;;
+    *'"permissionDecision":"deny"'*) echo deny ;; '') echo none ;; *) echo other ;; esac; }
+gcmd() { case "$1" in push) echo 'git push -u origin feat/g' ;; pr) echo 'gh pr create --fill' ;; comment) echo 'gh pr comment 1 --body x' ;; esac; }
+for m in ask task off; do
+  gm_cfg "$m" "$m" "$m"
+  for a in push pr comment; do
+    want=allow; [ "$m" = ask ] && want=ask
+    gm_task committed "$GOALL"
+    ck "$a in mode $m gives $want" '[ "$(gdec "$(gcmd "$a")")" = "$want" ]'
+  done
+done
+gm_cfg task task task
+gm_task committed ''
+ck "task with no go: line asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_task committed 'go: pr comment\n'
+ck "task with a go: line that does not name the action asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
+ck "a pass appends the gate Log line" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode task: git push -u origin feat/g$" "$GM/.docs/g/TASK.md"'
+gm_cfg ask ask ask; gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
+ck "an ask appends no gate Log line" '! grep -q "gate —" "$GM/.docs/g/TASK.md"'
+gm_cfg sometimes sometimes sometimes
+ck "an unknown mode asks" '[ "$(gdec "$(gcmd pr)")" = ask ]'
+gm_cfg off off off
+out="$(gout 'gh issue create -t x')"
+ck "an unknown action keeps the ask of today" '[[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" == *"can write to GitHub"* ]]'
+printf 'schema: 1\n' > "$GM/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1
+ck "no gates: block asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_cfg off off off; rm -f "$(trusted_of "$GM")"
+ck "no trusted copy asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_cfg off off off; git -C "$GM" add -f .agentic/harness.yml
+ck "a tracked harness.yml asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+git -C "$GM" rm -q --cached .agentic/harness.yml
+ck "the untracked harness.yml passes again" '[ "$(gdec "$(gcmd push)")" = allow ]'
+gm_task merged "$GOALL"
+ck "no open task asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_task implementing "$GOALL"
+ck "stage implementing asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_task committed "$GOALL" "$GLOG- $GNOW implement — fix round 1: x\n"
+ck "no check line after the last implement line asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_task committed "$GOALL"
+printf -- '- 1. blocking · open · `a.js:1` — x\n' > "$GM/.docs/g/REVIEW.md"
+ck "a blocking · open finding asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+ck "the shared evidence check still denies the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = deny ]'
+rm -f "$GM/.docs/g/REVIEW.md"
+ck "the shared evidence check still allows the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = none ]'
+gm_every() { for m in ask task off; do gm_cfg "$m" "$m" "$m"; gm_task committed 'go: push pr comment merge\n'
+  [ "$(gdec "$@")" = ask ] || return 1; done; }
+ck "gh pr merge asks in every mode" 'gm_every "gh pr merge 1 --squash"'
+ck "an MCP send tool asks in every mode" 'gm_every "" mcp__claude_ai_Slack__slack_send_message'
+gm_cfg off off off; gm_task committed "$GOALL"
+ck "a force push asks" '[ "$(gdec "git push -f origin feat/g")" = ask ]'
+ck "a push of another branch asks" '[ "$(gdec "git push origin main")" = ask ]'
+ck "git push --tags asks" '[ "$(gdec "git push --tags")" = ask ] && [ "$(gdec "git push origin --tags")" = ask ]'
+ck "a push to another repo asks" '[ "$(gdec "git -C /tmp push origin feat/g")" = ask ] && [ "$(gdec "cd /tmp && git push")" = ask ]'
+ck "a PR on another repo asks" '[ "$(gdec "gh pr create -R o/r --fill")" = ask ]'
+ck "a glued -R asks" '[ "$(gdec "gh pr create -Ro/r --fill")" = ask ] && [ "$(gdec "gh issue comment 5 -Rother/repo --body x")" = ask ]'
+ck "a comment on a URL target asks" '[ "$(gdec "gh pr comment https://github.com/other/repo/pull/1 --body x")" = ask ]'
+ck "a URL in a PR body still passes" '[ "$(gdec "gh pr create --fill --body \"see https://example.com/1\"")" = allow ]'
+ck "a quoted < or > in a PR body still passes" '[ "$(gdec "gh pr create --fill --body \"a -> b for <KEY>\"")" = allow ]'
+ck "an unquoted redirect on a PR asks" '[ "$(gdec "gh pr create --fill > /tmp/pr")" = ask ] && [ "$(gdec "gh pr create --fill --body x 2>&1")" = ask ]'
+printf 'import sys\nsys.exit(0)\n' > "$GM/shlex.py"
+ck "a repo-root shlex.py cannot shadow the parser" '[ "$(cd "$GM" && gdec "git -c push.default=matching push")" = ask ] && [ "$(cd "$GM" && gdec "$(gcmd push)")" = allow ]'
+rm -f "$GM/shlex.py"
+ck "git -c on a push asks" '[ "$(gdec "git -c push.default=matching push")" = ask ] && [ "$(gdec "git -c remote.origin.mirror=true push origin")" = ask ] && [ "$(gdec "\"git\" '"'"'-c'"'"' push.default=matching push")" = ask ]'
+ck "git --config-env on a push asks" '[ "$(gdec "git --config-env=push.default=PD push")" = ask ]'
+ck "an env assignment on a push asks" '[ "$(gdec "HOME=/tmp/x git push")" = ask ]'
+ck "xargs on a push asks" '[ "$(gdec "xargs -a f git push origin")" = ask ]'
+ck "a plain git push passes" '[ "$(gdec "git push")" = allow ]'
+git -C "$GM" config push.default upstream
+ck "push.default upstream makes a plain push ask" '[ "$(gdec "git push")" = ask ] && [ "$(gdec "git push origin")" = ask ]'
+git -C "$GM" config --unset push.default
+ck "a remote branch delete still asks in guard-git" '[ "$(gdec "git push origin --delete feat/x" Bash guard-git.sh)" = ask ]'
+ck "a force push to the default branch is still denied" '[ "$(gdec "git push -f origin main" Bash guard-git.sh)" = deny ]'
+ck "a passing push with an asking segment asks" '[ "$(gdec "git push -u origin feat/g && gh issue create -t x")" = ask ]'
+ck "a passing push with any other segment asks" '[ "$(gdec "git push -u origin feat/g && rm -rf x")" = ask ]'
+ck "a pass needs the parser" '[ "$(AGENTIC_NO_PYTHON=1 gdec "$(gcmd push)")" = ask ]'
+ck "a push and a PR that both pass are allowed" '[ "$(gdec "git push -u origin feat/g && gh pr create --fill")" = allow ]'
+G3="$SANDBOX/home-gates"; mkdir -p "$G3/.agentic"
+printf '{"permissions":{"ask":["Bash(git push:*)","Bash(gh pr create:*)"]}}\n' > "$G3/old.json"
+printf '{"permissions":{"ask":["Bash(git push:*)"]}}\n' > "$G3/mine.json"
+cp "$G3/old.json" "$G3/gone.json"
+printf '{"%s":{"permissions":{"ask":["Bash(git push:*)","Bash(gh pr create:*)"]}},"%s":{"permissions":{"ask":["Bash(git push:*)","Bash(gh pr create:*)"]}}}\n' \
+  "$G3/old.json" "$G3/gone.json" > "$G3/.agentic/managed.json"
+for f in old mine; do HOME="$G3" node "$REPO_ROOT/lib/settings.mjs" merge "$G3/$f.json" "$REPO_ROOT" >/dev/null; done
+ck "install drops the two ask rules an older install added" '! grep -q "git push" "$G3/old.json" && ! grep -q "gh pr create" "$G3/old.json"'
+ck "install keeps a user-added git push ask rule" 'grep -q "Bash(git push:\*)" "$G3/mine.json"'
+HOME="$G3" node "$REPO_ROOT/lib/settings.mjs" remove "$G3/gone.json" "$REPO_ROOT" >/dev/null
+ck "uninstall still takes back the two rules" '! grep -q "git push" "$G3/gone.json" && ! grep -q "gh pr create" "$G3/gone.json"'
+gm_cfg task task ask; node "$REPO_ROOT/lib/projects.mjs" init "$GM" >/dev/null 2>&1
+out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
+ck "doctor --projects prints the gate modes line" '[[ "$out" == *"gates: push task, pr task, comment ask"* ]]'
 
 echo "== ask status"
 # Every run sets AGENTIC_ASK_TTY, so the suite never writes to a real terminal.

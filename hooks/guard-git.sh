@@ -82,7 +82,7 @@ fi
 # bodies, which is where a multi-line message lives. A function, not $( ) around
 # the heredoc, because bash 3.2 misparses a quoted heredoc inside $( ).
 # shortcut: a commit inside `bash -c "..."` is not parsed; parse that string too if agents start committing that way.
-git_problem() { python3 - "$HOOK_DIR" "$HOOK_CWD" "$CMD" <<'PY'
+git_problem() { python3 -I - "$HOOK_DIR" "$HOOK_CWD" "$CMD" <<'PY'
 import os, re, shlex, sys
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
 sys.path.insert(0, sys.argv[1])
@@ -250,15 +250,6 @@ for args, base in found:
 PY
 }
 
-# The gate reads the task of the repo being committed to (a -C or cd target, else the cwd),
-# resets at every implement line so a more-work pass needs a check and a review again, and
-# skips a stage the project's flow.stages leaves out. REVIEW.md is model-written, so its check
-# guards forgetting an open Blocking finding, not an adversarial model that edits the file.
-flow_stages() {
-  local f; f="$(harness_file "$1")"; [ -f "$f" ] || return 0
-  sed -n '/^flow:/,/^[^[:space:]#]/p' "$f" | sed -n '/^[[:space:]]*stages:/,$p' | tr ',[]' '\n\n\n' \
-    | sed -E "s/^[[:space:]]*(-|stages:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" | grep -E '^[a-z-]+$'
-}
 # The parser, not seg(): segments() drops git's -c key=val, which is the part that matters here.
 HOOKSPATH='[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]'
 # The raw "git.*commit" also lets in a line _segments.py misreads ($'it\'s' quoting), for the parser to judge.
@@ -275,6 +266,10 @@ if seg '^git commit( |$)' || mentions "$CMD" "$HOOKSPATH|git.*commit"; then
   [ -n "$WHY" ] && deny "$WHY"
 fi
 
+# The gate reads the task of the repo being committed to (a -C or cd target, else the cwd),
+# resets at every implement line so a more-work pass needs a check and a review again, and
+# skips a stage the project's flow.stages leaves out. REVIEW.md is model-written, so its check
+# guards forgetting an open Blocking finding, not an adversarial model that edits the file.
 if seg '^git commit( |$)'; then
   T="$(printf '%s' "$CMD" | sed -nE 's/.*git +-C +([^ ;&|]+).*/\1/p' | head -1)"
   [ -n "$T" ] || T="$(printf '%s' "$CMD" | sed -nE 's/(^|.*[;&|(][[:space:]]*)cd +([^ ;&|)]+).*/\2/p' | head -1)"
@@ -282,27 +277,12 @@ if seg '^git commit( |$)'; then
   TASK="$([ -n "$GROOT" ] && task_for_branch "$GROOT")"
   case "$([ -n "$TASK" ] && tfield stage "$TASK")" in
     implementing|checked|reviewed|committed)
-      NEED="$(flow_stages "$GROOT")"
-      need() { [ -z "$NEED" ] || printf '%s\n' "$NEED" | grep -qx "$1"; }
-      # Only the exact lines skill-run.sh appends count: a hand-typed "ran /check — pass" does not.
-      # check.quick stands in for the check only where the repo has no check.full.
-      TS='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
-      awk -v needc="$(need check && echo 1 || echo 0)" -v needr="$(need review && echo 1 || echo 0)" \
-          -v nofull="$([ -z "$(harness_cmd "$GROOT" full)" ] && echo 1 || echo 0)" -v ts="$TS" -v ran="^- $TS ran " '
-        BEGIN { c = !needc; r = !needr } /^## Log/ { L = 1; next } !L { next }
-        /^- [^ ]+ (step [0-9]+\/[0-9]+ )?implement/ { c = !needc; r = !needr; next }
-        $0 ~ (ran "/check$") || $0 ~ (ran "check\\.full$") || (nofull && $0 ~ (ran "check\\.quick$")) { c = 1 }
-        $0 ~ (ran "/review$") || $0 ~ ("^- " ts " spawned reviewer( [(][^)]*[)])?$") { r = 1 }
-        END { exit !(c && r) }' "$TASK" \
-      || deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)."
-      REVF="$(dirname "$TASK")/REVIEW.md"
-      if need review && [ -f "$REVF" ]; then
-        OPEN="$(grep -E '^- ([0-9]+)\. blocking · open · ' "$REVF")"
-        if [ -n "$OPEN" ]; then
-          N="$(printf '%s\n' "$OPEN" | grep -c .)"; FIRST="$(printf '%s\n' "$OPEN" | head -1)"
-          deny "REVIEW.md for task $(tfield key "$TASK") holds $N open Blocking finding(s); first: ${FIRST:0:120}. Fix and run /review again, or mark it resolved or declined with the reason."
-        fi
-      fi ;;
+      green_evidence "$GROOT" "$TASK"
+      case $? in
+        1) deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)." ;;
+        2) N="$(printf '%s\n' "$GREEN_OPEN" | grep -c .)"; FIRST="$(printf '%s\n' "$GREEN_OPEN" | head -1)"
+           deny "REVIEW.md for task $(tfield key "$TASK") holds $N open Blocking finding(s); first: ${FIRST:0:120}. Fix and run /review again, or mark it resolved or declined with the reason." ;;
+      esac ;;
   esac
 fi
 
