@@ -13,7 +13,7 @@ This covers chat replies, commit messages, PR bodies, docs and skills.
 3. While you work, write one line at most between tool calls. Write nothing when nothing changed.
    - Wrong: Collision check is clean. Waiting on the scout before I print the brief.
    - Right: (nothing, then the brief)
-4. Put the answer or the result first, after the `ASK:` line of a final message.
+4. Put the answer or the result first, after the `ASK:` line of a final message, when it has one.
 
 ## Rules
 

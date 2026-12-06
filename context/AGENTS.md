@@ -44,7 +44,7 @@ Prefer them over file layout and over a stale tracked file that contradicts them
 - Ask before anything irreversible; see the outbound rule above.
 - Commit only when asked.
 - End a report with what you skipped or did not check, and any risk left.
-- Start each final message with `ASK: <what you need from the user>`, or `ASK: none`.
+- Start a final message with `ASK: <the question>` only when you need the user's answer.
 
 ## Lean code
 Read the code the change touches first, then take the first option that

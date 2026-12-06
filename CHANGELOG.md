@@ -5,6 +5,9 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v2.0.2
+- A final message starts with `ASK:` only when the session needs an answer from the user. `ASK: none` is gone.
+
 ## v2.0.1
 - Add the `permission-mode` hook: the `/flow` brief shows the permission mode, not `unknown`.
 

@@ -102,7 +102,7 @@ I do not ask again until the report. I commit as I go.
 Permission mode: <mode>. In default mode, tool prompts can still appear. Mode acceptEdits or auto gives an uninterrupted run. I never change settings.
 ```
 
-The ask line is one sentence of 160 characters at most. Every reply that ends a turn under `/flow` starts with it.
+The ask line is one sentence of 160 characters at most. The brief always starts with it. Another reply starts with it only when it needs an answer.
 
 The quick brief carries this content, in this order, one line each:
 ```
@@ -299,7 +299,7 @@ for the goal. At the end, update the step's row and the goal's `step:`.
 Write `.docs/<KEY>/REPORT.md` (overwrite). Print it as the reply. Append its one-line summary to
 the Log. Then **end the turn**. REPORT.md carries this content, in this order:
 ```
-ASK: <the On yes decision, in one sentence | none>
+ASK: <the On yes decision, in one sentence>
 # /flow report — <KEY> · <tier> · <stage>
 What you asked: <one sentence>
 What changed:
@@ -324,7 +324,7 @@ On yes: <push <branch> to <remote>, open PR against <base> | push <default> | po
         <draft, labels and reviewers, when set>
 ```
 
-- The ask is `none` when `On yes` is `nothing` and no Open item needs an answer.
+- Leave out the ask line when `On yes` is `nothing` and no Open item needs an answer.
 - `On yes` holds only what is still to send. A gate that passed removes its action from it.
   When nothing is left, it is `nothing`.
 - The push ran in the run → set `stage: merged` on the default branch. On a task branch,

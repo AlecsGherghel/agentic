@@ -1291,7 +1291,7 @@ node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?
 ck "oversized conventions fail the build" '[ "$CAPRC" -ne 0 ] && grep -q "the cap is 120" "$SANDBOX/cap.log"'
 
 echo "== the ask line"
-ck "conventions carry the ASK rule"       'grep -qF "Start each final message with \`ASK:" "$REPO_ROOT/context/AGENTS.md"'
+ck "conventions carry the ASK rule"       'grep -qF "Start a final message with \`ASK: <the question>\` only when" "$REPO_ROOT/context/AGENTS.md"'
 ck "each flow template opens with ASK:"   '[ "$(grep -B1 -E "^(## /flow brief — <KEY>( ·|$)|# /flow report — <KEY>)" "$REPO_ROOT/skills/flow/SKILL.md" | grep -c "^ASK: ")" -eq 3 ]'
 
 echo "== /watch replaces fix-ci and address-review"
