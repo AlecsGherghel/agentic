@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: command -v shellcheck >/dev/null || brew install shellcheck
+      - name: Build
+        run: bin/agentic build
+      - name: Test
+        run: bin/agentic test
+      - name: Shellcheck
+        run: shellcheck -S warning hooks/*.sh install.sh bin/agentic lib/*.sh
+
+  no-jq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hide jq
+        run: |
+          sudo mv "$(command -v jq)" "$RUNNER_TEMP/jq"
+          if command -v jq; then echo "jq still on PATH"; exit 1; fi
+          echo "SMOKE_JQ=$RUNNER_TEMP/jq" >> "$GITHUB_ENV"
+      - name: Test
+        run: bin/agentic test

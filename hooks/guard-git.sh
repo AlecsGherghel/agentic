@@ -23,7 +23,7 @@ load_segments '(^|[^A-Za-z])git([^A-Za-z]|$)' || { [ -n "$TRUSTASK" ] && ask "$T
 
 ROOT="$(repo_root)"
 dirty() { [ -n "$ROOT" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; }
-has() { printf '%s' "$1" | grep -Eq "$2"; }
+has() { grep -Eq "$2" <<<"$1"; }
 FORCE=' (--force|-[a-zA-Z]*f[a-zA-Z]*)( |$)'
 DISCARD="That throws away every uncommitted change in the tree. Stash them instead if they might matter."
 
@@ -74,8 +74,8 @@ done <<< "$SEGS"
 # The raw command, heredoc bodies included: the usual message form is
 # -m "$(cat <<'EOF' ... EOF)", whose body segments() drops. Anchored to the
 # start of a line or a -m value, so a subject that mentions trailers passes.
-if seg '^git commit( |$)' && printf '%s\n' "$CMD" \
-   | grep -Eiq "(^|-m[[:space:]]*[\"']?|--message[= ][\"']?)[^[:alnum:]]*(co-authored-by:|generated with|claude-session:|(https?://)?claude\.ai/[^[:space:]]*session)"; then
+if seg '^git commit( |$)' \
+   && grep -Eiq "(^|-m[[:space:]]*[\"']?|--message[= ][\"']?)[^[:alnum:]]*(co-authored-by:|generated with|claude-session:|(https?://)?claude\.ai/[^[:space:]]*session)" <<<"$CMD"; then
   deny "This machine's conventions forbid attribution trailers: co-author, 'Generated with', and session or transcript links. Write the message without them."
 fi
 

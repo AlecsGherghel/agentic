@@ -1,5 +1,7 @@
 # agentic
 
+[![CI](https://github.com/AlecsGherghel/agentic/actions/workflows/ci.yml/badge.svg)](https://github.com/AlecsGherghel/agentic/actions/workflows/ci.yml)
+
 One repo holds how your AI coding agents work: the skills they run, the rules
 they follow and the hooks that stop them. `./install.sh` links it into
 **Claude Code**, **Codex CLI** and, opt-in, **Gemini CLI**.
@@ -277,6 +279,15 @@ agentic history <key|PR URL|task>
 agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
 agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 ```
+
+CI runs `bin/agentic build` and `bin/agentic test` on Ubuntu and macOS for each
+push to `main` and each pull request. It also runs this shellcheck command:
+
+```
+shellcheck -S warning hooks/*.sh install.sh bin/agentic lib/*.sh
+```
+
+A third job runs `bin/agentic test` on Ubuntu with jq removed from PATH.
 
 ## Versions
 

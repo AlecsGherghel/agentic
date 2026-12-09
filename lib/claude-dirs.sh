@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 claude_dirs() {
   local d list
   if [ -n "${AGENTIC_CLAUDE_DIRS:-}" ]; then

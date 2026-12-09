@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Output contract, verified against the Claude Code 2.1.266 binary rather than
 # assumed: PreToolUse uses hookSpecificOutput.permissionDecision (allow|deny|
 # ask), Stop uses top-level {"decision":"block"}, the rest additionalContext.
@@ -40,6 +41,7 @@ jstr() {
 }
 
 HOOK_CWD="$(jqr '.cwd')"; [ -n "$HOOK_CWD" ] || HOOK_CWD="$PWD"
+# shellcheck disable=SC2034  # read by the hooks that source this file
 HOOK_SESSION="$(jqr '.session_id')"
 
 # Match guards against these lines, never the raw string: prose that mentions
@@ -51,7 +53,7 @@ segments() {
 }
 
 # A cheap pre-filter, so ordinary commands never pay for segmentation.
-mentions() { printf '%s' "$1" | grep -Eq "$2"; }
+mentions() { grep -Eq "$2" <<<"$1"; }
 
 load_segments() {
   CMD="$(jqr '.tool_input.command')"
@@ -59,7 +61,7 @@ load_segments() {
   segments "$CMD"
   [ -n "$SEGS" ]
 }
-seg() { printf '%s\n' "$SEGS" | grep -Eq "$1"; }
+seg() { grep -Eq "$1" <<<"$SEGS"; }
 
 repo_root() { git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null; }
 
@@ -116,8 +118,8 @@ green_evidence() {
   local stages nc=1 nr=1 ts revf
   stages="$(flow_stages "$1")"
   if [ -n "$stages" ]; then
-    printf '%s\n' "$stages" | grep -qx check || nc=0
-    printf '%s\n' "$stages" | grep -qx review || nr=0
+    grep -qx check <<<"$stages" || nc=0
+    grep -qx review <<<"$stages" || nr=0
   fi
   ts='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
   awk -v needc="$nc" -v needr="$nr" -v nofull="$([ -z "$(harness_cmd "$1" full)" ] && echo 1 || echo 0)" \
@@ -152,9 +154,8 @@ disabled() {
   local root f
   root="$(repo_root)"; [ -n "$root" ] || return 1
   f="$(harness_file "$root")"; [ -f "$f" ] || return 1
-  sed -n '/^hooks:/,/^[^[:space:]#]/p' "$f" | sed -n '/disable:/,$p' | tr ',[]' '\n\n\n' \
-    | sed -E "s/^[[:space:]]*(-|disable:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//" \
-    | grep -qx "$1"
+  grep -qx "$1" < <(sed -n '/^hooks:/,/^[^[:space:]#]/p' "$f" | sed -n '/disable:/,$p' | tr ',[]' '\n\n\n' \
+    | sed -E "s/^[[:space:]]*(-|disable:)?[[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^[\"']//; s/[\"']$//")
 }
 
 allow() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }

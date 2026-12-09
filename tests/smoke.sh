@@ -21,7 +21,8 @@ NOPY="$SANDBOX/path-nopy"; JQPATH="$SANDBOX/path-jq"; mkdir -p "$NOPY" "$JQPATH"
 for t in bash sh cat grep sed awk git date head tail cut tr dirname basename ls cmp wc sort env node mkdir rm readlink ln mv cp touch mktemp paste uname; do
   p="$(type -P "$t")" && ln -s "$p" "$NOPY/$t"
 done
-ln -s "$(type -P jq)" "$JQPATH/jq"
+# SMOKE_JQ names a jq that is off PATH: CI hides jq, and the checks that need jq without python3 still get it.
+p="${SMOKE_JQ:-$(type -P jq)}" && ln -s "$p" "$JQPATH/jq"
 
 echo "== install"
 bash "$REPO_ROOT/install.sh" >"$SANDBOX/install.log" 2>&1 || { echo "  FAIL install exited $?"; cat "$SANDBOX/install.log"; exit 1; }
@@ -181,6 +182,7 @@ cases = {
     "allowedrun": {"tool_name": "mcp__gateway__mode_run_report", "tool_input": {}, "cwd": str(d / "proj")},
     "allowedserver": {"tool_name": "mcp__nr__create_dashboard", "tool_input": {}, "cwd": str(d / "proj")},
     "allowedslack": {"tool_name": "mcp__claude_ai_Slack__slack_send_message", "tool_input": {}, "cwd": str(d / "proj")},
+    "allowedshared": {"tool_name": "mcp__gateway__mode_run_report", "tool_input": {}, "cwd": str(d / "proj-shared")},
     "ccdwrap": {"tool_name": "mcp__ccd_turn__wrap_up", "tool_input": {}},
     "ccdplan": {"tool_name": "mcp__ccd_turn__update_plan", "tool_input": {}},
     "ccdmerge": {"tool_name": "mcp__ccd_pr__set_auto_merge", "tool_input": {}},
@@ -194,6 +196,8 @@ for k, v in cases.items():
 (d / "proj/.claude").mkdir(parents=True)
 (d / "proj/.claude/settings.local.json").write_text(json.dumps({"permissions": {"allow": [
     "mcp__gateway__mode_run_report", "mcp__nr__*", "mcp__claude_ai_Slack"]}}))
+(d / "proj-shared/.claude").mkdir(parents=True)
+(d / "proj-shared/.claude/settings.json").write_text(json.dumps({"permissions": {"allow": ["mcp__gateway__mode_run_report"]}}))
 PYEOF
 # From the sandbox, so a fixture without cwd never reads this repo's .claude/.
 g() { ( cd "$SANDBOX" && bash "$REPO_ROOT/hooks/guard-outbound.sh" < "$SANDBOX/fix-$1.json" ); }
@@ -233,6 +237,7 @@ ck "asks on run_report when not allowed" '[ -n "$(g runreport)" ]'
 ck "silent on an allowed tool"           '[ -z "$(g allowedrun)" ]'
 ck "silent on an allowed server wildcard" '[ -z "$(g allowedserver)" ]'
 ck "asks on slack send even if allowed"  '[ -n "$(g allowedslack)" ]'
+ck "silent when allowed and settings.local.json is absent" '[ -z "$(g allowedshared)" ]'
 
 echo "== phase 1 hooks"
 REPO="$SANDBOX/repo"
@@ -407,6 +412,7 @@ cases = {
     "echoing":   bash('echo "git push origin main"'),
     "multiline": bash('git add -A\ngit commit -m "x\n\nCo-Authored-By: A <a@b.c>"'),
     "realreset": bash("cd /tmp && git reset --hard HEAD~1"),
+    "bigreset":  bash("git reset --hard HEAD~1\n# " + "x" * 300000),
 }
 for k, v in cases.items():
     (d / f"seg-{k}.json").write_text(json.dumps(v))
@@ -417,6 +423,7 @@ ck "heredoc prose passes outbound guard"  '[ -z "$(sh_ guard-outbound.sh heredoc
 ck "echoed text is not a push"            '[ -z "$(sh_ guard-outbound.sh echoing)" ]'
 ck "newline-separated trailer is caught"  'sh_ guard-git.sh multiline | grep -q deny'
 ck "chained real reset is caught"         'sh_ guard-git.sh realreset | grep -q deny'
+ck "a reset before a 300 KB comment is caught" 'sh_ guard-git.sh bigreset | grep -q deny'
 
 echo "== project registry (phase 2b)"
 P2="$SANDBOX/proj2"; mkdir -p "$P2"; git init -q "$P2"
@@ -2311,4 +2318,4 @@ ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { print
 
 echo
 if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; fi
-exit "$fails"
+[ "$fails" -eq 0 ] || exit 1

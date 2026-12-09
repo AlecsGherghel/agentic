@@ -51,9 +51,10 @@ print("\n".join(x for x in a if isinstance(x,str)) if isinstance(a,list) else ""
 # rule; without this every unlisted tool asked on every call, forever.
 allowed() {
   local proj="${CLAUDE_PROJECT_DIR:-$(repo_root)}" f
-  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.local.json"; do
-    [ -f "$f" ] && allow_rules "$f"
-  done | grep -Fqx -e "$1" -e "${1%__*}" -e "${1%__*}__*"
+  grep -Fqx -e "$1" -e "${1%__*}" -e "${1%__*}__*" < <(
+    for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.local.json"; do
+      [ -f "$f" ] && allow_rules "$f"
+    done)
 }
 
 forge_reads() {
@@ -61,10 +62,10 @@ forge_reads() {
   case "$group" in
     ""|auth|config|alias|extension|completion|help|version|status|search|browse|-*) return 0 ;;
     api)
-      if printf '%s' "$line" | grep -Eq ' graphql( |$)'; then
-        ! printf '%s' "$line" | grep -Eiq 'mutation'
+      if grep -Eq ' graphql( |$)' <<<"$line"; then
+        ! grep -Eiq 'mutation' <<<"$line"
       else
-        ! printf '%s' "$line" | grep -Eiq ' (-X|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)| (-[fF]|--field|--raw-field|--input)( |=|[^ -])'
+        ! grep -Eiq ' (-X|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)| (-[fF]|--field|--raw-field|--input)( |=|[^ -])' <<<"$line"
       fi
       return ;;
   esac
@@ -79,7 +80,7 @@ local_only() {
   hosts="$(printf '%s' "$1" | grep -oiE 'https?://[^/: ]+' | sed -E 's#^[a-zA-Z]+://##')"
   [ -n "$hosts" ] || hosts="$(printf '%s' "$1" | grep -oE ' (localhost|127\.[0-9.]+|0\.0\.0\.0)(:|/| |$)' | tr -d ' :/')"
   [ -n "$hosts" ] || return 1
-  ! printf '%s\n' "$hosts" | grep -vEiq '^(localhost|127\.[0-9.]+|0\.0\.0\.0|\[::1\]|host\.docker\.internal|.*\.(localhost|local|test))$'
+  ! grep -vEiq '^(localhost|127\.[0-9.]+|0\.0\.0\.0|\[::1\]|host\.docker\.internal|.*\.(localhost|local|test))$' <<<"$hosts"
 }
 
 TOOL="$(jqr '.tool_name')"
@@ -153,8 +154,8 @@ push_ok() {
   case "${1:-}" in -u|--set-upstream) shift ;; esac
   case $# in
     0) implicit_push_ok ;;
-    1) git -C "$ROOT" remote | grep -Fqx -- "$1" && implicit_push_ok ;;
-    2) git -C "$ROOT" remote | grep -Fqx -- "$1" && [ "$2" = "$BRANCH" ] ;;
+    1) grep -Fqx -- "$1" < <(git -C "$ROOT" remote) && implicit_push_ok ;;
+    2) grep -Fqx -- "$1" < <(git -C "$ROOT" remote) && [ "$2" = "$BRANCH" ] ;;
     *) return 1 ;;
   esac
 }
@@ -163,10 +164,10 @@ forge_action() {
   case "$1 ${2:-} ${3:-}" in
     "gh pr create"|"glab mr create") echo pr ;;
     "gh pr comment"|"gh issue comment")
-      printf '%s' "$4" | grep -Eq ' --delete-last( |$)' || echo comment ;;
+      grep -Eq ' --delete-last( |$)' <<<"$4" || echo comment ;;
     "gh pr review")
-      printf '%s' "$4" | grep -Eq ' (--comment|-c)( |$)' \
-        && ! printf '%s' "$4" | grep -Eq ' (--approve|-a|--request-changes|-r)( |$)' && echo comment ;;
+      grep -Eq ' (--comment|-c)( |$)' <<<"$4" \
+        && ! grep -Eq ' (--approve|-a|--request-changes|-r)( |$)' <<<"$4" && echo comment ;;
     "glab mr note"|"glab issue note") echo comment ;;
   esac
 }
@@ -200,7 +201,7 @@ while IFS= read -r line; do
       { [ -n "$ACTION" ] && ! elsewhere; } || ask "$FORGEASK"
       GATED+="$ACTION"$'\t'"$line"$'\t'"$FORGEASK"$'\n' ;;
     curl|wget|http|xh)
-      printf '%s' "$line" | grep -Eiq ' (-d|--data[a-z-]*|-F|--form[a-z-]*|-T|--upload-file|--json|--post-data|--post-file|--body-data)( |=|$)| (-X|--request|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)|^(http|xh) (POST|PUT|PATCH|DELETE) ' \
+      grep -Eiq ' (-d|--data[a-z-]*|-F|--form[a-z-]*|-T|--upload-file|--json|--post-data|--post-file|--body-data)( |=|$)| (-X|--request|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)|^(http|xh) (POST|PUT|PATCH|DELETE) ' <<<"$line" \
         && ! local_only "$line" \
         && ask "This sends data to a remote API. Confirm the endpoint and the payload first." ;;
   esac

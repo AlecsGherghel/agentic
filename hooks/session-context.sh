@@ -79,7 +79,9 @@ fi
 
 # settings.local.json wins over settings.json, so the first file that sets the key decides.
 for f in settings.local.json settings.json; do
-  STYLE="$(jq -r '.outputStyle // empty' "$ROOT/.claude/$f" 2>/dev/null)"
+  [ -f "$ROOT/.claude/$f" ] || continue
+  STYLE="$(jq -r '.outputStyle // empty' "$ROOT/.claude/$f" 2>/dev/null \
+    || python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("outputStyle") or "")' "$ROOT/.claude/$f" 2>/dev/null)"
   [ -n "$STYLE" ] || continue
   [ "$STYLE" != ste ] && OUT="$OUT
 
@@ -132,7 +134,7 @@ while IFS= read -r f; do
   case "$stage" in
     sized) [ "$tier" = quick ] && next=edit || next=/workon ;;
     planned) next=implement ;; implementing) next=check ;; checked) next=review ;;
-    reviewed) next=commit ;; committed) next=pr ;; in-pr) next=ci ;; ci-red) next=/watch ;;
+    reviewed) next='commit' ;; committed) next='pr' ;; in-pr) next='ci' ;; ci-red) next='/watch' ;;
     ci-green) next="comments or merge" ;; review-requested) next=/watch ;;
     *) next="" ;;
   esac
