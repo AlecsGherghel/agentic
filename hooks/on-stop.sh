@@ -24,7 +24,7 @@ if [ -n "$ROOT" ] && { [ -d "$ROOT/.docs" ] || [ -d "$ROOT/.agentic" ]; }; then
   SIG="$({ git -C "$ROOT" rev-parse HEAD
     git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD 2>/dev/null ||
       { git -C "$ROOT" diff --no-ext-diff --no-textconv --cached; git -C "$ROOT" diff --no-ext-diff --no-textconv; }
-    git -C "$ROOT" ls-files -z --others --exclude-standard | python3 -c 'import os, sys
+    git -C "$ROOT" ls-files -z --others --exclude-standard | python3 -I -c 'import os, sys
 root = os.fsencode(sys.argv[1])
 for rel in sys.stdin.buffer.read().split(b"\0"):
     if rel and not rel.endswith(b"/"):
@@ -32,15 +32,17 @@ for rel in sys.stdin.buffer.read().split(b"\0"):
         except OSError: continue
         sys.stdout.buffer.write(rel + b" %d %d\n" % (st.st_size, st.st_mtime_ns))' "$ROOT"; } 2>/dev/null | $SHA | cut -d' ' -f1)"
 fi
-bset() { python3 -c 'import json,sys
-p=sys.argv[1]
-d=json.load(open(p, encoding="utf-8")); d[sys.argv[2]]=sys.argv[3]; json.dump(d,open(p,"w",encoding="utf-8"),ensure_ascii=False)' "$BASE" "$1" "$2" 2>/dev/null || true; }
+bset() { python3 -I -c 'import json,sys
+sys.dont_write_bytecode=True; sys.path.insert(0, sys.argv[1])
+from _atomic import write_json
+p=sys.argv[2]
+d=json.load(open(p, encoding="utf-8")); d[sys.argv[3]]=sys.argv[4]; write_json(p,d,ensure_ascii=False)' "$HOOK_DIR" "$BASE" "$1" "$2" 2>/dev/null || true; }
 bseen() { grep -qF "\"$1\": " "$BASE" 2>/dev/null; }
 
 # No shell, so a harness.yml edit cannot chain a command onto the check. A function,
 # not $( ) around the heredoc: bash 3.2 misparses a quoted heredoc inside $( ).
 # AGENTIC_STOP_CHECK_TIMEOUT exists for the smoke test only.
-run_quick() { python3 - "$ROOT" "$1" "${AGENTIC_STOP_CHECK_TIMEOUT:-120}" <<'PY'
+run_quick() { python3 -I - "$ROOT" "$1" "${AGENTIC_STOP_CHECK_TIMEOUT:-120}" <<'PY'
 import shlex, subprocess, sys
 root, cmd, limit = sys.argv[1:4]
 try: limit = float(limit)
@@ -113,7 +115,7 @@ HYSTAT="$(for f in "$HY" "$HF"; do stat -c '%s %Y' "$f" 2>/dev/null || stat -f '
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
 SIZED="$([ -n "$TASK" ] && tfield sized_files "$TASK")"
-REASON="$(python3 - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" "$SIZED" <<'PY' 2>/dev/null
+REASON="$(python3 -I - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" "$SIZED" <<'PY' 2>/dev/null
 import datetime, json, os, subprocess, sys
 p, lead, midrun, updated, hook_dir, sig, sig_root, sized = sys.argv[1:9]
 try: b = json.load(open(p, encoding="utf-8"))
@@ -127,6 +129,7 @@ if not (os.path.isdir(os.path.join(root, ".docs")) or os.path.isdir(os.path.join
 
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
 sys.path.insert(0, hook_dir)
+import _atomic
 try:
     import _defs, _growth
 except Exception:
@@ -165,7 +168,7 @@ if sig and os.path.realpath(sig_root) == os.path.realpath(root):
     b["last_stop_sig"] = sig; save = True
 
 if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").rstrip("\n"):
-    if save: json.dump(b, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+    if save: _atomic.write_json(p, b, ensure_ascii=False)
     raise SystemExit
 
 m = None
@@ -256,7 +259,7 @@ if not (midrun and advanced) and not (os.path.exists(note) and os.path.getmtime(
                      "from where you stopped. If the handoff is not wanted here, say so and finish "
                      "— this will not ask again.")
 
-if save: json.dump(b, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+if save: _atomic.write_json(p, b, ensure_ascii=False)
 print("\n\n".join(parts))
 PY
 )"

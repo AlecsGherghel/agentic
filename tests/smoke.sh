@@ -9,6 +9,8 @@ ck() { if eval "$2"; then echo "  pass  $1"; else echo "  FAIL  $1"; fails=$((fa
 
 export HOME="$SANDBOX" AGENTIC_TOOLS="claude,codex" AGENTIC_BIN_DIR="$SANDBOX/bin-dir"
 unset AGENTIC_CLAUDE_DIRS AGENTIC_HOOKS CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR
+# After HOME moves, so both lists see the same (empty) global gitignore.
+UNTRACKED0="$(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null)"
 # Three config dirs: the default, a discovered one, and one opted out.
 mkdir -p "$SANDBOX/.claude" "$SANDBOX/.claude-work"
 echo '{"theme":"dark"}' > "$SANDBOX/.claude/settings.json"
@@ -509,6 +511,23 @@ printf '#!/bin/sh\ntouch "%s/ruff-ran"\n' "$SANDBOX" > "$SANDBOX/fakebin/ruff"; 
 printf 'x = 1\n' > "$FMT/m.py"
 printf '{"session_id":"f1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/m.py"}}' "$FMT" "$FMT" > "$SANDBOX/fmt-py.json"
 fm() { PATH="$SANDBOX/fakebin:$PATH" bash "$REPO_ROOT/hooks/format-on-edit.sh" < "$SANDBOX/fmt-py.json" >/dev/null; }
+mkdir -p "$FMT/node_modules/.bin"; printf '#!/bin/sh\ntouch "%s/prettier-ran"\n' "$SANDBOX" > "$FMT/node_modules/.bin/prettier"; chmod +x "$FMT/node_modules/.bin/prettier"
+printf '{}\n' > "$FMT/a.json"
+printf '{"session_id":"f1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/a.json"}}' "$FMT" "$FMT" > "$SANDBOX/fmt-js.json"
+printf '[tool.ruff]\n' > "$FMT/pyproject.toml"; fm
+bash "$REPO_ROOT/hooks/format-on-edit.sh" < "$SANDBOX/fmt-js.json" >/dev/null
+ck "no repo formatter in an unregistered repo" '[ ! -e "$SANDBOX/prettier-ran" ] && [ ! -e "$SANDBOX/ruff-ran" ]'
+rm "$FMT/pyproject.toml"
+python3 - "$SANDBOX/.agentic/projects.json" "$FMT" <<'PYEOF'
+import json, os, sys
+try: reg = json.load(open(sys.argv[1]))
+except (OSError, ValueError): reg = {"version": 1, "projects": []}
+reg["projects"].append({"root": sys.argv[2]})
+os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True)
+json.dump(reg, open(sys.argv[1], "w"))
+PYEOF
+bash "$REPO_ROOT/hooks/format-on-edit.sh" < "$SANDBOX/fmt-js.json" >/dev/null
+ck "repo formatter runs once the repo is registered" '[ -e "$SANDBOX/prettier-ran" ]'
 fm
 ck "global ruff skipped without config"   '[ ! -e "$SANDBOX/ruff-ran" ]'
 printf '[tool.ruff]\n' > "$FMT/pyproject.toml"; fm
@@ -2217,6 +2236,78 @@ bash "$REL/install.sh" > "$SANDBOX/rel-back.log" 2>&1
 bash "$REL/install.sh" --uninstall --purge > "$SANDBOX/rel-purge.log" 2>&1; rc=$?
 wt="$(git -C "$SRC" worktree list --porcelain)"
 ck "purge from the release removes it"    '[ "$rc" = 0 ] && [ ! -e "$REL" ] && ! grep -q "/.agentic/release$" <<<"$wt" && ! in_rel "$SANDBOX/.claude/skills/review" && ! in_rel "$SANDBOX/.claude-work/skills/review"'
+
+echo "== hardening (#8)"
+SPC="$SANDBOX/cfg dir"; GLB="$SANDBOX/cfg*x"; DECOY="$SANDBOX/cfgAx"; mkdir -p "$SPC" "$GLB" "$DECOY"
+# From the sandbox: a list that splits wrongly gives relative folders, and they must not land in the repo.
+( cd "$SANDBOX" && AGENTIC_TOOLS=claude AGENTIC_CLAUDE_DIRS="$SPC:$GLB" bash "$REPO_ROOT/install.sh" ) > "$SANDBOX/dirs.log" 2>&1; rc=$?
+ck "a config folder with a space installs" '[ "$rc" = 0 ] && [ -L "$SPC/skills/create-pr" ] && grep -q "guard-outbound.sh" "$SPC/settings.json"'
+ck "a config folder with a glob character installs" '[ -L "$GLB/skills/create-pr" ] && grep -q "guard-outbound.sh" "$GLB/settings.json"'
+ck "a glob in the folder list matches no other folder" '[ ! -e "$DECOY/skills" ] && [ "$(AGENTIC_CLAUDE_DIRS="$GLB" bash -c ". \"\$1/lib/claude-dirs.sh\"; claude_dirs" _ "$REPO_ROOT")" = "$GLB" ]'
+
+ino() { python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_ino)' "$1"; }
+jok() { python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$1" 2>/dev/null; }
+notmp() { ! ls "$1"/*.tmp >/dev/null 2>&1; }
+i0="$(ino "$SPC/settings.json")"; node "$REPO_ROOT/lib/settings.mjs" merge "$SPC/settings.json" "$REPO_ROOT" >/dev/null
+ck "settings.json is replaced by a rename" '[ -n "$i0" ] && [ "$(ino "$SPC/settings.json")" != "$i0" ] && jok "$SPC/settings.json" && notmp "$SPC"'
+mkdir -p "$SANDBOX/dotfiles" "$SANDBOX/cfg link"; printf '{"theme":"light"}\n' > "$SANDBOX/dotfiles/settings.json"
+ln -s "$SANDBOX/dotfiles/settings.json" "$SANDBOX/cfg link/settings.json"
+node "$REPO_ROOT/lib/settings.mjs" merge "$SANDBOX/cfg link/settings.json" "$REPO_ROOT" >/dev/null
+ck "a symlinked settings.json keeps its link" '[ -L "$SANDBOX/cfg link/settings.json" ] && grep -q "guard-outbound.sh" "$SANDBOX/dotfiles/settings.json" && grep -q light "$SANDBOX/dotfiles/settings.json" && notmp "$SANDBOX/dotfiles"'
+AR="$SANDBOX/atomic-repo"; git init -q -b main "$AR"
+node "$REPO_ROOT/lib/projects.mjs" init "$AR" >/dev/null 2>&1
+i0="$(ino "$SANDBOX/.agentic/projects.json")"; node "$REPO_ROOT/lib/projects.mjs" remove "$AR" >/dev/null 2>&1
+ck "projects.json is replaced by a rename" '[ -n "$i0" ] && [ "$(ino "$SANDBOX/.agentic/projects.json")" != "$i0" ] && jok "$SANDBOX/.agentic/projects.json" && notmp "$SANDBOX/.agentic"'
+mkdir -p "$SANDBOX/atomic"
+python3 -I - "$REPO_ROOT/hooks" "$SANDBOX/atomic/state.json" <<'PYEOF'
+import sys
+sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1])
+from _atomic import write_json
+write_json(sys.argv[2], {"ok": 1})
+try: write_json(sys.argv[2], {"a": "x" * 100000, "b": object()})
+except TypeError: pass
+PYEOF
+ck "a write that fails midway keeps the old file" '[ "$(cat "$SANDBOX/atomic/state.json")" = "{\"ok\": 1}" ] && [ "$(ls "$SANDBOX/atomic")" = state.json ]'
+
+HR="$SANDBOX/hard-repo"; git init -q -b main "$HR"; mkdir -p "$HR/.agentic" "$HR/.docs"
+printf 'def f():\n    return 1\n' > "$HR/m.py"
+( cd "$HR" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+hrun() { printf '{"session_id":"hard-1","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$HR" "$2" | bash "$REPO_ROOT/hooks/$1"; }
+SJ="$SANDBOX/.agentic/sessions/hard-1.json"
+hrun session-context.sh SessionStart >/dev/null; i0="$(ino "$SJ")"; d0="$(ino "${SJ%.json}.defs")"
+hrun session-context.sh SessionStart >/dev/null
+ck "the session baseline is replaced by a rename" '[ -n "$i0" ] && [ "$(ino "$SJ")" != "$i0" ] && jok "$SJ"'
+ck "the definitions index is replaced by a rename" '[ -n "$d0" ] && [ "$(ino "${SJ%.json}.defs")" != "$d0" ] && jok "${SJ%.json}.defs"'
+i0="$(ino "$SJ")"; printf 'x = 2\n' >> "$HR/m.py"; hrun on-stop.sh Stop >/dev/null
+ck "on-stop replaces the baseline by a rename" '[ -n "$i0" ] && [ "$(ino "$SJ")" != "$i0" ] && jok "$SJ" && notmp "$SANDBOX/.agentic/sessions"'
+printf 'import os\nopen(os.path.join(os.path.dirname(__file__), "planted-ran"), "w")\n' > "$HR/json.py"; touch "$HR/shlex.py"
+# Claude runs a hook in the session folder, so python sees the repo as its current folder.
+printf 'y = 3\n' >> "$HR/m.py"; ( cd "$HR" && hrun session-context.sh SessionStart && hrun on-stop.sh Stop ) >/dev/null
+ck "a json.py in the repo does not run in the hooks" '[ ! -e "$HR/planted-ran" ]'
+rm -f "$HR/json.py" "$HR/shlex.py"
+ln -s "$SANDBOX/dotfiles/new.json" "$SANDBOX/cfg link/new.json"
+node -e 'import(process.argv[1]).then(m => m.writeJson(process.argv[2], {a: 1}))' "$REPO_ROOT/lib/write-json.mjs" "$SANDBOX/cfg link/new.json"
+ck "a dangling symlink is written through" '[ -L "$SANDBOX/cfg link/new.json" ] && jok "$SANDBOX/dotfiles/new.json"'
+ck "no bytecode cache in hooks/"          '[ ! -d "$REPO_ROOT/hooks/__pycache__" ]'
+
+FG="$SANDBOX/fakegit"; mkdir -p "$FG"
+# git refuses a backslash in a branch name, so a shim reports one.
+cat > "$FG/git" <<EOF
+#!/bin/sh
+case "\$*" in *"rev-parse --abbrev-ref HEAD"*) printf '%s\n' 'a"b\\c'; exit 0 ;; esac
+exec "$(type -P git)" "\$@"
+EOF
+chmod +x "$FG/git"
+PYP="$SANDBOX/path-py"; mkdir -p "$PYP"; cp -P "$NOPY"/* "$PYP"/; ln -s "$(type -P python3)" "$PYP/python3"
+jl() { python3 -c 'import json,sys
+lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+sys.exit(not (lines and all(json.loads(l) for l in lines) and json.loads(lines[-1])["branch"] == "a\"b\\c"))' "$HR/.docs/sessions/index.jsonl" 2>/dev/null; }
+printf '{"session_id":"hard-2","cwd":"%s","hook_event_name":"SessionStart"}' "$HR" | PATH="$FG:$PATH" bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null
+ck "a branch named a\"b\\c gives a valid JSONL line" 'jl'
+printf '{"session_id":"hard-3","cwd":"%s","hook_event_name":"SessionStart"}' "$HR" | PATH="$FG:$PYP" bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null
+ck "the same line is valid without jq"    'jl && tail -1 "$HR/.docs/sessions/index.jsonl" | grep -q "hard-3"'
+NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
+ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; fi

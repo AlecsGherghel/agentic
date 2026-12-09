@@ -221,7 +221,7 @@ config folder to the work tree. The next release moves them back.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENTIC_CLAUDE_DIRS` | auto-discover | Claude config dirs to install into; discovery finds `~/.claude` and every `~/.claude-*`. |
+| `AGENTIC_CLAUDE_DIRS` | auto-discover | Claude config dirs to install into, separated by `:`; discovery finds `~/.claude` and every `~/.claude-*`. |
 | `AGENTIC_BIN_DIR` | `~/.local/bin` | Folder that receives the `agentic` CLI link. |
 | `AGENTIC_TOOLS` | `claude,codex` | Tools to install for; add `gemini`. |
 | `AGENTIC_HOOKS` | all | Hook scripts to register, without `.sh`. |

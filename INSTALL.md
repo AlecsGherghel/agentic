@@ -175,7 +175,8 @@ before the first install. Without `--purge`, your global
   hook entries pointing at the old location are replaced.
 - **A config dir was missed** — it needs a `settings.json`, `.claude.json`,
   `sessions/` or `projects/` to be recognized. Force the list with
-  `AGENTIC_CLAUDE_DIRS="$HOME/.claude $HOME/.claude-work" ./install.sh`.
+  `AGENTIC_CLAUDE_DIRS="$HOME/.claude:$HOME/.claude-work" ./install.sh`.
+  Separate the folders with a colon, as in `PATH`.
 - **A hook blocks something it shouldn't** — the reason names the command.
   On this machine, set `AGENTIC_HOOKS` to the hooks you want, without that one,
   and re-run install. In one repo, list it under `hooks.disable` in

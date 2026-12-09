@@ -1,6 +1,8 @@
 # The only copy of the definition regexes and the test-path rule. A regex, not a
 # parser: nested and dynamic definitions are missed on purpose.
 import fnmatch, json, os, re, shutil, subprocess, sys, tempfile, time
+sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
+from _atomic import write_json
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing"}
 TEST_FILES = ("test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "*_spec.rb", "conftest.py", "tests.rs")
@@ -304,8 +306,7 @@ def main(argv):
     if cmd == "map":
         index = build_index(root)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(index, f)
+        write_json(path, index)
         out = render_map(index)
         if out:
             print(out)

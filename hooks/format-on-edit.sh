@@ -8,6 +8,14 @@ disabled format-on-edit && exit 0
 FILE="$(jqr '.tool_input.file_path')"
 [ -n "$FILE" ] && [ -f "$FILE" ] || exit 0
 ROOT="$(git -C "${FILE%/*}" rev-parse --show-toplevel 2>/dev/null)"; [ -n "$ROOT" ] || exit 0
+# No formatter outside a project the user registered with agentic init: node_modules/.bin
+# is code the repo controls, and a global formatter rewrites files nobody asked it to.
+python3 -I -c 'import json, os, sys
+try: projects = json.load(open(sys.argv[1], encoding="utf-8")).get("projects", [])
+except Exception: sys.exit(1)
+me = os.path.realpath(sys.argv[2])
+sys.exit(not any(isinstance(p, dict) and p.get("root") and os.path.realpath(p["root"]) == me for p in projects))' \
+  "$HOME/.agentic/projects.json" "$ROOT" 2>/dev/null || exit 0
 BIN="$ROOT/node_modules/.bin"
 EXT="${FILE##*.}"
 ran=""

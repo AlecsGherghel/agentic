@@ -135,7 +135,7 @@ doctor() {
     else echo "  MISS $dep is required"; fi
   done
   if want claude; then
-    while read -r dir; do
+    while IFS= read -r dir; do
       [ -n "$dir" ] || continue
       echo "Claude config dir: $dir"
       if inherited_skills "$dir"; then
@@ -181,7 +181,7 @@ fi
 
 if [ "$MODE" = "uninstall" ]; then
   echo "Uninstalling agentic (repo: $REPO_ROOT)"
-  while read -r dir; do
+  while IFS= read -r dir; do
     [ -n "$dir" ] || continue
     echo "Claude config dir: $dir"
     inherited_skills "$dir" || purge_dir_links "$dir/skills"
@@ -232,7 +232,7 @@ fi
 node "$REPO_ROOT/lib/build.mjs"
 
 if want claude; then
-  while read -r dir; do
+  while IFS= read -r dir; do
     [ -n "$dir" ] || continue
     echo "Claude config dir: $dir"
     if inherited_skills "$dir"; then

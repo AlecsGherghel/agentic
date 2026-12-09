@@ -170,9 +170,12 @@ if [ -n "$HOOK_SESSION" ]; then
   if { [ -d "$ROOT/.agentic" ] || [ -d "$ROOT/.docs" ]; } && command -v python3 >/dev/null 2>&1; then
     TREE="$(python3 "$HOOK_DIR/_defs.py" tree "$ROOT" 2>/dev/null)"
   fi
-  python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" "$TREE" <<'PY' 2>/dev/null || true
+  python3 -I - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" "$TREE" "$HOOK_DIR" <<'PY' 2>/dev/null || true
 import json, os, sys, time
-path, root, branch, head, ticket, dirty, tree = sys.argv[1:8]
+path, root, branch, head, ticket, dirty, tree, hook_dir = sys.argv[1:9]
+sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
+sys.path.insert(0, hook_dir)
+from _atomic import write_json
 prev = {}
 if os.path.exists(path):
     try: prev = json.load(open(path, encoding="utf-8"))
@@ -189,7 +192,7 @@ entry = {"root": root, "branch": branch, "head": head, "ticket": ticket, "tree":
          "dirty": dirty, "started": prev.get("started", time.time()), "nudged": prev.get("nudged", False)}
 if same:
     entry.update((k, v) for k, v in prev.items() if k.endswith("_flagged"))
-json.dump(entry, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+write_json(path, entry, ensure_ascii=False)
 # The definitions index and the once-per-name files belong to the previous repo.
 if prev.get("root") and prev["root"] != root:
     for ext in (".defs", ".dupes", ".callers_done"):
@@ -215,8 +218,8 @@ if [ -d "$ROOT/.docs" ] && [ -n "$HOOK_SESSION" ]; then
     if [ -f "$EX" ] && ! grep -qE '^/?\.docs/?$' "$EX"; then printf '/.docs/\n' >> "$EX"; fi
   fi
   mkdir -p "$ROOT/.docs/sessions"
-  printf '{"session_id":"%s","branch":"%s","ticket":"%s","at":"%s"}\n' \
-    "$HOOK_SESSION" "$BRANCH" "$TICKET" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$ROOT/.docs/sessions/index.jsonl"
+  printf '{"session_id":%s,"branch":%s,"ticket":%s,"at":"%s"}\n' \
+    "$(jstr "$HOOK_SESSION")" "$(jstr "$BRANCH")" "$(jstr "$TICKET")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$ROOT/.docs/sessions/index.jsonl"
 fi
 
 context "$OUT" "$EVENT"

@@ -27,7 +27,7 @@ case "${1:-help}" in
   ste)       node "$REPO_ROOT/lib/ste.mjs" "${@:2}" ;;
   sessions)  [ "${2:-}" = index ] && { [ $# = 2 ] || { [ $# = 3 ] && [ "$3" = --rebuild ]; }; } || { echo "usage: agentic sessions index [--rebuild]" >&2; exit 1; }
              . "$REPO_ROOT/lib/claude-dirs.sh"
-             dirs=(); while read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
+             dirs=(); while IFS= read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
              [ "${#dirs[@]}" -gt 0 ] || { echo "indexed 0 of 0 session(s)"; exit 0; }
              node "$REPO_ROOT/lib/sessions.mjs" index ${3:+"$3"} "${dirs[@]}" ;;
   find)      node "$REPO_ROOT/lib/sessions.mjs" find "${@:2}" ;;
@@ -35,7 +35,7 @@ case "${1:-help}" in
   history)    node "$REPO_ROOT/lib/sessions.mjs" history "${@:2}" ;;
   corrections) node "$REPO_ROOT/lib/sessions.mjs" corrections "${@:2}" ;;
   lessons)   . "$REPO_ROOT/lib/claude-dirs.sh"
-             dirs=(); while read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
+             dirs=(); while IFS= read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
              node "$REPO_ROOT/lib/lessons.mjs" ${dirs[@]+"${dirs[@]}"} ;;
   *)
     cat <<'USAGE'
