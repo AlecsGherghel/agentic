@@ -6,18 +6,31 @@ HOOK_DIR="$(cd -P "${BASH_SOURCE[0]%/*}" 2>/dev/null && pwd)"
 [ -n "$HOOK_DIR" ] || HOOK_DIR="${BASH_SOURCE[0]%/*}"
 HOOK_INPUT="$(cat)"
 
+if command -v jq >/dev/null 2>&1 && printf '%s' "$HOOK_INPUT" | jq -e 'type=="object"' >/dev/null 2>&1; then HOOK_PARSER=jq
+elif printf '%s' "$HOOK_INPUT" | python3 -I -c 'import json,sys; sys.exit(not isinstance(json.load(sys.stdin), dict))' 2>/dev/null; then HOOK_PARSER=python3
+else HOOK_PARSER=""; fi
+
+# The reason is a fixed string, so plain printf gives valid JSON with no parser on the machine.
+fail_closed() {
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$1"
+  exit 0
+}
+
+need_payload() {
+  [ -n "$HOOK_PARSER" ] || fail_closed "$1 could not read its input: jq and python3 are missing, or the payload is not a JSON object. Confirm this action yourself."
+}
+
 jqr() {
-  if command -v jq >/dev/null 2>&1; then printf '%s' "$HOOK_INPUT" | jq -r "$1 // empty" 2>/dev/null
-  else python3 -I -c 'import json,sys
-try:
-    d=json.load(sys.stdin)
-except Exception: print(""); raise SystemExit
+  case "$HOOK_PARSER" in
+  jq) printf '%s' "$HOOK_INPUT" | jq -r "$1 // empty" 2>/dev/null ;;
+  python3) python3 -I -c 'import json,sys
+d=json.load(sys.stdin)
 p=sys.argv[1].lstrip(".").split(".")
 for k in p:
     if not isinstance(d,dict): d=""; break
     d=d.get(k,"")
-print(d if isinstance(d,str) else ("true" if d is True else ""))' "$1" <<<"$HOOK_INPUT" 2>/dev/null
-  fi
+print(d if isinstance(d,str) else ("true" if d is True else ""))' "$1" <<<"$HOOK_INPUT" 2>/dev/null ;;
+  esac
 }
 
 jstr() {
@@ -30,24 +43,11 @@ HOOK_CWD="$(jqr '.cwd')"; [ -n "$HOOK_CWD" ] || HOOK_CWD="$PWD"
 HOOK_SESSION="$(jqr '.session_id')"
 
 # Match guards against these lines, never the raw string: prose that mentions
-# a command is not that command. Python failing (an Xcode stub, an unset pyenv
-# shim) must fall back, not return nothing, or every guard silently passes.
-# Sets SEGS, and SEG_PARSED=1 only when the parser split it.
+# a command is not that command. A parser that fails (an Xcode stub, an unset
+# pyenv shim, a quote it cannot close) asks, or every guard silently passes.
 segments() {
-  SEG_PARSED=""
-  if [ -z "${AGENTIC_NO_PYTHON:-}" ] && SEGS="$(printf '%s' "$1" | python3 -I "$HOOK_DIR/_segments.py" 2>/dev/null)"; then
-    SEG_PARSED=1; return
-  fi
-  # Degraded: no quote or heredoc awareness, so prose can trip a guard. It
-  # errs toward asking; it still strips wrappers and git's global options.
-  SEGS="$(printf '%s\n' "$1" \
-    | awk '{ gsub(/&&|\|\||[;&|(){}`]|\$\(/, "\n"); print }' \
-    | awk '{ gsub(/["\047]/, " "); gsub(/[[:space:]]+/, " ")
-             if (match($0, /(^|[^[:alnum:]_.-])(git|gh|glab|curl|wget|http|xh|agentic)( |$)/)) {
-               s = substr($0, RSTART); sub(/^[^[:alnum:]]/, "", s); print s }
-             else if ($0 ~ /\.agentic\/trust|projects\.mjs/) print }' \
-    | sed -E -e ':a' -e 's/^git (-C|-c|--git-dir|--work-tree|--namespace) [^ ]+/git/' -e 's/^git -[^ ]+/git/' -e 'ta' \
-             -e 's/^(gh|glab) ([^ ]+) (-R|--repo) [^ ]+/\1 \2/' -e 's/^(gh|glab) ([^ ]+) --repo=[^ ]+/\1 \2/')"
+  SEGS="$(printf '%s' "$1" | python3 -I "$HOOK_DIR/_segments.py" 2>/dev/null)" \
+    || fail_closed "The command parser could not split this command, or python3 is missing. Confirm this command yourself."
 }
 
 # A cheap pre-filter, so ordinary commands never pay for segmentation.

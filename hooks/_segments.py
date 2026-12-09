@@ -25,15 +25,93 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 GIT_ARG_OPTS = {"-C", "-c", "--config-env", "--git-dir", "--work-tree", "--namespace"}
 
 
+def heredoc_body(text, i, delim, tabs):
+    body = []
+    while i < len(text):
+        end = text.find("\n", i)
+        end = len(text) if end < 0 else end
+        line = text[i:end]
+        i = end + 1
+        if (line.lstrip("\t") if tabs else line).rstrip() == delim:
+            break
+        body.append(line)
+    return i, body
+
+
+# Returns the index after the )) that closes (( at j, or None when a lone ) closes
+# it first: bash then reads ((cmd) ) as nested subshells. Quoted spans are skipped
+# whole, as bash's own scan does: a quoted )) must not end the skip, and giving up
+# on a quote let the caller read a << shift inside as a heredoc that hid the next
+# lines. An unclosed span gives None, and the caller's path then raises.
+def arith_end(text, j):
+    depth, k, n = 0, j, len(text)
+    while k < n:
+        c = text[k]
+        if c == "\\":
+            k += 2
+            continue
+        if c == "'" or c == "`":
+            k = text.find(c, k + 1)
+            if k < 0:
+                return None
+        elif c == '"':
+            k += 1
+            while k < n and text[k] != '"':
+                if text[k] == "\\":
+                    k += 1
+                elif text.startswith("$(", k):
+                    k = close_paren(text, k + 2)
+                elif text[k] == "`":
+                    k = text.find("`", k + 1)
+                    if k < 0:
+                        return None
+                k += 1
+            if k >= n:
+                return None
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            if depth:
+                depth -= 1
+            elif text.startswith("))", k):
+                return k + 2
+            else:
+                return None
+        k += 1
+    return None
+
+
+# Skips heredoc bodies: the usual commit message, -m "$(cat <<'EOF' ... EOF)",
+# holds apostrophes that are not quotes.
 def close_paren(text, i):
-    depth, quote = 1, None
+    depth, quote, heredocs = 1, None, []
     while i < len(text):
         c = text[i]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
         if quote:
             if c == quote:
                 quote = None
         elif c in "'\"":
             quote = c
+        elif text.startswith("((", i) and arith_end(text, i + 2):
+            i = arith_end(text, i + 2)
+            continue
+        elif text.startswith("<<<", i):
+            i += 3
+            continue
+        elif text.startswith("<<", i) and HEREDOC.match(text, i):
+            m = HEREDOC.match(text, i)
+            heredocs.append((m.group(3), m.group(1) == "-"))
+            i = m.end()
+            continue
+        elif c == "\n" and heredocs:
+            i += 1
+            for delim, tabs in heredocs:
+                i = heredoc_body(text, i, delim, tabs)[0]
+            heredocs = []
+            continue
         elif c == "(":
             depth += 1
         elif c == ")":
@@ -41,10 +119,10 @@ def close_paren(text, i):
             if depth == 0:
                 return i
         i += 1
-    return len(text)
+    raise ValueError("open $(")
 
 
-def split(text):
+def split(text, quotes=True, heredoc=True):
     segs, subs, cur, heredocs = [], [], [], []
     quote, i, n = None, 0, len(text)
 
@@ -53,6 +131,12 @@ def split(text):
         if s:
             segs.append(s)
         cur.clear()
+
+    def arith(start):
+        end = arith_end(text, start)
+        # << in arithmetic is a shift, not a heredoc; only $( and backticks inside run.
+        subs.extend(split(text[start:end - 2], quotes=False, heredoc=False)[1])
+        return end
 
     while i < n:
         c = text[i]
@@ -64,14 +148,18 @@ def split(text):
             cur.append(text[i:i + 2])
             i += 2
         # Checked before the double-quote branch: "$(git push)" still runs.
-        elif text.startswith("$(", i) and not text.startswith("$((", i):
+        elif text.startswith("$((", i) and arith_end(text, i + 3):
+            i = arith(i + 3)
+            cur.append("_")
+        elif text.startswith("$(", i):
             j = close_paren(text, i + 2)
             subs.append(text[i + 2:j])
             cur.append("_")
             i = j + 1
         elif c == "`":
             j = text.find("`", i + 1)
-            j = n if j < 0 else j
+            if j < 0:
+                raise ValueError("open backtick")
             subs.append(text[i + 1:j])
             cur.append("_")
             i = j + 1
@@ -79,14 +167,17 @@ def split(text):
             cur.append(c)
             quote = None if c == '"' else quote
             i += 1
-        elif c in "'\"":
+        elif c in "'\"" and quotes:
             quote = c
             cur.append(c)
             i += 1
+        elif text.startswith("((", i) and arith_end(text, i + 2):
+            flush()
+            i = arith(i + 2)
         elif text.startswith("<<<", i):
             cur.append("<<<")
             i += 3
-        elif text.startswith("<<", i) and HEREDOC.match(text, i):
+        elif heredoc and text.startswith("<<", i) and HEREDOC.match(text, i):
             m = HEREDOC.match(text, i)
             heredocs.append((m.group(3), m.group(2) == "", m.group(1) == "-"))
             cur.append(" ")
@@ -95,17 +186,10 @@ def split(text):
             flush()
             i += 1
             for delim, expands, tabs in heredocs:
-                body = []
-                while i < n:
-                    end = text.find("\n", i)
-                    end = n if end < 0 else end
-                    line = text[i:end]
-                    i = end + 1
-                    if (line.lstrip("\t") if tabs else line).rstrip() == delim:
-                        break
-                    body.append(line)
+                i, body = heredoc_body(text, i, delim, tabs)
+                # Quotes in a heredoc body are literal text; only $( and backticks run.
                 if expands:
-                    subs.extend(split("\n".join(body))[1])
+                    subs.extend(split("\n".join(body), quotes=False)[1])
             heredocs = []
         elif c in ";&|()\n":
             flush()
@@ -113,15 +197,14 @@ def split(text):
         else:
             cur.append(c)
             i += 1
+    if quote:
+        raise ValueError("open quote")
     flush()
     return segs, subs
 
 
 def normalize(seg, depth):
-    try:
-        toks = shlex.split(seg)
-    except ValueError:
-        toks = seg.split()
+    toks = shlex.split(seg)
     while toks:
         head = os.path.basename(toks[0])
         if ASSIGN.match(toks[0]):
@@ -177,7 +260,7 @@ def normalize(seg, depth):
 
 def segments(text, depth=0):
     if depth > 6:
-        return []
+        raise ValueError("nested deeper than 6")
     segs, subs = split(text.replace("\\\n", " "))
     out = []
     for s in segs:
@@ -188,4 +271,8 @@ def segments(text, depth=0):
 
 
 if __name__ == "__main__":
-    print("\n".join(segments(sys.stdin.read())))
+    try:
+        print("\n".join(segments(sys.stdin.read())))
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)

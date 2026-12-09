@@ -124,14 +124,14 @@ remove_import_block() {
   grep -q '[^[:space:]]' "$file" || { rm -f "$file"; echo "    $file emptied -> removed"; }
 }
 
-if [ "$MODE" = "doctor" ]; then
+doctor() {
   echo "agentic doctor (repo: $REPO_ROOT, tools: $TOOLS)"
   echo "Version: $(bash "$REPO_ROOT/lib/release.sh" version 2>/dev/null || echo unknown)"
   echo "Dependencies:"
   for dep in node git python3 jq; do
-    if command -v "$dep" >/dev/null 2>&1; then echo "  ok   $dep ($(command -v "$dep"))"
+    if [ "$dep" = python3 ] && ! python3 -c 'import json' >/dev/null 2>&1; then echo "  MISS python3 is required — the guard hooks ask for every command they cannot parse"
+    elif command -v "$dep" >/dev/null 2>&1; then echo "  ok   $dep ($(command -v "$dep"))"
     elif [ "$dep" = "jq" ]; then echo "  WARN jq missing — hooks fall back to python3 for parsing"
-    elif [ "$dep" = "python3" ]; then echo "  WARN python3 missing — guards run in a noisier degraded mode"
     else echo "  MISS $dep is required"; fi
   done
   if want claude; then
@@ -147,7 +147,7 @@ if [ "$MODE" = "doctor" ]; then
       else echo "  MISS $dir/CLAUDE.md import"; fi
       for f in "$REPO_ROOT"/agents/*.md; do [ -e "$f" ] && report "$dir/agents/$(basename "$f")"; done
       report "$dir/output-styles/ste.md"
-      node "$REPO_ROOT/lib/settings.mjs" status "$dir/settings.json" "$REPO_ROOT" || true
+      node "$REPO_ROOT/lib/settings.mjs" status "$dir/settings.json" "$REPO_ROOT" || echo "  MISS $dir/settings.json could not be read"
     done < <(claude_dirs)
   fi
   if want codex; then
@@ -171,6 +171,11 @@ if [ "$MODE" = "doctor" ]; then
     echo "Projects:"
     node "$REPO_ROOT/lib/projects.mjs" doctor
   fi
+}
+
+if [ "$MODE" = "doctor" ]; then
+  # Exit 1 when any line is a MISS, so a script or CI can trust the exit code.
+  doctor | awk '{ print } /^[[:space:]]*MISS / { miss = 1 } END { exit miss }' || exit 1
   exit 0
 fi
 
@@ -205,6 +210,11 @@ if [ "$MODE" = "uninstall" ]; then
   elif [ -e "$AGENTIC_HOME/create-pr.defaults.yml" ]; then echo "  kept $AGENTIC_HOME/create-pr.defaults.yml (use --purge to remove)"; fi
   [ "$PROJECTS" = "1" ] || echo "Done. Project-level .agentic configs in your repos are untouched."
   exit "${FAILED:-0}"
+fi
+
+if ! python3 -c 'import json' >/dev/null 2>&1; then
+  echo "install: python3 is required, and python3 -c 'import json' failed. Install python3, then run install again." >&2
+  exit 1
 fi
 
 if [ "$DEV" = 0 ] && [ -d "$RELEASE_DIR" ] && [ "$(cd -P "$REPO_ROOT" && pwd)" != "$(cd -P "$RELEASE_DIR" && pwd)" ]; then

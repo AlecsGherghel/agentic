@@ -16,9 +16,9 @@ git clone git@github.com:AlecsGherghel/agentic.git ~/agentic
 cd ~/agentic && ./install.sh && bin/agentic doctor
 ```
 
-The clone stays in place: tools link into it. Needs `git`, `bash` and
-`node`; `python3` and `jq` make the hooks sharper, `gh` serves the GitHub
-skills. What gets touched, updating and uninstall are in
+The clone stays in place: tools link into it. Needs `git`, `bash`, `node`
+and `python3`. `jq` is optional: without it, the hooks use `python3`. `gh` serves
+the GitHub skills. What gets touched, updating and uninstall are in
 [INSTALL.md](INSTALL.md).
 Install also sets the `ste` output style in each Claude config dir.
 

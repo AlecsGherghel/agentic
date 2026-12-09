@@ -11,7 +11,7 @@ case "${FILE##*/}" in
   *) exit 0 ;;
 esac
 [ -f "$FILE" ] || exit 0
-[ -z "${AGENTIC_NO_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1 || exit 0
+command -v python3 >/dev/null 2>&1 || exit 0
 ROOT="$(git -C "${FILE%/*}" rev-parse --show-toplevel 2>/dev/null)"; [ -n "$ROOT" ] || exit 0
 
 ADDED="$(python3 "$HOOK_DIR/_deps.py" "$ROOT" "$FILE" 2>/dev/null)"

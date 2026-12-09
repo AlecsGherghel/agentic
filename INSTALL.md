@@ -16,12 +16,12 @@ The steps are the same; see [Roles](#roles).
   Install whichever ones you use.
 - `gh` (GitHub CLI) — needed at runtime by the skills that talk to GitHub:
   `/create-pr`, `/review`, `/watch` and `/workon`.
-- **python3** — the guardrail hooks use it to parse a shell command into the
-  commands it would actually run. macOS ships it with the Xcode command line
-  tools. Without it the guards still hold, but in a noisier mode that can ask
-  about a command merely mentioned in text.
-- `jq` — used by the hooks to read the event. macOS 15 and later ship it.
-  Without it the hooks fall back to python3.
+- **python3** (required) — the guardrail hooks use it to split a shell command
+  into the commands that it runs. macOS ships it with the Xcode command line
+  tools. The installer stops when `python3` does not run. Without it, the guards
+  ask about each command that they check.
+- `jq` (optional) — the hooks use it to read the event. macOS 15 and later ship
+  it. Without it, the hooks use python3.
 - `agentic doctor` reports all four, so run it after installing.
 
 ## Quick start

@@ -4,6 +4,7 @@
 # Sees only the edit tools: a shell redirect or `sed -i` into .env gets past it.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
+need_payload protect-files
 
 FILE="$(jqr '.tool_input.file_path')"
 [ -n "$FILE" ] || FILE="$(jqr '.tool_input.notebook_path')"

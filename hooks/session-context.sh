@@ -167,7 +167,7 @@ fi
 if [ -n "$HOOK_SESSION" ]; then
   mkdir -p "$HOME/.agentic/sessions"
   TREE=""
-  if { [ -d "$ROOT/.agentic" ] || [ -d "$ROOT/.docs" ]; } && [ -z "${AGENTIC_NO_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then
+  if { [ -d "$ROOT/.agentic" ] || [ -d "$ROOT/.docs" ]; } && command -v python3 >/dev/null 2>&1; then
     TREE="$(python3 "$HOOK_DIR/_defs.py" tree "$ROOT" 2>/dev/null)"
   fi
   python3 - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" "$TREE" <<'PY' 2>/dev/null || true
@@ -196,7 +196,7 @@ if prev.get("root") and prev["root"] != root:
         try: os.remove(path[:-5] + ext)
         except OSError: pass
 PY
-  if [ -d "$ROOT/.agentic" ] && [ -z "${AGENTIC_NO_PYTHON:-}" ] && command -v python3 >/dev/null 2>&1; then
+  if [ -d "$ROOT/.agentic" ] && command -v python3 >/dev/null 2>&1; then
     MAP="$(python3 "$HOOK_DIR/_defs.py" map "$ROOT" "$HOME/.agentic/sessions/$HOOK_SESSION.defs" 2>/dev/null)"
     [ -n "$MAP" ] && OUT="$OUT
 

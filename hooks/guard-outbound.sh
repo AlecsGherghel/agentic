@@ -5,6 +5,7 @@
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-outbound && exit 0
+need_payload guard-outbound
 
 # A tool name carries a prefix that is not a verb (splunk_, ZohoMail_, amp_),
 # so judging the first word alone made every mcp__gateway__splunk_* read ask.
@@ -37,12 +38,21 @@ has_verb() {
 
 read_only() { ! has_verb "$1" "$WRITE_VERBS" && has_verb "$1" "$READ_VERBS"; }
 
+allow_rules() {
+  if [ "$HOOK_PARSER" = jq ]; then jq -r '.permissions.allow[]?' "$1" 2>/dev/null
+  else python3 -I -c 'import json,sys
+try: a=json.load(open(sys.argv[1]))["permissions"]["allow"]
+except Exception: a=[]
+print("\n".join(x for x in a if isinstance(x,str)) if isinstance(a,list) else "")' "$1" 2>/dev/null
+  fi
+}
+
 # A hook's ask fires even after "don't ask again", which only writes an allow
 # rule; without this every unlisted tool asked on every call, forever.
 allowed() {
   local proj="${CLAUDE_PROJECT_DIR:-$(repo_root)}" f
   for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.json" "${proj:-$HOOK_CWD}/.claude/settings.local.json"; do
-    [ -f "$f" ] && jq -r '.permissions.allow[]?' "$f" 2>/dev/null
+    [ -f "$f" ] && allow_rules "$f"
   done | grep -Fqx -e "$1" -e "${1%__*}" -e "${1%__*}__*"
 }
 
@@ -74,6 +84,7 @@ local_only() {
 
 TOOL="$(jqr '.tool_name')"
 case "$TOOL" in
+  "") fail_closed "guard-outbound could not read the tool name. Confirm this action yourself." ;;
   mcp__claude-in-chrome__*) exit 0 ;;   # the extension asks per site itself
   # The Mac app's own harness tools pass, by the user's choice: they drive its
   # window and sessions, and wrap_up runs every turn. These three leave the
@@ -197,11 +208,9 @@ done <<< "$SEGS"
 
 [ -n "$GATED" ] || exit 0
 
-# An allow covers the whole command, so every segment must be a gated action, split by the
-# parser: the degraded split drops the segments it does not know.
+# An allow covers the whole command, so every segment must be a gated action.
 FIRSTWHY="$(printf '%s' "$GATED" | head -1 | cut -f3)"
-{ [ -n "$SEG_PARSED" ] \
-  && [ "$(printf '%s\n' "$SEGS" | grep -c .)" = "$(printf '%s' "$GATED" | grep -c .)" ] \
+{ [ "$(printf '%s\n' "$SEGS" | grep -c .)" = "$(printf '%s' "$GATED" | grep -c .)" ] \
   && plain_gated 2>/dev/null; } || ask "$FIRSTWHY"
 
 # Judged in full before anything is written: one asking segment means no Log line and no allow.

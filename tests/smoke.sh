@@ -14,6 +14,12 @@ mkdir -p "$SANDBOX/.claude" "$SANDBOX/.claude-work"
 echo '{"theme":"dark"}' > "$SANDBOX/.claude/settings.json"
 echo '{"theme":"dark","permissions":{"allow":["Bash(ls:*)"]}}' > "$SANDBOX/.claude-work/settings.json"
 mkdir -p "$SANDBOX/.claude-ignored"; echo '{}' > "$SANDBOX/.claude-ignored/settings.json"; touch "$SANDBOX/.claude-ignored/.agentic-ignore"
+# PATH folders with only the tools the hooks and the installer call: NOPY has no python3 and no jq, JQPATH adds jq.
+NOPY="$SANDBOX/path-nopy"; JQPATH="$SANDBOX/path-jq"; mkdir -p "$NOPY" "$JQPATH"
+for t in bash sh cat grep sed awk git date head tail cut tr dirname basename ls cmp wc sort env node mkdir rm readlink ln mv cp touch mktemp paste uname; do
+  p="$(type -P "$t")" && ln -s "$p" "$NOPY/$t"
+done
+ln -s "$(type -P jq)" "$JQPATH/jq"
 
 echo "== install"
 bash "$REPO_ROOT/install.sh" >"$SANDBOX/install.log" 2>&1 || { echo "  FAIL install exited $?"; cat "$SANDBOX/install.log"; exit 1; }
@@ -62,7 +68,13 @@ ck "CLI runs through the link"           '"$AGENTIC_BIN_DIR/agentic" help | grep
 ck "CLI resolves repo root via the link" '"$AGENTIC_BIN_DIR/agentic" doctor > "$SANDBOX/doctor-link.log"; grep -q "repo: $REPO_ROOT," "$SANDBOX/doctor-link.log"'
 
 echo "== doctor (installed)"
-bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1
+bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1; d1rc=$?
+ck "doctor exits 0 on a clean install"   '[ "$d1rc" = 0 ]'
+PATH="$NOPY" bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor-nopy.log" 2>&1; dnrc=$?
+ck "doctor exits 1 with no python3"      '[ "$dnrc" = 1 ] && grep -q "MISS python3 is required" "$SANDBOX/doctor-nopy.log"'
+mkdir -p "$SANDBOX/brokenpy"; printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/brokenpy/python3"; chmod +x "$SANDBOX/brokenpy/python3"
+PATH="$SANDBOX/brokenpy:$PATH" bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor-badpy.log" 2>&1; dbrc=$?
+ck "doctor exits 1 with a python3 that fails" '[ "$dbrc" = 1 ] && grep -q "MISS python3 is required" "$SANDBOX/doctor-badpy.log"'
 ck "doctor reports the CLI link"         'grep -q "ok   $AGENTIC_BIN_DIR/agentic" "$SANDBOX/doctor1.log"'
 ck "doctor reports no MISS"              '! grep -q "MISS" "$SANDBOX/doctor1.log"'
 ck "doctor reports the output style"     'grep -q "ok   $SANDBOX/.claude/output-styles/ste.md" "$SANDBOX/doctor1.log" && grep -q "ok   outputStyle ste in $SANDBOX/.claude/settings.json" "$SANDBOX/doctor1.log"'
@@ -74,9 +86,23 @@ for g in d["hooks"]["PostToolUse"]:
     if g.get("matcher") == "Skill|Agent|Bash": g["matcher"] = "Skill|Agent"
 json.dump(d, open(p, "w"))
 PYEOF
-bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor2.log" 2>&1
+bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor2.log" 2>&1; d2rc=$?
 ck "doctor flags a stale matcher"         'grep -q "MISS PostToolUse skill-run.sh" "$SANDBOX/doctor2.log"'
+ck "doctor exits 1 with a MISS"           '[ "$d2rc" = 1 ]'
+echo '{"hooks":' > "$SANDBOX/.claude-work/settings.json"
+bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor3.log" 2>&1; d3rc=$?
+ck "doctor gives a MISS for unparsable settings" '[ "$d3rc" = 1 ] && grep -q "MISS $SANDBOX/.claude-work/settings.json could not be read" "$SANDBOX/doctor3.log"'
 mv "$SANDBOX/sw.bak" "$SANDBOX/.claude-work/settings.json"
+
+echo "== install without python3"
+HN="$SANDBOX/home-nopy"; mkdir -p "$HN/.claude"; echo '{"theme":"dark"}' > "$HN/.claude/settings.json"
+HOME="$HN" AGENTIC_BIN_DIR="$HN/bin" PATH="$NOPY" bash "$REPO_ROOT/install.sh" > "$SANDBOX/install-nopy.log" 2>&1; inrc=$?
+ck "install exits non-zero without python3" '[ "$inrc" != 0 ] && grep -q "python3 is required" "$SANDBOX/install-nopy.log"'
+ck "install without python3 links nothing"  '[ ! -e "$HN/.claude/skills" ] && [ ! -e "$HN/.claude/CLAUDE.md" ] && [ ! -e "$HN/bin/agentic" ] && [ ! -e "$HN/.codex" ] && [ "$(cat "$HN/.claude/settings.json")" = "{\"theme\":\"dark\"}" ]'
+HB="$SANDBOX/home-badpy"; mkdir -p "$HB/.claude"; echo '{"theme":"dark"}' > "$HB/.claude/settings.json"
+HOME="$HB" AGENTIC_BIN_DIR="$HB/bin" PATH="$SANDBOX/brokenpy:$PATH" bash "$REPO_ROOT/install.sh" > "$SANDBOX/install-badpy.log" 2>&1; ibrc=$?
+ck "install exits non-zero with a python3 that fails" '[ "$ibrc" != 0 ] && grep -q "python3 is required" "$SANDBOX/install-badpy.log"'
+ck "install with a failing python3 links nothing"  '[ ! -e "$HB/.claude/skills" ] && [ ! -e "$HB/.claude/CLAUDE.md" ] && [ ! -e "$HB/bin/agentic" ] && [ ! -e "$HB/.codex" ] && [ "$(cat "$HB/.claude/settings.json")" = "{\"theme\":\"dark\"}" ]'
 
 echo "== uninstall"
 bash "$REPO_ROOT/install.sh" --uninstall >"$SANDBOX/uninstall.log" 2>&1
@@ -597,12 +623,11 @@ ck "ste: a directory exits 2"             'ste "$S" 2>/dev/null; [ $? = 2 ]'
 ck "ste: no prose exits 0 through a pipe" 'ste "$S/empty.md" | cat | grep -q "^STE: no prose found$" && ste "$S/empty.md" >/dev/null'
 
 echo "== guards see every spelling (audit 2026-10-09)"
-mkdir -p "$SANDBOX/brokenpy"; printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/brokenpy/python3"; chmod +x "$SANDBOX/brokenpy/python3"
 decide() {
   python3 -c 'import json,sys; print(json.dumps({"session_id":"g5","cwd":sys.argv[2],"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$3" "$REPO" > "$SANDBOX/g5.json"
   local out
   case "$1" in
-    nopy)   out="$(AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$2" < "$SANDBOX/g5.json")" ;;
+    nopy)   out="$(PATH="$JQPATH:$NOPY" bash "$REPO_ROOT/hooks/$2" < "$SANDBOX/g5.json")" ;;
     badpy)  out="$(PATH="$SANDBOX/brokenpy:$PATH" bash "$REPO_ROOT/hooks/$2" < "$SANDBOX/g5.json")" ;;
     *)      out="$(bash "$REPO_ROOT/hooks/$2" < "$SANDBOX/g5.json")" ;;
   esac
@@ -655,20 +680,67 @@ done <<'CASES'
 -|guard-git|DENY|git --config-env core.hooksPath=HP commit -m x
 -|guard-git|DENY|GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x
 -|guard-git|DENY|export GIT_CONFIG_PARAMETERS="'core.hooksPath'='/dev/null'"; git commit -m x
--|guard-git|DENY|echo $'it\\'s'; git commit -n -m x
--|guard-git|SILENT|echo $'it\\'s'; git commit -m x
+-|guard-git|ASK|echo $'it\\'s'; git commit -n -m x
+-|guard-git|ASK|echo $'it\\'s'; git commit -m x
+-|guard-git|ASK|git commit -m "x
+-|guard-git|ASK|git status "x
+-|guard-outbound|ASK|git status "x
+-|guard-git|SILENT|git commit -m "$(cat <<'EOF'\nIt's done\nEOF\n)"
+-|guard-outbound|ASK|cat <<EOF > n.md\nit's\nEOF\ngit push origin main
+-|guard-git|DENY|echo $((a<<b))\ngit push --force origin main
+-|guard-outbound|ASK|echo $((a<<b))\ngit push --force origin main
+-|guard-git|DENY|((a<<b))\ngit push --force origin main
+-|guard-outbound|ASK|((a<<b))\ngit push --force origin main
+-|guard-git|DENY|(( "))" )) ; git push --force origin main ; : '"' \\'
+-|guard-outbound|ASK|(( "))" )) ; git push --force origin main ; : '"' \\'
+-|guard-git|DENY|echo $( (( "))" )) ; git push --force origin main ; : '"' \\' )
+-|guard-outbound|ASK|echo $( (( "))" )) ; git push --force origin main ; : '"' \\' )
+-|guard-git|DENY|(( "1" << y ))\ngit push --force origin main
+-|guard-outbound|ASK|(( "1" << y ))\ngit push --force origin main
+-|guard-git|DENY|(( `echo 1` << y ))\ngit push --force origin main
+-|guard-outbound|ASK|(( `echo 1` << y ))\ngit push --force origin main
+-|guard-git|DENY|echo $( (( "1" << y ))\ngit push --force origin main\ny\n)
+-|guard-git|DENY|(( "$(cat <<EOF\n)\nEOF\ngit push --force origin main)" ))
+-|guard-outbound|ASK|(( "$(cat <<EOF\n)\nEOF\ngit push --force origin main)" ))
 badpy|guard-outbound|ASK|git push origin main
-badpy|guard-git|DENY|git reset --hard
-badpy|guard-git|DENY|git commit --no-verify -m x
-badpy|guard-git|DENY|git -c core.hooksPath=/dev/null commit -m x
+badpy|guard-git|ASK|git reset --hard
+badpy|guard-git|ASK|git commit --no-verify -m x
+badpy|guard-git|ASK|git -c core.hooksPath=/dev/null commit -m x
 nopy|guard-outbound|ASK|git -C ~/x push
 nopy|guard-outbound|ASK|bash -c "git push"
 nopy|guard-outbound|ASK|gh pr -R o/r comment 1
-nopy|guard-git|DENY|git -C . reset --hard
-nopy|guard-git|DENY|git commit -n -m x
-nopy|guard-git|DENY|git -c core.hooksPath=/dev/null commit -m x
-nopy|guard-git|SILENT|git commit -m x
+nopy|guard-git|ASK|git -C . reset --hard
+nopy|guard-git|ASK|git commit -n -m x
+nopy|guard-git|ASK|git -c core.hooksPath=/dev/null commit -m x
+nopy|guard-git|ASK|git commit -m x
+nopy|guard-git|ASK|git push
+nopy|guard-outbound|ASK|git push
+nopy|guard-outbound|ASK|curl -d x https://example.com
+nopy|guard-git|SILENT|ls -la
+nopy|guard-outbound|SILENT|ls -la
 CASES
+
+jdecision() { printf '%s' "$1" | python3 -c 'import json, sys
+try: print(json.load(sys.stdin)["hookSpecificOutput"]["permissionDecision"])
+except Exception: print("invalid")'; }
+for hk in guard-git guard-outbound protect-files guard-ask; do
+  for c in 'git push' 'curl -d x https://example.com'; do
+    python3 -c 'import json, sys; print(json.dumps({"session_id": "fc", "cwd": sys.argv[2], "tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$c" "$REPO" > "$SANDBOX/fc.json"
+    out="$(PATH="$NOPY" bash "$REPO_ROOT/hooks/$hk.sh" < "$SANDBOX/fc.json")"
+    ck "no jq, no python3: $hk stops $c in valid JSON" '[[ "$(jdecision "$out")" =~ ^(ask|deny)$ ]]'
+  done
+  for pl in '' 'not json'; do
+    out="$(cd "$SANDBOX" && printf '%s' "$pl" | bash "$REPO_ROOT/hooks/$hk.sh")"
+    ck "$hk asks on payload '$pl'" '[ "$(jdecision "$out")" = ask ]'
+  done
+done
+out="$(cd "$SANDBOX" && printf '%s' '{"tool_input":{}}' | bash "$REPO_ROOT/hooks/guard-outbound.sh")"
+ck "guard-outbound asks on a payload with no tool name" '[ "$(jdecision "$out")" = ask ]'
+DEEP="$(python3 -c 'import shlex; c = "git push"
+for _ in range(7): c = "bash -c " + shlex.quote(c)
+print(c)')"
+python3 -c 'import json, sys; print(json.dumps({"session_id": "fc", "cwd": sys.argv[2], "tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$DEEP" "$REPO" > "$SANDBOX/fc.json"
+ck "a git push nested 7 bash -c deep asks"  '[ "$(jdecision "$(bash "$REPO_ROOT/hooks/guard-git.sh" < "$SANDBOX/fc.json")")" = ask ] && [ "$(jdecision "$(bash "$REPO_ROOT/hooks/guard-outbound.sh" < "$SANDBOX/fc.json")")" = ask ]'
 
 mkdir -p "$DEPS/.agentic"; printf 'hooks:\n  disable:\n    - guard-outbound\n' > "$DEPS/.agentic/harness.yml"
 printf '{"session_id":"g6","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git push"}}' "$DEPS" > "$SANDBOX/g6.json"
@@ -1782,11 +1854,11 @@ ck "lessons counts reviews, not lines"     '! grep -qi "name the flag" "$SANDBOX
 ck "lessons does not chain A~B~C findings" '! grep -qE "Quote the hook path in settings|Hash the cache key" "$SANDBOX/lessons.out"'
 ck "lessons edits nothing"                'cmp -s "$SANDBOX/lh.before" "$SANDBOX/lh.after"'
 
-echo "== degraded mode (python3 unavailable)"
-nop() { AGENTIC_NO_PYTHON=1 bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
-ck "outbound guard holds"                 '[ -n "$(nop guard-outbound.sh fix-comment.json)" ]'
-ck "git guard holds"                      'nop guard-git.sh p1-reset.json | grep -q deny'
-ck "reads stay silent"                    '[ -z "$(nop guard-git.sh p1-gitstatus.json)" ]'
+echo "== python3 unavailable (jq on PATH)"
+nop() { PATH="$JQPATH:$NOPY" bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
+ck "outbound guard asks"                  '[[ "$(nop guard-outbound.sh fix-comment.json)" == *"\"permissionDecision\":\"ask\""* ]]'
+ck "git guard asks"                       '[[ "$(nop guard-git.sh p1-reset.json)" == *"\"permissionDecision\":\"ask\""* ]]'
+ck "git status asks without the parser"   '[[ "$(nop guard-git.sh p1-gitstatus.json)" == *"\"permissionDecision\":\"ask\""* ]]'
 
 echo "== harness trust"
 trusted_of() { printf '%s/.agentic/trusted/%s.yml' "$HOME" "$(cd "$1" && pwd -P | tr / %)"; }
@@ -1815,7 +1887,7 @@ printf 'stop_check: true\ncheck:\n  quick: touch %s\nprotected:\n  - migrations/
 : > "$HT/.agentic/review.md"
 node "$REPO_ROOT/lib/projects.mjs" trust "$HT" >/dev/null 2>&1
 tp() { printf '{"session_id":"tp","cwd":"%s","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$HT" "$1" "$2" | bash "$REPO_ROOT/hooks/protect-files.sh"; }
-tg() { python3 -c 'import json, sys; print(json.dumps({"session_id": "tg", "cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": sys.argv[2]}}))' "$HT" "$1" | bash "$REPO_ROOT/hooks/guard-git.sh"; }
+tg() { python3 -c 'import json, sys; print(json.dumps({"session_id": "tg", "cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": sys.argv[2]}}))' "$HT" "$1" | PATH="${HOOK_PATH:-$PATH}" bash "$REPO_ROOT/hooks/guard-git.sh"; }
 tev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$2" "$3"; }
 tstart() { tev "$1" "$2" SessionStart | bash "$REPO_ROOT/hooks/session-context.sh"; }
 tstop() { tev "$1" "$2" Stop | AGENTIC_STOP_CHECK_TIMEOUT="${TO:-120}" bash "$REPO_ROOT/hooks/on-stop.sh"; }
@@ -1844,8 +1916,8 @@ out="$(tg '"$HOME/bin/agentic" trust')"
 ck "a double-quoted agentic path with trust asks" '[[ "$out" == *"$ASKD"* ]]'
 out="$(tg "'agentic' trust")"
 ck "a single-quoted agentic trust asks" '[[ "$out" == *"$ASKD"* ]]'
-out="$(AGENTIC_NO_PYTHON=1 tg 'node /x/lib/projects.mjs remove .')"
-ck "with no python a projects.mjs remove still asks" '[[ "$out" == *"$ASKD"* ]]'
+out="$(HOOK_PATH="$JQPATH:$NOPY" tg 'node /x/lib/projects.mjs remove .')"
+ck "with no python a projects.mjs remove still asks" '[[ "$out" == *"$ASKD"* && "$out" == *"could not split this command"* ]]'
 tstart ht1 "$HT" >/dev/null; tstop ht1 "$HT" >/dev/null
 ck "check.quick runs with no shell" '[ -e "$SANDBOX/ht-ran" ]'
 rm -f "$SANDBOX/ht-ran"
@@ -1897,7 +1969,7 @@ GLOG="- $GNOW step 1/1 implement — done\n- $GNOW ran /check\n- $GNOW ran /revi
 GOALL='go: push pr comment\n'
 gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n%b---\n## Log\n%b' "$1" "$2" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; }
 gout() { python3 -c 'import json, sys; print(json.dumps({"session_id": "gm", "cwd": sys.argv[1], "tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}))' \
-  "$GM" "$1" "${2:-Bash}" | bash "$REPO_ROOT/hooks/${3:-guard-outbound.sh}"; }
+  "$GM" "$1" "${2:-Bash}" | PATH="${HOOK_PATH:-$PATH}" bash "$REPO_ROOT/hooks/${3:-guard-outbound.sh}"; }
 gdec() { local out; out="$(gout "$@")"
   case "$out" in *'"permissionDecision":"allow"'*) echo allow ;; *'"permissionDecision":"ask"'*) echo ask ;;
     *'"permissionDecision":"deny"'*) echo deny ;; '') echo none ;; *) echo other ;; esac; }
@@ -1975,7 +2047,7 @@ ck "a remote branch delete still asks in guard-git" '[ "$(gdec "git push origin 
 ck "a force push to the default branch is still denied" '[ "$(gdec "git push -f origin main" Bash guard-git.sh)" = deny ]'
 ck "a passing push with an asking segment asks" '[ "$(gdec "git push -u origin feat/g && gh issue create -t x")" = ask ]'
 ck "a passing push with any other segment asks" '[ "$(gdec "git push -u origin feat/g && rm -rf x")" = ask ]'
-ck "a pass needs the parser" '[ "$(AGENTIC_NO_PYTHON=1 gdec "$(gcmd push)")" = ask ]'
+ck "a pass needs the parser" '[ "$(HOOK_PATH="$JQPATH:$NOPY" gdec "$(gcmd push)")" = ask ]'
 ck "a push and a PR that both pass are allowed" '[ "$(gdec "git push -u origin feat/g && gh pr create --fill")" = allow ]'
 G3="$SANDBOX/home-gates"; mkdir -p "$G3/.agentic"
 printf '{"permissions":{"ask":["Bash(git push:*)","Bash(gh pr create:*)"]}}\n' > "$G3/old.json"

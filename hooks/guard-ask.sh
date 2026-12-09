@@ -4,6 +4,7 @@
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-ask && exit 0
+need_payload guard-ask
 
 ROOT="$(repo_root)"; [ -n "$ROOT" ] || exit 0
 TASK="$(task_for_branch "$ROOT")"; [ -n "$TASK" ] || exit 0

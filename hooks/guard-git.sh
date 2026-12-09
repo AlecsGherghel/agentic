@@ -5,6 +5,7 @@
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled guard-git && exit 0
+need_payload guard-git
 
 # An ask, so it waits until every deny below has had its say.
 TRUSTASK=""
@@ -208,7 +209,7 @@ hooks_path = []
 try:
     found = list(commits(drop_heredoc_bodies(cmd)))
 except ValueError:
-    raise SystemExit(1)   # shlex cannot split it (unbalanced or $'...' quotes), so the bash fallback judges it
+    raise SystemExit(1)   # shlex cannot split it (unbalanced or $'...' quotes), so the guard asks
 if hooks_path:
     print("Setting core.hooksPath skips the hooks this repo runs. Fix what the hook reports instead;"
           " if it must be skipped, the user can run the command themselves.")
@@ -252,17 +253,9 @@ PY
 
 # The parser, not seg(): segments() drops git's -c key=val, which is the part that matters here.
 HOOKSPATH='[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]'
-# The raw "git.*commit" also lets in a line _segments.py misreads ($'it\'s' quoting), for the parser to judge.
 if seg '^git commit( |$)' || mentions "$CMD" "$HOOKSPATH|git.*commit"; then
-  # Without the parser, err toward denying: a -n in a message or a doc naming hooksPath is denied too.
-  if [ -n "${AGENTIC_NO_PYTHON:-}" ] || ! WHY="$(git_problem 2>/dev/null)"; then
-    WHY=""
-    NOVERIFY=' (--no-veri[a-z]*|-[a-zA-Z]*n[a-zA-Z]*)( |$)'
-    { seg "^git commit( .*)?$NOVERIFY" || mentions "$CMD" "(^|[^[:alnum:]_.-])git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +commit( [^;&|]*)?$NOVERIFY"; } \
-      && WHY="Committing with --no-verify (or -n) skips the hooks this repo runs on every commit. Fix what the hook reports instead; if it must be skipped, the user can run that commit themselves."
-    seg '^git( |$)' && mentions "$CMD" "$HOOKSPATH" \
-      && WHY="Setting core.hooksPath skips the hooks this repo runs. Fix what the hook reports instead; if it must be skipped, the user can run the command themselves."
-  fi
+  WHY="$(git_problem 2>/dev/null)" \
+    || fail_closed "guard-git could not parse this git command, or python3 is missing. Confirm this command yourself."
   [ -n "$WHY" ] && deny "$WHY"
 fi
 
