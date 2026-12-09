@@ -1,13 +1,18 @@
 # agentic
 
-A harness for AI coding agents, kept in one repo and installed into **Claude
-Code**, **Codex CLI** and, opt-in, **Gemini CLI**. It holds the skills an
-agent runs, the conventions it follows, the hooks that enforce them whatever
-the permission mode, three subagents, and a loop that takes a change from a
-one-line brief to a pull request with a human saying yes exactly twice.
+One repo holds how your AI coding agents work: the skills they run, the rules
+they follow and the hooks that stop them. `./install.sh` links it into
+**Claude Code**, **Codex CLI** and, opt-in, **Gemini CLI**.
 
-Write a rule once here and every repo on every laptop gets it. Nothing the
-harness keeps in a project is tracked by git.
+The main loop is `/flow`. You describe a change. The agent prints a brief and
+waits for one yes. Then it writes, checks, reviews and commits with no more
+questions. It stops at a report. A push, a PR or a comment waits for your
+second yes, unless you set a [gate mode](#gate-modes) that covers it. A merge
+always waits.
+
+In Claude Code, hooks hold those rules in every permission mode. The agent
+cannot skip a step because it forgot the prompt. Nothing that the harness
+keeps in a project is tracked by git.
 
 ## Install
 
@@ -16,69 +21,172 @@ git clone git@github.com:AlecsGherghel/agentic.git ~/agentic
 cd ~/agentic && ./install.sh && bin/agentic doctor
 ```
 
-The clone stays in place: tools link into it. Needs `git`, `bash`, `node`
-and `python3`. `jq` is optional: without it, the hooks use `python3`. `gh` serves
-the GitHub skills. What gets touched, updating and uninstall are in
-[INSTALL.md](INSTALL.md).
-Install also sets the `ste` output style in each Claude config dir.
+- It needs `git`, `bash`, `node` and `python3`. `jq` is optional.
+- `gh` serves the skills that talk to GitHub.
+- The clone stays in place, because the tools link into it.
+- Install also sets the `ste` output style in each Claude config dir.
+
+[INSTALL.md](INSTALL.md) lists each file that the installer touches, and
+explains update, project setup and uninstall.
+
+## The graph
+
+Read the two charts with this key:
+
+- A yellow hexagon is a human gate. The run waits there for your yes.
+- A red box is a hook. It sits on the edge that it holds.
+- A dotted line is a failure edge.
+
+### The first run
+
+```mermaid
+flowchart TD
+  start(["/flow 'the change'"]) --> plan["size, then plan<br/>/workon, when the change needs a plan"]
+  plan --> brief{{"BRIEF<br/>you say go"}}
+  brief --> gask[/"guard-ask<br/>no question until the report"/]
+  gask --> impl["implement<br/>here, or one implementer per track"]
+  impl --> check["check<br/>/check"]
+  check --> review["review<br/>reviewer subagent"]
+  review --> ggit[/"guard-git<br/>a check and a review ran,<br/>no open Blocking finding"/]
+  ggit --> commit["commit<br/>/commit"]
+  commit --> sync["sync<br/>/sync-branch, when behind"]
+  sync --> report{{"REPORT<br/>you say yes"}}
+  report -- "yes" --> gout[/"guard-outbound<br/>asks at the push"/]
+  gout --> out(["push, open the PR"])
+
+  review -- "findings: fix round,<br/>2 at most" --> impl
+
+  impl -. "blocked track" .-> open["open item<br/>the REPORT lists it"]
+  check -. "still red" .-> open
+  review -. "Blocking still open" .-> open
+  sync -. "conflict" .-> open
+
+  classDef human fill:#f2c744,stroke:#7a5c00,color:#1b1b1b,stroke-width:2px
+  classDef hook fill:#d9485f,stroke:#7d1128,color:#ffffff
+  classDef fail stroke-dasharray:4 3
+  class brief,report human
+  class gask,ggit,gout hook
+  class open fail
+```
+
+- **Fix rounds.** Blocking and should-fix findings go back to implement. The
+  fix gets a new check and a new review. A pass has two rounds at most, and a
+  task has four.
+- **Red check.** `/check` tries to fix a failure three times. A check that is
+  still red goes to the report, and the report proposes nothing to send.
+- **Open Blocking finding, sync conflict.** Same as a red check.
+- **Blocked track.** `/flow` starts it one more time on the stronger model.
+  A track that is blocked again becomes an open item. The other tracks
+  continue.
+- **Small change.** The quick tier writes no plan and edits in the main
+  session. It still gets the check, the reviewer and both gates.
+
+### The re-entry
+
+Run `/flow` with no argument after the PR is open. `/loop 10m /flow` repeats it.
+
+```mermaid
+flowchart TD
+  again(["/flow, with no argument"]) --> read["read the PR<br/>CI and review state"]
+  read --> brief{{"BRIEF<br/>you say go"}}
+  brief -- "CI red, or<br/>comments open" --> watch["/watch<br/>fix CI, triage comments"]
+  watch --> redo["check, review, commit<br/>same guards as the first run"]
+  redo --> report{{"REPORT<br/>you say yes"}}
+  brief -- "green and approved" --> report
+  report -- "yes" --> gout[/"guard-outbound<br/>a merge always asks"/]
+  gout --> push["push, post replies"]
+  gout --> merge(["merge"])
+  push -. "later" .-> again
+
+  classDef human fill:#f2c744,stroke:#7a5c00,color:#1b1b1b,stroke-width:2px
+  classDef hook fill:#d9485f,stroke:#7d1128,color:#ffffff
+  class brief,report human
+  class gout hook
+```
+
+A change that `/watch` makes needs a new check and a new review before
+`guard-git` lets the commit pass. The first run's check and review do not count.
+
+### What holds each edge
+
+| Hook | Edge | What it does there |
+|---|---|---|
+| `guard-ask` | brief to report | Refuses a question while the task stage is `implementing`, `checked` or `reviewed`. |
+| `guard-git` | review to commit | Refuses a commit until the task Log shows a check run and a review after the last implement line. Refuses it while `REVIEW.md` holds an open Blocking finding. |
+| `guard-outbound` | report to push, PR, comment, merge | Asks before each one. A push, a PR or a comment passes without the question only when its [gate mode](#gate-modes) covers it. A merge always asks. |
+| `on-stop` | each turn end | Blocks the turn end for a stage that is not a `/flow` stage, a failed `stop_check`, and the clean-code measures in [Guardrails](#guardrails). |
+
+The stage of a task is in `.docs/<KEY>/TASK.md`. The hooks read it there, and
+a new session, or a different tool, resumes from it.
+
+Only Claude Code has the hooks. In Codex and Gemini, the skill text holds the
+same rules, and each outbound action waits for the report.
 
 ## What you get
 
-**Skills**, invoked as `/<name>` in any tool: `flow`, `workon`, `implement`,
-`check`, `test`, `review`, `commit`, `sync-branch`, `create-pr`, `watch`,
-`init-context`, `handoff`. Each one
-runs alone; [SKILLS.md](SKILLS.md) has the details.
+**Skills.** Start each one as `/<name>` in any tool. Each one also runs alone.
+[SKILLS.md](SKILLS.md) describes them.
 
-**The loop.** `/flow` drives any change: it prints a brief and waits for one
-yes, runs plan, implement, check, review, commit and sync showing one line
-per stage. Review findings are recorded in `.docs/<KEY>/REVIEW.md` and go
-back to implement, at most twice, and the fix is reviewed again. Then it
-stops at a report whose only question is whether to push. Run again later,
-it picks the task up at CI, review comments and merge, each behind the same
-two gates. State lives in `.docs/<KEY>/TASK.md`, so any session or tool can
-resume it.
+| Job | Skills |
+|---|---|
+| Drive a change | `flow`, `workon`, `implement` |
+| Prove it | `check`, `test`, `review` |
+| Send it | `commit`, `sync-branch`, `create-pr`, `watch` |
+| Keep the context | `init-context`, `handoff`, `kb-tend` |
 
-```mermaid
-flowchart LR
-  workon["/workon"] --> brief(["brief: yes"])
-  brief --> implement["/implement ×N"] --> check["/check"]
-  check --> review["/review"] --> commit["/commit"]
-  review -- "findings, ≤2 rounds" --> implement
-  commit --> report(["report: yes → push or PR"])
-  report -. "later: /flow again" .-> pr["PR: CI + reviews"]
-  pr -- "red or comments" --> watch["/watch"] --> pr
-  pr -- "green, approved" --> merge(["merge"])
-```
+**Subagents.** All three default to `sonnet`. `/flow` moves a high-complexity
+track or a risk area to `opus`.
 
-**Conventions** in `context/AGENTS.md`, loaded by every tool: commit and PR
-shape, outbound actions confirmed (or covered by a gate mode), the lean-code ladder (needed at
-all, already here, stdlib, installed dependency, minimum code), a never-cut
-list, and comment rules. The build fails if it grows past 120 lines or loses
-a never-cut phrase.
+| Agent | Job | Limit |
+|---|---|---|
+| `reviewer` | Reviews a diff, a branch or a PR. It holds the only copy of the review method. | Read-only. |
+| `implementer` | Does one track of a plan. | Never checks, reviews, commits or asks. |
+| `investigator` | Runs logs, metrics and trace queries. It reports measured facts and the queries that worked. | Read-only. Never infers a cause. |
 
-**Subagents**: `reviewer`, read-only on `sonnet` (`opus` for risk areas) and the one copy of the
-review method, and `implementer`, which executes one track of a plan and
-never checks, reviews or commits, and `investigator`, a read-only
-query runner that reports measured facts and the queries that worked.
+**Conventions.** `context/AGENTS.md` loads into every tool. It holds the commit
+and PR shape, the outbound rule, the lean-code ladder, a never-cut list, the
+comment rules and the writing rules. The build fails when the file passes 120
+lines or loses a never-cut phrase.
 
-**Per-project context.** `/init-context` writes a repo's verified build,
-test and lint commands to `.agentic/harness.yml` and a one-screen
-`.agentic/context.md`; `agentic init` registers the repo and keeps them,
-with `.docs/` and `CLAUDE.local.md`, out of git through `.git/info/exclude`.
-The skills and hooks read them; without them the harness uses defaults.
-`/init-context` also creates a local knowledge base in `.agentic/kb/`: one
-sourced, dated fact per line in `services`, `queries`, `runbooks`,
-`decisions`, `lessons` and `inbox`. No command overwrites or deletes it.
+**Project files.** `agentic init` registers a repo. It hides these paths
+through `.git/info/exclude`, never through the tracked ignore file.
 
-**Trusted harness.** The hooks read a trusted copy of `harness.yml` in
-`~/.agentic/trusted/`, not the live file. `agentic init` and `update` make
-the copy once. After you or `/init-context` change the file, run
-`agentic trust` to see the diff and accept it. Until then the hooks use the
-old copy and say so. `stop_check` runs `check.quick` without a shell, so put
-a command with pipes or `&&` in a script.
+| Path | Holds | Written by |
+|---|---|---|
+| `.agentic/harness.yml` | The verified build, test and lint commands, and the harness options. | `/init-context` |
+| `.agentic/context.md` | One screen about the project, each line with its source. | `/init-context` |
+| `.agentic/kb/` | Facts, one line each, with a source and a date. No command overwrites a kb file. | `/init-context` creates it. `/handoff` and `/kb-tend` add facts. |
+| `.docs/<KEY>/` | `TASK.md`, `REVIEW.md` and `REPORT.md` of a `/flow` task. | `/flow`, `/review` |
+| `.docs/SESSION.md` | The handoff note for the next session. | `/handoff` |
 
-**Gate modes.** A `gates:` block in `harness.yml` sets a mode for each
-outbound action of a `/flow` task:
+Without these files, the skills and the hooks use defaults.
+
+**Lean code, measured.**
+
+- Growth is the code lines plus half of the test lines, against
+  `budget.lines`. `bin/agentic growth` prints it, and `/check` reports it.
+- A session in a managed repo starts with a map of the definitions that exist.
+- A new definition whose name exists elsewhere blocks the turn end once. So
+  does a removed definition that is still called.
+- `bin/agentic debt` lists the `shortcut:` markers.
+- These checks read the diff, so an edit through the shell counts.
+
+## Trusted harness
+
+The hooks do not read the live `harness.yml`. They read a trusted copy in
+`~/.agentic/trusted/`.
+
+- `agentic init` and `agentic update` make the copy when none exists.
+- After a change to the file, run `agentic trust`. It shows the diff and
+  accepts it.
+- Until then, the hooks use the old copy and tell you.
+- `stop_check` runs `check.quick` without a shell. Put a command with pipes
+  or `&&` in a script.
+
+## Gate modes
+
+A `gates:` block in `harness.yml` sets a mode for each outbound action of a
+`/flow` task:
 
 ```yaml
 gates:
@@ -87,37 +195,36 @@ gates:
   comment: ask
 ```
 
-- `ask` is the default. The hook asks, as before.
-- `task`: the hook passes the action when the `go:` line of `TASK.md` names it.
-  `/flow` writes that line at the go.
-- `off`: the hook passes the action with no `go:` line.
-- Only Claude has the hooks. In other tools, every mode is `ask`.
+| Mode | `guard-outbound` does this |
+|---|---|
+| `ask` | Asks. This is the default. |
+| `task` | Passes the action when the `go:` line of `TASK.md` names it. `/flow` writes that line at the go. |
+| `off` | Passes the action with no `go:` line. |
 
-Both `task` and `off` pass only in an open `/flow` task, with a check and a
-review after the last implement, and no open Blocking finding. Each pass adds
-a `gate —` line to the task Log, and the `/flow` report lists it. These rules
-are fixed:
+`task` and `off` pass only when all of these are true:
+
+- A `/flow` task is open on the branch, at stage `committed` or later.
+- A check and a review ran after the last implement line.
+- No Blocking finding is open.
+
+Each pass adds a `gate —` line to the task Log, and the `/flow` report lists it.
+
+These rules are fixed:
+
 - A merge and an MCP message always ask.
 - A force push, a tag push, `--all`, `--mirror`, a delete, or a push of
   another branch always asks or is denied.
 - A tracked `harness.yml` or a missing trusted copy gives `ask`.
+- A mode change counts only after `agentic trust`.
+- Only Claude has the hooks. In other tools, every mode is `ask`.
 
-A mode change counts only after `agentic trust`. `agentic doctor --projects`
-prints the modes of each project.
-
-**Lean code, measured.** Growth is counted as code plus tests at half weight
-against `budget.lines`; `bin/agentic growth` prints it and `/check` reports
-it. Sessions in a managed repo start with a map of the definitions that
-exist, a new definition whose name exists elsewhere or a removed definition
-still called blocks the turn end once, and `shortcut:` markers are listed by
-`bin/agentic debt`. Those two checks read the diff, so edits made through the
-shell count.
+`agentic doctor --projects` prints the modes of each project.
 
 ## Guardrails
 
-Hooks registered in every Claude config dir. Switch any off per machine with
-`AGENTIC_HOOKS` or per repo with `hooks.disable` in `harness.yml`, except the
-two guards, which a repo's own files cannot disable.
+The installer registers these hooks in every Claude config dir. Switch one
+off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
+`harness.yml`. A repo cannot switch off `guard-git` or `guard-outbound`.
 
 | Hook | Runs on | What it does |
 |---|---|---|
@@ -133,55 +240,29 @@ two guards, which a repo's own files cannot disable.
 | `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
 | `permission-mode` | prompt submit | Adds the line `Permission mode: <mode>` to the context, so the `/flow` brief can show the mode. |
 
-## Measuring it
+## Measure it
 
-`agentic stats [--since <date>] [--project <substr>]` reads the session
-index and prints counts per project: model messages, tokens, tools, skills,
-subagents, Stop hook messages by type and "check again" prompts. It ends with
-the top five improvement areas as a rate per 100 sessions. It adds subagent
-transcripts to their session and counts a worktree under its repo. The
-metrics hold numbers only, never tool output or prompt text.
-`agentic sessions index --rebuild` recreates the index from the transcripts.
-Copies of one session in several config dirs count once.
-
-`agentic find --kb <query>` searches the facts in the kb of every project in
-`~/.agentic/projects.json` and in each one's nearest parent kb below `$HOME`. It prints
-project, topic, fact, source and verified date. Facts from `inbox.md` are marked
-unreviewed. A full `agentic sessions index` reads a kb again only when a kb file changed.
-The index never writes to a kb file.
-
-`agentic history <key|PR URL|task>` lists every indexed session for a ticket key,
-a PR URL or a /flow task folder name, oldest first, with the resume command,
-the PRs and the total output and cache tokens. Task links come from the
-`(session <id>)` Log lines in each repo's `.docs/*/TASK.md`.
-History, stats and corrections cover only the transcripts that Claude Code
-still keeps: 30 days, unless `cleanupPeriodDays` is raised.
-
-`agentic corrections [--since <date>] [--project <substr>]` lists the typed
-prompts that look like corrections ("don't", "stop", "I told you"), cut to
-300 characters. It groups similar ones by count and project count, and
-`agentic lessons` proposes the groups seen in 2 or more projects.
-
-`bench/run.sh` measures one section of `context/AGENTS.md` with paired
-headless runs on six small tasks, about $6, and spends as soon as it runs.
-`bench/flow/run.sh` runs the whole `/flow` loop headless on a fixture repo
-for two versions of the harness and reports pass rate, trace, growth, cost
-and time per task, about $2 per run; it refuses to spend without `--yes`.
-
-## Layout
-
-| Path | What it is |
+| Command | Prints |
 |---|---|
-| `skills/<name>/SKILL.md` | Source of truth for each skill. |
-| `context/AGENTS.md` | Shared conventions, loaded by every tool. |
-| `hooks/` | The guardrails above, bash with python helpers. |
-| `agents/` | The three subagents. |
-| `lib/` | Build and lint, settings merge, project registry, debt. |
-| `install.sh`, `bin/agentic` | Installer and CLI. |
-| `config/` | Template for `~/.agentic/create-pr.defaults.yml`. |
-| `bench/`, `bench/flow/` | The two measurements. |
-| `tests/smoke.sh` | Install, doctor, uninstall and every hook, in a throwaway HOME. |
-| `dist/` | Generated Gemini artifacts, gitignored. |
+| `agentic stats` | Counts for each project: model messages, tokens, tools, skills, subagents, Stop hook messages by type and "check again" prompts. Then the top five improvement areas, as a rate per 100 sessions. Numbers only, never prompt text or tool output. |
+| `agentic history <key\|PR URL\|task>` | Each indexed session for a ticket key, a PR URL or a `/flow` task, oldest first, with the resume command, the PRs and the token totals. |
+| `agentic corrections` | The typed prompts that look like corrections, cut to 300 characters and grouped by count and project count. |
+| `agentic lessons` | Proposals: lessons that 2 or more projects share, and review findings seen 3 or more times. |
+| `agentic find <query>` | The indexed sessions that match, each with its resume command. |
+| `agentic find --kb <query>` | The kb facts of every registered project, with project, topic, source and verified date. Facts from `inbox.md` are marked unreviewed. |
+| `agentic sessions index --rebuild` | Nothing. It recreates the index from the transcripts. |
+
+`stats` and `corrections` accept `--since <date>` and `--project <substr>`.
+History, stats and corrections cover only the transcripts that Claude Code
+still keeps: 30 days, unless you raise `cleanupPeriodDays`.
+
+Two benchmarks spend money:
+
+- `bench/run.sh` measures one section of `context/AGENTS.md` on six small
+  tasks. It costs about $6 and spends as soon as it runs.
+- `bench/flow/run.sh` runs the full `/flow` loop on a fixture repo for two
+  versions of the harness. It costs about $2 for each run and refuses to
+  spend without `--yes`.
 
 ## Commands
 
@@ -199,23 +280,23 @@ agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 
 ## Versions
 
-`agentic release v1.2.0` tags HEAD, moves the release folder
-`~/.agentic/release` to that tag and installs from it. After the first
-release, every link points at the release folder. An edit in the clone is not
-live until the next release. The CHANGELOG has the version rule.
+- `agentic release v1.2.0` tags HEAD, moves the release folder
+  `~/.agentic/release` to that tag and installs from it.
+- After the first release, every link points at the release folder. An edit
+  in the clone is not live until the next release.
+- `agentic rollback` moves the release folder to the version before. Name a
+  version to go to a different one.
+- `agentic version` prints the live version.
+- `agentic install --dev` links every config folder to the work tree, for a
+  test. The next release moves them back.
 
-`agentic rollback` moves the release folder to the version before and installs
-from it. Name a version to go to another one. `agentic version` prints the
-live version.
+A release and a rollback are local. A push of a tag needs your yes. The
+CHANGELOG has the version rule.
 
-A rollback does not cover these steps:
+A rollback does not do these steps for you:
+
 - `agentic update`, for the `.agentic/` files of each project.
 - A restart of the sessions that run now.
-
-A release and a rollback are local. A push of a tag needs a yes from the user.
-
-To test a change in the work tree, run `agentic install --dev`. It links every
-config folder to the work tree. The next release moves them back.
 
 ## Environment
 
@@ -226,12 +307,26 @@ config folder to the work tree. The next release moves them back.
 | `AGENTIC_TOOLS` | `claude,codex` | Tools to install for; add `gemini`. |
 | `AGENTIC_HOOKS` | all | Hook scripts to register, without `.sh`. |
 
+## Layout
+
+| Path | What it is |
+|---|---|
+| `skills/<name>/SKILL.md` | Source of truth for each skill. |
+| `context/AGENTS.md` | Shared conventions, loaded by every tool. |
+| `hooks/` | The guardrails above, bash with python helpers. |
+| `agents/` | The three subagents. |
+| `output-styles/` | The `ste` output style. |
+| `lib/` | Build and lint, settings merge, project registry, releases, session index. |
+| `install.sh`, `bin/agentic` | Installer and CLI. |
+| `config/` | Template for `~/.agentic/create-pr.defaults.yml`. |
+| `bench/`, `bench/flow/` | The two benchmarks. |
+| `tests/smoke.sh` | Install, doctor, uninstall and every hook, in a throwaway HOME. |
+| `dist/` | Generated Gemini artifacts, gitignored. |
+
 ## How it maps to each tool
 
-- **Claude Code**: skills and agents symlinked into every config dir, the
-  conventions imported from each `CLAUDE.md`; hooks, a permission baseline
-  and hidden attribution merged into each `settings.json`, other keys kept.
-- **Codex CLI**: skills symlinked into `~/.codex/skills/`, the conventions
-  linked as `~/.codex/AGENTS.md`. No hooks yet.
-- **Gemini CLI**: opt-in; the generated commands linked into
-  `~/.gemini/commands/`, conventions imported into `~/.gemini/GEMINI.md`.
+| Tool | Skills and agents | Conventions | Hooks |
+|---|---|---|---|
+| Claude Code | Linked into every config dir. | Imported from each `CLAUDE.md`. | Merged into each `settings.json` with a permission baseline and empty attribution. Other keys stay. |
+| Codex CLI | Skills linked into `~/.codex/skills/`. | Linked as `~/.codex/AGENTS.md`. | None. |
+| Gemini CLI, opt-in | Generated commands linked into `~/.gemini/commands/`. | Imported into `~/.gemini/GEMINI.md`. | None. |
