@@ -150,13 +150,28 @@ green_evidence() {
   [ -z "$GREEN_OPEN" ] || return 2
 }
 
+# Any doubt prints nothing. The whole folder, because git lists a committed .agentic symlink or
+# submodule and not the file under it. The mark outlives a later git rm of a committed file.
+trusted_harness() {
+  local f; f="$(harness_file "$1")"
+  [ "$f" != "$1/.agentic/harness.yml" ] && [ -f "$f" ] && [ ! -e "$f.shared" ] || return 0
+  [ -z "$(GIT_LITERAL_PATHSPECS=0 git -C "$1" ls-files -s -- ':(icase).agentic' 2>/dev/null || echo unknown)" ] && printf '%s' "$f"
+}
+
+default_branch() {
+  local d c
+  d="$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
+  [ -n "$d" ] || for c in main master; do
+    git -C "$1" show-ref --verify --quiet "refs/heads/$c" && d="$c" && break
+  done
+  printf '%s' "$d"
+}
+
 # Any doubt prints ask. A tracked harness.yml is anyone's to write, so it sets no mode.
 gate_mode() {
   local f m
   case "$2" in push|pr|comment) ;; *) echo ask; return ;; esac
-  f="$(harness_file "$1")"
-  if [ "$f" = "$1/.agentic/harness.yml" ] || [ ! -f "$f" ] \
-     || git -C "$1" ls-files --error-unmatch .agentic/harness.yml >/dev/null 2>&1; then echo ask; return; fi
+  f="$(trusted_harness "$1")"; [ -n "$f" ] || { echo ask; return; }
   m="$(sed -n '/^gates:/,/^[^[:space:]#]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
     | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//")"
   case "$m" in task|off) echo "$m" ;; *) echo ask ;; esac

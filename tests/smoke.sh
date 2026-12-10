@@ -2141,6 +2141,15 @@ ck "a fetch that is not plain asks" '(for c in "git fetch --upload-pack=x origin
 ck "git switch -C, -qC or --force-create asks" '(for f in -C -qC --force-create --force-c; do [ "$(bgd guard-git.sh "git switch $f feat")" = ask ] || exit 1; done)'
 ck "git switch -c is silent" '[ "$(bgd guard-git.sh "git switch -c feat")" = none ]'
 ck "a deny still wins over the fetch ask" '[ "$(bgd guard-git.sh "git fetch -f && git reset --hard")" = deny ]'
+ck "--output and each short form ask on diff, show and log" '(for c in diff show log; do for o in "--output=f" "--output f" "--outpu=f" "--outp f" "--out=f"; do [ "$(bgd guard-git.sh "git $c $o HEAD")" = ask ] || exit 1; done; done)'
+ck "--output behind -C or after other options asks" '[ "$(bgd guard-git.sh "git -C . diff --output=f")" = ask ] && [ "$(bgd guard-git.sh "git log -1 -p --output f")" = ask ]'
+out="$(bg guard-git.sh "git diff --output=f")"
+ck "the --output ask says that it writes a file" '[[ "$out" == *"This writes a file. Confirm the path first."* ]]'
+ck "a git read with no --output is silent" '(for c in "git diff" "git diff --stat HEAD" "git show HEAD" "git log --oneline -3" "git diff --output-indicator-new=+" "git diff --ours"; do [ "$(bgd guard-git.sh "$c")" = none ] || exit 1; done)'
+ck "a forced branch move asks" '(for c in "git branch -f x HEAD" "git branch --force x" "git branch --forc x" "git branch -qf x" "git branch x HEAD -f" "git branch -M a b" "git branch -C a b" "git branch -m -f a b" "git branch --move --force a b"; do [ "$(bgd guard-git.sh "$c")" = ask ] || exit 1; done)'
+ck "a branch command that moves nothing is silent" '(for c in "git branch --show-current" "git branch" "git branch -vv" "git branch x" "git branch -m a b" "git branch -c a b" "git branch --merged" "git branch --format=x"; do [ "$(bgd guard-git.sh "$c")" = none ] || exit 1; done)'
+ck "git branch -d with a force form is denied like -D" '(for c in "git branch -d --forc x" "git branch --del --force x" "git branch --d -f x" "git branch -df x" "git branch -fd x" "git branch -d x --forc"; do [ "$(bgd guard-git.sh "$c")" = deny ] || exit 1; done)'
+ck "a plain git branch -d is still silent" '[ "$(bgd guard-git.sh "git branch -d x")" = none ] && [ "$(bgd guard-git.sh "git branch --delete x")" = none ]'
 
 HT="$SANDBOX/hooktrust"; git init -q -b main "$HT"; mkdir -p "$HT/.agentic" "$HT/.docs" "$HT/migrations"
 printf 'x\n' > "$HT/a.txt"; ( cd "$HT" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -2324,6 +2333,55 @@ ck "uninstall still takes back the two rules" '! grep -q "git push" "$G3/gone.js
 gm_cfg task task ask; node "$REPO_ROOT/lib/projects.mjs" init "$GM" >/dev/null 2>&1
 out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
 ck "doctor --projects prints the gate modes line" '[[ "$out" == *"gates: push task, pr task, comment ask"* ]]'
+GM0="$GM"
+gm_on() { git -C "$GM" switch -q "$1"; gm_task committed "$GOALL"
+  sed "s|^branch: .*|branch: $1|" "$GM/.docs/g/TASK.md" > "$GM/.docs/g/t" && mv "$GM/.docs/g/t" "$GM/.docs/g/TASK.md"; }
+for m in task off; do
+  gm_cfg "$m" "$m" "$m"; gm_on main
+  ck "a gated push of the default branch asks in mode $m" '[ "$(gdec "git push origin main")" = ask ] && [ "$(gdec "git push")" = ask ]'
+  gm_on feat/g
+  ck "a gated push of a work branch still passes in mode $m" '[ "$(gdec "$(gcmd push)")" = allow ]'
+done
+GM="$SANDBOX/gates-unknown"; git init -q -b trunk "$GM"; mkdir -p "$GM/.agentic" "$GM/.docs/g"
+( cd "$GM" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
+  && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
+gm_cfg off off off; gm_on feat/g
+ck "an unknown default branch asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+git -C "$GM" update-ref refs/remotes/origin/trunk HEAD; git -C "$GM" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+ck "a work branch passes when origin/HEAD names the default" '[ "$(gdec "$(gcmd push)")" = allow ]'
+gm_on trunk
+ck "a gated push of the default branch that origin/HEAD names asks" '[ "$(gdec "git push origin trunk")" = ask ]'
+GM="$SANDBOX/gates-both"; git init -q -b master "$GM"; mkdir -p "$GM/.agentic" "$GM/.docs/g"
+( cd "$GM" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
+  && git remote add origin "$SANDBOX/gates-remote.git" && git branch main && git switch -q -c feat/g ) >/dev/null 2>&1
+gm_cfg off off off; gm_on feat/g
+ck "a work branch passes beside main and master" '[ "$(gdec "$(gcmd push)")" = allow ]'
+gm_on master
+ck "a gated push of master asks when main also exists and origin/HEAD is unset" '[ "$(gdec "git push origin master")" = ask ]'
+GM="$SANDBOX/gates-link"; git init -q -b main "$GM"; mkdir -p "$GM/cfg" "$GM/.docs/g"; ln -s cfg "$GM/.agentic"
+( cd "$GM" && git add .agentic && git -c user.email=t@t -c user.name=t commit -q -m init \
+  && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
+gm_cfg off off off; gm_task committed "$GOALL"; node "$REPO_ROOT/lib/projects.mjs" init "$GM" >/dev/null 2>&1
+gm_doc() { node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1 | grep -A40 -F "$(cd "$GM" && pwd -P)" | grep -m1 'gates:'; }
+ck "GIT_LITERAL_PATHSPECS cannot hide a committed .agentic" '[ "$(GIT_LITERAL_PATHSPECS=1 gdec "$(gcmd push)")" = ask ] && [[ "$(GIT_LITERAL_PATHSPECS=1 gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+ck "a committed .agentic symlink gives ask" '[ -f "$(trusted_of "$GM")" ] && [ ! -e "$(trusted_of "$GM").shared" ] && [ "$(gdec "$(gcmd push)")" = ask ]'
+ck "doctor prints ask for the symlink repo" '[[ "$(gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+git -C "$GM" rm -q --cached .agentic
+ck "the same repo passes with .agentic out of the index" '[ "$(gdec "$(gcmd push)")" = allow ] && [[ "$(gm_doc)" == *"gates: push off, pr off, comment off" ]]'
+git -C "$GM" update-index --add --cacheinfo "160000,$(git -C "$GM" rev-parse HEAD),.agentic"
+ck "a committed .agentic submodule gives ask" '[ "$(gdec "$(gcmd push)")" = ask ] && [[ "$(gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+git -C "$GM" update-index --force-remove .agentic
+ck "the same repo passes with the submodule out of the index" '[ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" update-index --add --cacheinfo "120000,$(printf cfg | git -C "$GM" hash-object -w --stdin),.AGENTIC"
+ck "a committed .AGENTIC in another case gives ask" '[ "$(gdec "$(gcmd push)")" = ask ]'
+git -C "$GM" update-index --force-remove .AGENTIC
+ck "the same repo passes with .AGENTIC out of the index" '[ "$(gdec "$(gcmd push)")" = allow ]'
+: > "$(trusted_of "$GM").shared"
+ck "a .shared mark gives ask" '[ "$(gdec "$(gcmd push)")" = ask ] && [[ "$(gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+rm -f "$(trusted_of "$GM").shared"
+ck "the same repo passes with the mark gone" '[ "$(gdec "$(gcmd push)")" = allow ]'
+node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1
+GM="$GM0"
 
 echo "== ask status"
 # Every run sets AGENTIC_ASK_TTY, so the suite never writes to a real terminal.

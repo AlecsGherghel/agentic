@@ -173,9 +173,15 @@ forge_action() {
 }
 
 gate_passes() {
-  local mode task
+  local mode task def
   [ -n "$ROOT" ] || return 1
   mode="$(gate_mode "$ROOT" "$1")"; [ "$mode" != ask ] || return 1
+  # push_ok passes only a push of the current branch, so the branch is the target.
+  # With no origin/HEAD the default is a guess between main and master, so both ask.
+  if [ "$1" = push ]; then
+    def="$(default_branch "$ROOT")"; [ -n "$def" ] || return 1
+    case "$BRANCH" in "$def"|main|master) return 1 ;; esac
+  fi
   task="$(task_for_branch "$ROOT")"; [ -n "$task" ] || return 1
   case "$(tfield stage "$task")" in committed|in-pr|ci-red|ci-green|review-requested) ;; *) return 1 ;; esac
   green_evidence "$ROOT" "$task" || return 1

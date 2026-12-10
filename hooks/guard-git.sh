@@ -25,16 +25,15 @@ ROOT="$(repo_root)"
 dirty() { [ -n "$ROOT" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; }
 has() { grep -Eq "$2" <<<"$1"; }
 FORCE=' (--force|-[a-zA-Z]*f[a-zA-Z]*)( |$)'
+# git branch takes --forc for --force and --d to --delet for --delete; a shorter --fo is ambiguous there.
+BFORCE=' (--force?|-[a-zA-Z]*f[a-zA-Z]*)( |$)'
 DISCARD="That throws away every uncommitted change in the tree. Stash them instead if they might matter."
 
 if seg '^git push( |$)'; then
   BRANCH=""; DEFAULT=""
   if [ -n "$ROOT" ]; then
     BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-    DEFAULT="$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
-    [ -n "$DEFAULT" ] || for c in main master; do
-      git -C "$ROOT" show-ref --verify --quiet "refs/heads/$c" && DEFAULT="$c" && break
-    done
+    DEFAULT="$(default_branch "$ROOT")"
   fi
   if [ -n "$DEFAULT" ]; then
     TARGET="( |:)(refs/heads/)?$DEFAULT( |$)"
@@ -60,7 +59,7 @@ while IFS= read -r line; do
       has "$line" "$FORCE" && ! has "$line" ' (--dry-run|-[a-zA-Z]*n[a-zA-Z]*)( |$)' \
         && deny "That deletes untracked files for good. List them with the dry-run flag first, then remove only what you mean to." ;;
     "git branch "*)
-      { has "$line" ' -[a-zA-Z]*D'; } || { has "$line" ' (--delete|-[a-zA-Z]*d[a-zA-Z]*)( |$)' && has "$line" "$FORCE"; } \
+      { has "$line" ' -[a-zA-Z]*D'; } || { has "$line" ' (--d[elt]*|-[a-zA-Z]*d[a-zA-Z]*)( |$)' && has "$line" "$BFORCE"; } \
         && deny "Deleting an unmerged branch loses its commits. Use the lowercase -d alone, which refuses when the branch is unmerged." ;;
     "git checkout "*)
       { has "$line" ' (-f|--force)( |$)' || has "$line" ' (\.|:/)( |$)'; } && dirty && deny "$DISCARD" ;;
@@ -283,6 +282,14 @@ fi
 
 seg '^git switch( .*)? (-[a-zA-Z]*C[a-zA-Z]*|--force-[a-z-]*)( |=|$)' \
   && ask "git switch -C moves an existing branch to another commit, and only the reflog keeps the old one. Confirm the branch first."
+
+seg "^git branch( .*)?($BFORCE| -[a-zA-Z]*[MC][a-zA-Z]*( |$))" \
+  && ask "This moves or replaces an existing branch, and only the reflog keeps the old commit. Confirm the branch first."
+
+# From --out, for a git that takes a short form of --output: --ou is also --ours, and
+# --output-indicator-new writes no file.
+seg '^git (diff|show|log)( .*)? --out[a-z]*( |=|$)' \
+  && ask "This writes a file. Confirm the path first."
 
 # An allowlist, because git takes any unambiguous option prefix (--upload=, --forc) and a
 # pattern list misses one. git -c ... fetch and an env prefix miss Bash(git fetch:*), so they prompt anyway.
