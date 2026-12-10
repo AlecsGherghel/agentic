@@ -5,6 +5,14 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v3.1.0
+- The implementer runs `test.one`, `check.quick` and `check.full` on its own work. The check stage of `/flow` still runs after it.
+- A scout and an implementer are a choice in `/flow`. The separate reviewer stays mandatory.
+- `/flow` has no default track list and no default model table. `flow.tracks` and `flow.models` stay as project settings.
+- The implementer has no reply limit of ten lines.
+- Each rule in `/flow`, the agents and `context/AGENTS.md` has its reason.
+- The reviewer has more read grants. The build fails on an agent grant of `git diff:*`, `git branch:*` or `find`.
+
 ## v3.0.0
 - `python3` is a hard requirement. `jq` is optional.
 - A guard that cannot parse its input asks or denies. It no longer lets the command through.
