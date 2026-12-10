@@ -185,7 +185,8 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
 - `init`, `update` and `trust` write an allow rule for each `check.quick`,
   `check.full` and `test.one` command into `.claude/settings.local.json`.
   `unmanage` takes them back. A command with `$`, a pipe or a redirect gets no rule.
-  A tracked `harness.yml` gives no rule.
+  A tracked `harness.yml` gives no rule. A `test.one` with an interpreter before `{path}`
+  (`bash {path}`) gives no rule.
 - `stop_check` runs `check.quick` without a shell. Put a command with pipes
   or `&&` in a script.
 

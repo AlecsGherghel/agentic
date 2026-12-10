@@ -141,7 +141,8 @@ diff and then trusts the new file. Until then the hooks use the old copy.
 `init`, `update` and `trust` add an allow rule for each `check.quick`,
 `check.full` and `test.one` command of the trusted copy to the untracked
 `.claude/settings.local.json`. A new copy removes the old rules. `unmanage`
-takes them back. A tracked `harness.yml` gives no rule.
+takes them back. A tracked `harness.yml` gives no rule. A `test.one` with an
+interpreter before `{path}` (`bash {path}`) gives no rule.
 `stop_check` runs `check.quick` without a shell. Put a command with shell
 operators in a script.
 

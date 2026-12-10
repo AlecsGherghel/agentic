@@ -1976,6 +1976,13 @@ printf 'schema: 1\ncheck:\n  quick: npm test\n' > "$AT/.agentic/harness.yml"; pr
 out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AT" 2>&1)"
 ck "a tracked settings.local.json is left alone" '[ "$(cat "$AT/.claude/settings.local.json")" = "{}" ] && [[ "$out" == *"git tracks this file"* ]]'
 node "$REPO_ROOT/lib/projects.mjs" remove "$AT" >/dev/null 2>&1
+AR="$SANDBOX/allowrunner"; git init -q -b main "$AR"; mkdir -p "$AR/.agentic"
+arun() { printf 'schema: 1\ntest:\n  one: %s\n' "$1" > "$AR/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" trust "$AR" 2>&1; }
+ck "an interpreter or a runner before {path} gives no rule and says why" '(for c in "bash {path}" "sh -x {path}" "/usr/bin/env {path}" "python3.12 {path}" "uv run python -u {path}" "npx {path}" "uv run {path}" "cd t && node {path}" "node --import tsx {path}" "ruby -I test {path}" "bash -o pipefail {path}" "env CI=1 {path}" "npx tsx {path}" "docker run --rm node {path}"; do
+  out="$(arun "$c")"; [[ "$out" == *"test.one gives no allow rule: it would allow any file, because"* ]] && ! grep -qs "Bash(" "$AR/.claude/settings.local.json" || exit 1; done)'
+ck "a tool before {path} still gives a prefix rule" '(for c in "npx jest {path}" "python -m pytest {path}" "./run_tests.sh -s -l {path}" "npx vitest run {path}" "npx jest --config c.js {path}"; do
+  arun "$c" >/dev/null; grep -qF "Bash(${c% \{path\}}:*)" "$AR/.claude/settings.local.json" || exit 1; done)'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AR" >/dev/null 2>&1
 AS="$SANDBOX/allowstar"; git init -q -b main "$AS"; mkdir -p "$AS/.agentic"
 printf 'schema: 1\ncheck:\n  quick: npm test\n  full: rm -f build/*\ntest:\n  one: |\n    pytest {path}\n' > "$AS/.agentic/harness.yml"
 out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AS" 2>&1)"
