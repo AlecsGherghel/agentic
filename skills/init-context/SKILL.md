@@ -2,7 +2,7 @@
 name: init-context
 description: Write this repo's agent context and command config into .agentic/ — verified build/test/lint commands, a sourced description of the project, and staleness hashes — without adding a single tracked file. Use when onboarding a repo to agentic tools, when commands or structure changed, or when the user asks to (re)generate project context.
 argument-hint: "[--refresh] [--share]"
-allowed-tools: Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Bash(ls:*), Bash(cat:*), Bash(find:*), Bash(shasum:*), Read, Glob, Grep, Write, Edit, AskUserQuestion
+allowed-tools: Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Bash(ls:*), Bash(cat:*), Bash(shasum:*), Read, Glob, Grep, Write, Edit, AskUserQuestion
 ---
 
 # init-context
@@ -82,8 +82,8 @@ budget:
   lines: ~                 # ~ or absent = 300; 0 = no budget. /check and the
                            # stop hook warn when a session adds more
 # flow:                    # /flow; omit for defaults
-#   tracks: [BE, FE, INFRA, QA]
-#   models: { implementer: sonnet, implementer_high: opus, reviewer: sonnet, reviewer_high: opus, scout: haiku }
+#   tracks: [API, WEB]     # optional track names; without it /flow makes a track for each part with its own context
+#   models: { reviewer_high: opus }   # optional, by role: implementer, implementer_high, reviewer, reviewer_high, scout; without it /flow selects
 #   stages: [implement, check, review, commit, sync, pr, ci, comments, merge]
 #   # a project skill runs in place: - { skill: deploy-preview }
 sources:                   # staleness detection — file: sha256 of first 4096 bytes

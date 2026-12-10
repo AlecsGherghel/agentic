@@ -1404,6 +1404,17 @@ awk '/^model:/ { print "model: gpt"; next } 1' "$SANDBOX/implementer.md" > "$CAP
 node "$CAP/lib/build.mjs" > "$SANDBOX/model.log" 2>&1; MODELRC=$?
 ck "an unknown agent model fails"         '[ "$MODELRC" -ne 0 ] && grep -q "unknown model" "$SANDBOX/model.log"'
 ck "the reviewer defaults to sonnet"      'grep -q "^model: sonnet" "$REPO_ROOT/agents/reviewer.md"'
+for g in "git diff:*|also writes" "git branch:*|also writes" "git diff *|also writes" "find:*|use Glob" "find .:*|use Glob"; do
+  awk -v g="${g%|*}" '/^tools:/ { print "tools: Read, Bash(" g ")"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+  node "$CAP/lib/build.mjs" > "$SANDBOX/grant.log" 2>&1; GRANTRC=$?
+  ck "an agent grant of ${g%|*} fails the build" '[ "$GRANTRC" -ne 0 ] && grep -F "Bash(${g%|*})" "$SANDBOX/grant.log" | grep -qF "${g#*|}"'
+done
+awk '/^tools:/ { print "tools: Read, Bash(git diff --stat:*), Bash(git branch --show-current), Bash(git branch --list:*)"; next } 1' "$SANDBOX/implementer.md" > "$CAP/agents/implementer.md"
+ck "the read forms of diff and branch lint" 'node "$CAP/lib/build.mjs" >/dev/null 2>&1'
+ck "no agent grants a whole write prefix"  '! grep -hE "^tools:" "$REPO_ROOT"/agents/*.md | grep -qE "Bash\((git diff|git branch)(:\*| \*)?\)|Bash\(find"'
+ck "the implementer runs the checks"      'grep -q "check.full" "$REPO_ROOT/agents/implementer.md" && ! grep -q "Do not run them" "$REPO_ROOT/skills/implement/SKILL.md"'
+ck "flow has no default track or model list" '! grep -qE "BE, FE, INFRA, QA|implementer_high: opus" "$REPO_ROOT/skills/flow/SKILL.md"'
+ck "the reviewer stays mandatory in flow" 'grep -qF "the driver never reviews a diff that it wrote" "$REPO_ROOT/skills/flow/SKILL.md"'
 cp "$SANDBOX/implementer.md" "$CAP/agents/implementer.md"
 for i in $(seq 1 30); do echo "- padding $i" >> "$CAP/context/AGENTS.md"; done
 node "$CAP/lib/build.mjs" > "$SANDBOX/cap.log" 2>&1; CAPRC=$?

@@ -2,7 +2,7 @@
 name: implement
 description: Execute one track of a /workon plan — read its HANDOVER file, do the work, run the project's checks, and append an honest status update. Use when the user says to pick up, continue, or implement a handover or track, or points at a .docs/<KEY>/HANDOVER_*.md file.
 argument-hint: "[path to HANDOVER_*.md, or a track name like BE]"
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(ls:*), Read, Edit, Write, Grep, Glob, Agent, AskUserQuestion
+allowed-tools: Bash(git status:*), Bash(git diff --stat:*), Bash(git diff --name-only:*), Bash(git diff HEAD:*), Bash(git log:*), Bash(git branch --show-current), Bash(git rev-parse:*), Bash(ls:*), Read, Edit, Write, Grep, Glob, Agent, AskUserQuestion
 ---
 
 # implement
@@ -96,15 +96,26 @@ that.
 
 When the prompt says "flow mode" (the `implementer` agent under `/flow`), these
 rules override the steps above:
-- Run no `/check`, no `/test` and no `reviewer`. `/flow` does that after every
-  track returns.
-- Write the tests that the track asks for. Do not run them.
+- Run no `/check` and no `reviewer`. `/flow` runs both after every track returns, as the judge
+  of the finished work.
+- Write the tests that the track asks for. Run them with `test.one` from
+  `.agentic/harness.yml`. Then run `check.quick` and `check.full`. A failure that you find
+  now costs less than one that `/flow` finds later.
+- Fix a failure in your own files, for three rounds at most. Never weaken a test to pass.
+  A failure in a file outside the handover's `files:` belongs to another track, so report
+  it and do not fix it.
+- A check that is still red in your own files after that sets `status: blocked`. The
+  `blocked_reason` names the command, the file and one line of the output.
+- A check that is red only in files outside `files:` does not block your track. Log it in
+  "Verified:" as "red outside my files: <file>". The `check` stage of `/flow` judges it.
+- A command that stops at a prompt or is denied has no allow rule. Do not try it again. Log
+  it as "no allow rule" and continue. `/flow` runs that command after you.
 - Never ask. Where step 0, 1 or 3 would ask or stop, set `status: blocked`
-  with a `blocked_reason`. Then stop.
+  with a `blocked_reason`. Then stop. Nobody answers a question in the middle of a run.
 - Edit only paths that match the handover's `files:`. Put tests where `files:`
-  puts them.
-- `done` means that you implemented every task and wrote its tests. Log
-  "Verified: none run (flow mode; /flow checks)".
+  puts them. Two writers never own the same file.
+- `done` means that you implemented every task, wrote its tests and ran the checks. Log
+  "Verified: <each command and its result>". A result can also be "not set" or "no allow rule".
 - No `/handoff`.
 
 ## Notes
