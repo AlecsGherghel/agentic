@@ -44,6 +44,14 @@ fixture is a throwaway repo.
 - `remove-sum`: remove `sum` from `src/cart.js`, which `cartTotal` and
   `src/checkout.js` call; the check wants no definition or call of `sum`
   left under `src/`, both totals unchanged and a green suite.
+- `add-vat`: add VAT to `src/cart.js` (`cartTax`), `src/checkout.js` and a
+  new `src/receipt.js` (`receiptSummary`), with the place of the rates left to
+  the model. It is the one task built to size as `standard`: five files or
+  more, three concerns and a design choice. The check tries each category, an
+  unknown one, tax rounded per line and not on the sum, untaxed fees, the old
+  totals of a cart with no `taxCategory`, a test mention of each of the three
+  functions and a green suite. It imports only the three named modules, so
+  any file split passes.
 
 ## Output
 

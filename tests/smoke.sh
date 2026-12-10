@@ -1657,6 +1657,43 @@ sed -i.bak '/^export function sum/,/^}/d; s/return sum(totals);/return totals.re
 sed -i.bak 's/import { cartTotal, sum }/import { cartTotal }/; s/sum(fees)/fees.reduce((a, b) => a + b, 0)/' "$FW-sum/src/checkout.js"
 rm -f "$FW-sum"/src/*.bak
 ck "remove-sum check passes on a correct removal" 'node "$REPO_ROOT/bench/flow/tasks/remove-sum/hidden/check.js" "$FW-sum" >/dev/null 2>&1'
+ck "add-vat check fails before the task"         '! node "$REPO_ROOT/bench/flow/tasks/add-vat/hidden/check.js" "$FW" >/dev/null 2>&1'
+cp -R "$FW" "$FW-vat"
+cat >> "$FW-vat/src/pricing.js" <<'EOF'
+
+const RATES = { standard: 20, reduced: 5, exempt: 0 };
+
+export function lineRate(l) {
+  if (l.taxCategory === undefined) return 0;
+  if (!(l.taxCategory in RATES)) throw new Error("unknown tax category");
+  return RATES[l.taxCategory];
+}
+
+export function lineTax(l) {
+  return Math.round((lineTotal(l.unitPrice, l.qty, l.discountPct) * lineRate(l)) / 100);
+}
+EOF
+sed -i.bak 's/^import { lineTotal } from/import { lineTax, lineTotal } from/' "$FW-vat/src/cart.js"
+printf '\nexport function cartTax(lines) {\n  return sum(lines.map(lineTax));\n}\n' >> "$FW-vat/src/cart.js"
+sed -i.bak 's/^import { cartTotal, sum }/import { cartTax, cartTotal, sum }/; s/cartTotal(lines) + sum(fees)/cartTotal(lines) + cartTax(lines) + sum(fees)/' "$FW-vat/src/checkout.js"
+rm -f "$FW-vat"/src/*.bak
+cat > "$FW-vat/src/receipt.js" <<'EOF'
+import { cartTax, cartTotal, sum } from "./cart.js";
+import { lineRate, lineTax } from "./pricing.js";
+
+export function receiptSummary(lines, fees) {
+  const taxByRate = {};
+  for (const l of lines) {
+    if (lineRate(l) > 0) taxByRate[lineRate(l)] = (taxByRate[lineRate(l)] || 0) + lineTax(l);
+  }
+  const net = cartTotal(lines), tax = cartTax(lines), feeTotal = sum(fees);
+  return { net, tax, fees: feeTotal, total: net + tax + feeTotal, taxByRate };
+}
+EOF
+printf 'import { test } from "node:test";\nimport assert from "node:assert";\nimport { cartTax } from "../src/cart.js";\nimport { checkoutTotal } from "../src/checkout.js";\nimport { receiptSummary } from "../src/receipt.js";\nconst l = [{ unitPrice: 1010, qty: 1, discountPct: 0, taxCategory: "reduced" }];\ntest("vat", () => { assert.equal(cartTax(l), 51); assert.equal(checkoutTotal(l, [100]), 1161); assert.equal(receiptSummary(l, [100]).total, 1161); });\n' > "$FW-vat/test/vat.test.js"
+ck "add-vat check passes on a correct solution"  'node "$REPO_ROOT/bench/flow/tasks/add-vat/hidden/check.js" "$FW-vat" >/dev/null 2>&1'
+sed -i.bak 's/Math.round((lineTotal/((lineTotal/; s/^  return sum(lines.map(lineTax));/  return Math.round(sum(lines.map(lineTax)));/' "$FW-vat/src/pricing.js" "$FW-vat/src/cart.js"
+ck "add-vat check fails on tax rounded on the sum" '! node "$REPO_ROOT/bench/flow/tasks/add-vat/hidden/check.js" "$FW-vat" >/dev/null 2>&1'
 bash "$REPO_ROOT/bench/flow/run.sh" --out "$SANDBOX/fe2" round-line-total > "$SANDBOX/fe2.out" 2>&1; FE2RC=$?
 ck "flow eval refuses to spend without --yes" '[ "$FE2RC" -eq 2 ] && grep -q -- "--yes" "$SANDBOX/fe2.out"'
 FM="$SANDBOX/fe/runs/t-a-1"
