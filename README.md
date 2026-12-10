@@ -169,7 +169,7 @@ Without these files, the skills and the hooks use defaults.
 **Lean code, measured.**
 
 - Growth is the code lines plus half of the test lines, against
-  `budget.lines`. `bin/agentic growth` prints it, and `/check` reports it.
+  `budget.lines`. Docs, lock files and generated files do not count. `bin/agentic growth` prints it, and `/check` reports it.
 - A session in a managed repo starts with a map of the definitions that exist.
 - A new definition whose name exists elsewhere blocks the turn end once. So
   does a removed definition that is still called.
@@ -244,9 +244,9 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
-| `skill-run` | after Skill, Agent, Bash, their failures, a file edit, compaction | Appends `ran /<skill>`, `spawned <type>`, `compacted`, `<stage> (session <id>)` after an edit that changes the `stage:` of a `TASK.md`, and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log; `ended-red` after 3 identical failing check runs. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. Every guard ask goes to the same file. |
+| `skill-run` | after Skill, Agent, Bash, their failures, a file edit, compaction | Appends `ran /<skill>`, `spawned <type>`, `compacted`, `<stage> (session <id>)` after an edit that changes the `stage:` of a `TASK.md`, `resumed (session <id>)` at the first edit of it by another session, and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log; `ended-red` after 3 identical failing check runs. At the stage `implementing`, writes the `go` record with the terms of the brief to `~/.agentic/records/`. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. Every guard ask goes to the same file. |
 | `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning, the topics and fact counts of the repo's kb and the nearest parent kb below `$HOME`, and the codebase map; after a compaction, the task's stage and last Log lines. |
-| `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump, new ad-hoc `.md` docs, debugger calls on added lines, files past the brief's `sized_files`, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage, or a failed `stop_check`. |
+| `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget and new ad-hoc `.md` docs in a session bound to a `/flow` task with a `go` record, a comment-share jump, debugger calls on added lines, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage, or a failed `stop_check`. |
 | `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
 | `permission-mode` | prompt submit | Adds the line `Permission mode: <mode>` to the context, so the `/flow` brief can show the mode. |
 

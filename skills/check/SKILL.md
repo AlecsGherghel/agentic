@@ -51,7 +51,7 @@ run `bin/agentic growth`, else `agentic growth` when it is on PATH, and report
 its line, which has this shape:
 
 ```
-Growth: code +A −R, tests +T −U, in N files (K new); budget W/B
+Growth: code +A −R, tests +T −U, [docs +D −E, ]in N files (K new); budget W/B
 ```
 
 W is code lines plus half the test lines. Add

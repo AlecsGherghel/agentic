@@ -889,7 +889,12 @@ GR="$SANDBOX/grow"; git init -q -b main "$GR"; mkdir -p "$GR/.agentic" "$GR/.doc
 # growth question as the only thing the hook can raise.
 python3 -c 'import os,sys,time; t=time.time()+3600; os.utime(sys.argv[1],(t,t))' "$GR/.docs/SESSION.md"
 gev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$GR" "$2" > "$SANDBOX/gr-$1-$2.json"; }
-gbase() { gev "$1" SessionStart; bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/gr-$1-SessionStart.json" >/dev/null; }
+# The task measures need a session that is bound to a task with a go record, so each session gets its own task.
+gbind() { local r="${2:-$GR}"; mkdir -p "$r/.docs/$1"
+  printf -- '---\nkey: %s\ntier: standard\nstage: implementing\nbranch: main\n%b---\n## Log\n' "$1" "${3:-}" > "$r/.docs/$1/TASK.md"
+  printf '{"session_id":"%s","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$1" "$r" "$r/.docs/$1/TASK.md" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+gstart() { gev "$1" SessionStart; bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/gr-$1-SessionStart.json" >/dev/null; }
+gbase() { gstart "$1"; gbind "$1"; }
 gstop() { gev "$1" Stop; bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/gr-$1-Stop.json"; }
 glines() { python3 -c "print('line\n'*$1)" > "$GR/$2"; }
 
@@ -922,12 +927,12 @@ gcompact g7; glines 398 big.py
 ck "a compacted start keeps the once-a-session flags" '! gstop g7 | grep -q "grew code"'
 rm "$GR/big.py"
 gbase g8; printf 'n\n' > "$GR/NOTES.md"; gcompact g8
-ck "work before a compaction is checked after it" 'gstop g8 | grep -q "New document file(s) since this session started: NOTES.md"'
+ck "work before a compaction is checked after it" 'gstop g8 | grep -q "New document file(s) in this task: NOTES.md"'
 rm "$GR/NOTES.md"
 GR2="$SANDBOX/grow2"; git init -q -b main "$GR2"; mkdir -p "$GR2/.agentic"; cp "$GR/.agentic/harness.yml" "$GR2/.agentic/"
 ( cd "$GR2" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
 gbase g9; glines 400 big.py; gstop g9 >/dev/null; rm "$GR/big.py"
-gcompact g9 "$GR2"; glines 400 "../grow2/big.py"
+gcompact g9 "$GR2"; gbind g9 "$GR2"; glines 400 "../grow2/big.py"
 ck "another repo does not inherit the flags" 'printf "{\"session_id\":\"g9\",\"cwd\":\"%s\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}" "$GR2" | bash "$REPO_ROOT/hooks/on-stop.sh" | grep -q "grew code"'
 gbase g10; glines 15 mid.py; gstop g10 > "$SANDBOX/g10-1.out"
 ck "growth past the budget asks once"     'grep -q "asks again only past 20 weighted lines" "$SANDBOX/g10-1.out"'
@@ -1014,11 +1019,11 @@ gbase c8; glines 400 big.py; gev c8 Stop
 ck "a failing measure keeps other nudges" 'bash "$SANDBOX/hk/on-stop.sh" < "$SANDBOX/gr-c8-Stop.json" | grep -q "over the 10-line budget"'
 rm "$GR/big.py"
 
-echo "== ad-hoc docs, debug lines and sized files at session end"
+echo "== ad-hoc docs and debug lines at session end"
 printf 'budget:\n  lines: 0\n' > "$GR/.agentic/harness.yml"
 gbase b1; printf 'n\n' > "$GR/NOTES.md"; printf 'r\n' > "$GR/README.md"; mkdir -p "$GR/docs" "$GR/.github" "$GR/tests"; printf 'g\n' > "$GR/docs/guide.md"
 for f in CLAUDE.md requirements.txt .github/PULL_REQUEST_TEMPLATE.md tests/fixture.md; do printf 'k\n' > "$GR/$f"; done
-ck "a new ad-hoc doc is flagged, project docs are not" 'gstop b1 | grep -q "New document file(s) since this session started: NOTES.md\. Delete them"'
+ck "a new ad-hoc doc is flagged, project docs are not" 'gstop b1 | grep -q "New document file(s) in this task: NOTES.md\. Delete them"'
 ck "and only once a session"              '[ -z "$(gstop b1)" ]'
 rm -rf "$GR/NOTES.md" "$GR/README.md" "$GR/docs" "$GR/CLAUDE.md" "$GR/requirements.txt" "$GR/.github" "$GR/tests"
 printf 'o\n' > "$GR/old.md"; gbase b2; : > "$GR/data.dat"
@@ -1039,17 +1044,75 @@ rm -f "$GR/scratch.py" "$GR/data.dat"
 gbase d2; printf 'x = 1\nprinted = x\n' > "$GR/clean.py"
 ck "code without debug statements is silent" '[ -z "$(gstop d2)" ]'
 rm -f "$GR/clean.py"
-mkdir -p "$GR/.docs/z"
-printf -- '---\nkey: z\ntier: standard\nstage: implementing\nbranch: main\nsized_files: 2\n---\n## Log\n' > "$GR/.docs/z/TASK.md"
-gbase z1; for i in 1 2 3 4 5; do glines 1 "f$i.py"; done
-ck "files within the sized limit are silent" '[ -z "$(gstop z1)" ]'
-glines 1 f6.py
-ck "files past the sized limit are flagged" 'gstop z1 | grep -q "6 files changed since this session started, against 2 sized at the brief (the limit is 5)"'
-ck "and only once a session"              '[ -z "$(gstop z1)" ]'
-rm -rf "$GR"/f[1-6].py "$GR/.docs/z"
-gbase z2; for i in 1 2 3 4 5 6; do glines 1 "f$i.py"; done
-ck "no sized_files, no sized check"       '[ -z "$(gstop z2)" ]'
-rm -f "$GR"/f[1-6].py
+
+echo "== task terms, task base and session binding"
+GREC="$SANDBOX/.agentic/records/$(cd -P "$GR" && pwd | tr / %).jsonl"
+grec() { python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; r=[x for x in r if x["key"]==sys.argv[2]]; print(r[int(sys.argv[3])].get(sys.argv[4], "MISSING"))' "$GREC" "$1" "$2" "$3"; }
+gcommit() { ( cd "$GR" && git add -A -- "$1" && git -c user.email=t@t -c user.name=t commit -qm "$1" ) >/dev/null 2>&1; }
+gedit() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$1" "$GR" "$GR/.docs/$2/TASK.md" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+gsetstage() { python3 -c 'import re,sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(re.sub(r"(?m)^stage: .*$", "stage: "+sys.argv[2], s, 1))' "$GR/.docs/$1/TASK.md" "$2"; }
+printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
+T0="$(git -C "$GR" rev-parse HEAD)"; gstart t1; gstart t2
+gbind t1 "$GR" 'scope: src/ lib/*.py\ndeps: left-pad\nbudget: 50\nwaive: tests\nrisk: hooks ci\ngo: push pr\n'
+ck "the go writes one go record"          '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 1 ] && [ "$(grec t1 0 kind)" = go ]'
+ck "the go record holds the session, the branch and the base" '[ "$(grec t1 0 session)" = t1 ] && [ "$(grec t1 0 branch)" = main ] && [ "$(grec t1 0 base)" = "$T0" ]'
+ck "the go record holds the terms of the brief" '[ "$(grec t1 0 scope)" = "src/ lib/*.py" ] && [ "$(grec t1 0 deps)" = left-pad ] && [ "$(grec t1 0 budget)" = 50 ] && [ "$(grec t1 0 waive)" = tests ] && [ "$(grec t1 0 go)" = "push pr" ]'
+ck "the go record holds the declared risk areas" '[ "$(grec t1 0 risk)" = "hooks ci" ]'
+ck "the go record has a time"             'grec t1 0 ts | grep -Eq "^[0-9T:-]+Z$"'
+gedit t1 t1
+ck "an edit with no stage change writes no go record" '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 1 ]'
+glines 20 mid.py
+ck "the budget of the go record outranks the project budget" '[ -z "$(gstop t1)" ]'
+glines 60 mid.py
+ck "growth past the budget of the go record blocks" 'gstop t1 | grep -q "in this task: 61 weighted lines over the 50-line budget"'
+glines 61 mid.py
+ck "a second session on the branch gets no measure" '[ -z "$(gstop t2)" ]'
+ck "a session with no Log line is not bound" '[ -z "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; task_for_session \"\$2\" t2" _ "$REPO_ROOT" "$GR")" ]'
+ck "a session with a Log line is bound"   '[ "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; task_for_session \"\$2\" t1" _ "$REPO_ROOT" "$GR")" = "$GR/.docs/t1/TASK.md" ]'
+ck "no session id binds no task"          '[ -z "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; task_for_session \"\$2\" \"\"" _ "$REPO_ROOT" "$GR")" ]'
+gedit t2 t1
+ck "the first edit of TASK.md by a new session writes the resumed line" 'tail -1 "$GR/.docs/t1/TASK.md" | grep -Eq "^- [0-9T:-]+Z resumed \(session t2\)$"'
+gedit t2 t1
+ck "and only one resumed line"            '[ "$(grep -c "resumed (session t2)" "$GR/.docs/t1/TASK.md")" = 1 ]'
+ck "a resumed line writes no go record"   '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 1 ]'
+glines 62 mid.py
+ck "the resumed session gets the measure" 'gstop t2 | grep -q "over the 50-line budget"'
+gcommit mid.py; gsetstage t1 committed; gedit t1 t1; gsetstage t1 implementing; gedit t1 t1
+ck "a later go writes a second go record" '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 2 ]'
+ck "and it keeps the first base"          '[ "$(grec t1 1 base)" = "$T0" ] && [ "$(git -C "$GR" rev-parse HEAD)" != "$T0" ]'
+gsetstage t1 merged; gedit t1 t1
+gstart t3
+glines 40 other.py; gcommit other.py; gbind t3; glines 5 small.py
+ck "a commit of another session does not count" '[ -z "$(gstop t3)" ]'
+glines 11 small.py
+ck "growth counts from the task base"     'gstop t3 | grep -q "grew code +12 −0, tests +0 −0 across 1 file(s) (1 new) in this task"'
+rm -f "$GR/small.py"; gsetstage t3 merged
+gbase t4; mkdir -p "$GR/.docs/t5"
+printf -- '---\nkey: t5\ntier: quick\nstage: implementing\nbranch: main\n---\n## Log\n- t implementing (session t5)\n' > "$GR/.docs/t5/TASK.md"
+gstart t5
+glines 400 big.py; printf 'n\n' > "$GR/NOTES.md"
+ck "no go record gives no signal"         '[ -z "$(gstop t5)" ]'
+ck "the same tree blocks the session with a go record" 'gstop t4 | grep -q "over the 10-line budget"'
+rm -rf "$GR/big.py" "$GR/NOTES.md" "$GR/.docs/t5"; gsetstage t4 merged
+git -C "$GR" switch -q -c feat/tb; gstart t6; mkdir -p "$GR/.docs/t6"
+printf -- '---\nkey: t6\ntier: quick\nstage: implementing\nbranch: feat/tb\n---\n## Log\n' > "$GR/.docs/t6/TASK.md"
+glines 8 one.py; gcommit one.py; gedit t6 t6; glines 8 two.py
+ck "on a task branch the base is the merge base" 'gstop t6 | grep -q "grew code +18 −0"'
+git -C "$GR" switch -q main; git -C "$GR" branch -q -D feat/tb; rm -rf "$GR/two.py" "$GR/.docs/t6"
+gbase t7; git -C "$GR" checkout -q --orphan lost; gcommit a.txt; git -C "$GR" branch -q -M lost main 2>/dev/null
+glines 400 big.py
+ck "a base that HEAD does not hold gives no signal" '[ -z "$(gstop t7)" ]'
+rm -f "$GR/big.py"; gsetstage t7 merged
+
+GD="$SANDBOX/growdocs"; git init -q -b main "$GD"; mkdir -p "$GD/.agentic" "$GD/agents"
+( cd "$GD" && echo x > a.py && git add a.py && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+for f in README.md notes.txt guide.rst LICENSE package-lock.json; do python3 -c "print('line\n'*30, end='')" > "$GD/$f"; done
+printf 'x = 1\ny = 2\n' > "$GD/agents/tool.py"
+ck "a README and a lock file do not count" '[ "$(python3 "$REPO_ROOT/hooks/_growth.py" "$GD")" = "Growth: code +2 −0, tests +0 −0, docs +120 −0, in 1 files (1 new); budget 2/300" ]'
+( cd "$GD" && git add -A && git -c user.email=t@t -c user.name=t commit -qm docs ) >/dev/null 2>&1
+BD="$(git -C "$GD" rev-parse HEAD~1)"; printf 'more\n' >> "$GD/README.md"; printf 'more\n' >> "$GD/package-lock.json"; git -C "$GD" rm -q notes.txt
+ck "tracked docs and lock files do not count either" '[ "$(python3 "$REPO_ROOT/hooks/_growth.py" "$GD" "$BD")" = "Growth: code +2 −0, tests +0 −0, docs +91 −0, in 1 files (0 new); budget 2/300" ]'
+ck "a change with no docs prints no docs part" '! python3 "$REPO_ROOT/hooks/_growth.py" "$GW" | grep -q docs'
 
 echo "== /flow task state"
 FX="$SANDBOX/flow"; git init -q -b main "$FX"
@@ -1155,7 +1218,8 @@ fstage implementing '## Log\n- t sized (session sr)\n- t ran /check\n'
 fedit MultiEdit "$ST"
 ck "a stage change is logged with the session" 'tail -1 "$ST" | grep -Eq "^- [0-9T:-]+Z implementing \(session sr\)$"'
 fstage implementing '## Log\n- t implementing — go (session old)\n- t implement — fix round 1: x\n'
-ck "a stage line in the old form counts"   'B="$(shasum < "$ST")"; fedit Edit "$ST"; [ "$B" = "$(shasum < "$ST")" ]'
+ck "a stage line in the old form counts"   'fedit Edit "$ST"; [ "$(grep -c "^- [^ ]* implementing" "$ST")" = 1 ]'
+ck "and the new session gets a resumed line" 'tail -1 "$ST" | grep -Eq "^- [0-9T:-]+Z resumed \(session sr\)$"'
 fstage doing '## Log\n'
 ck "an unknown stage adds no line"         'B="$(shasum < "$ST")"; fedit Edit "$ST"; [ "$B" = "$(shasum < "$ST")" ]'
 printf -- '---\nstage: sized\n---\n' > "$FX/TASK.md"

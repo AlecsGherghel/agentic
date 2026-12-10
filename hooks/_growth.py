@@ -1,7 +1,19 @@
-import os, re, sys
+import fnmatch, os, re, sys
 
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
-from _defs import git, is_test, ours
+from _defs import git, is_skipped, is_test, ours
+
+DOC_NAMES = ("README*", "CHANGELOG*", "CHANGES*", "LICENSE*", "CONTRIBUTING*", "CODE_OF_CONDUCT*", "SECURITY*",
+             "SKILL.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md")
+DOC_EXT = (".md", ".txt", ".rst")
+
+
+def kind_of(rel):
+    if ours(rel) or is_skipped(rel):
+        return None
+    if rel.lower().endswith(DOC_EXT) or any(fnmatch.fnmatchcase(rel.rsplit("/", 1)[-1], g) for g in DOC_NAMES):
+        return "docs"
+    return "test" if is_test(rel) else "code"
 
 
 # A merge since base brought in lines nobody wrote here, so its share comes off
@@ -46,20 +58,22 @@ def merged_in(root, base):
 
 
 def measure(root, base):
-    m = dict.fromkeys(("code_added", "code_removed", "test_added", "test_removed", "files", "new_files"), 0)
+    m = dict.fromkeys(("code_added", "code_removed", "test_added", "test_removed", "docs_added", "docs_removed",
+                       "files", "new_files"), 0)
     merged = merged_in(root, base)
     for line in git(root, "diff", "--numstat", base, "--").stdout.splitlines():
         cols = line.split("\t", 2)
-        if len(cols) < 3 or not cols[0].isdigit() or ours(cols[2]):
+        kind = kind_of(cols[2]) if len(cols) == 3 and cols[0].isdigit() else None
+        if not kind:
             continue
-        kind = "test" if is_test(cols[2]) else "code"
         add, rem = merged.get(cols[2], (0, 0))
         add, rem = max(int(cols[0]) - add, 0), max(int(cols[1] or 0) - rem, 0)
         if cols[2] in merged and not (add or rem):
             continue
-        m[kind + "_added"] += add; m[kind + "_removed"] += rem; m["files"] += 1
+        m[kind + "_added"] += add; m[kind + "_removed"] += rem; m["files"] += kind != "docs"
     for rel in git(root, "ls-files", "--others", "--exclude-standard").stdout.splitlines():
-        if ours(rel):
+        kind = kind_of(rel)
+        if not kind:
             continue
         try:
             with open(os.path.join(root, rel), "rb") as f:
@@ -68,9 +82,8 @@ def measure(root, base):
             continue
         if b"\0" in blob:
             continue
-        kind = "test" if is_test(rel) else "code"
         m[kind + "_added"] += blob.count(b"\n") + (1 if blob and not blob.endswith(b"\n") else 0)
-        m["files"] += 1; m["new_files"] += 1
+        m["files"] += kind != "docs"; m["new_files"] += kind != "docs"
     return m
 
 
@@ -94,7 +107,8 @@ def weighted(m):
 
 
 def line(m, budget):
-    return (f"Growth: code +{m['code_added']} −{m['code_removed']}, tests +{m['test_added']} −{m['test_removed']}, "
+    docs = f"docs +{m['docs_added']} −{m['docs_removed']}, " if m["docs_added"] or m["docs_removed"] else ""
+    return (f"Growth: code +{m['code_added']} −{m['code_removed']}, tests +{m['test_added']} −{m['test_removed']}, {docs}"
             f"in {m['files']} files ({m['new_files']} new); budget {weighted(m)}/{budget or 'off'}")
 
 

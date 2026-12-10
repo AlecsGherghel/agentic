@@ -17,7 +17,18 @@ case "$TOOL" in Edit|Write|MultiEdit)
   case " $FLOW_STAGES " in *" ${STAGE:-none} "*) ;; *) exit 0 ;; esac
   grep -q '^## Log' "$F" || append "$F" "## Log"
   LAST="$(awk -v s=" $FLOW_STAGES " '/^## Log/ { L = 1; next } L && /^- / && index(s, " " $3 " ") { v = $3 } END { print v }' "$F")"
-  [ "$LAST" = "$STAGE" ] || append "$F" "- $(date -u +%Y-%m-%dT%H:%M:%SZ) $STAGE${HOOK_SESSION:+ (session $HOOK_SESSION)}"
+  NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if [ "$LAST" != "$STAGE" ]; then
+    append "$F" "- $NOW $STAGE${HOOK_SESSION:+ (session $HOOK_SESSION)}"
+    # The go freezes the terms here: a later edit of TASK.md changes no gate.
+    if [ "$STAGE" = implementing ]; then
+      python3 "$HOOK_DIR/_records.py" go "${F%/.docs/*}" "$(tfield key "$F")" "$HOOK_SESSION" "$(tfield branch "$F")" \
+        "$(tfield scope "$F")" "$(tfield deps "$F")" "$(tfield budget "$F")" "$(tfield waive "$F")" "$(tfield go "$F")" \
+        "$(tfield risk "$F")" >/dev/null 2>&1 || true
+    fi
+  elif [ -n "$HOOK_SESSION" ] && ! session_in_log "$F" "$HOOK_SESSION"; then
+    append "$F" "- $NOW resumed (session $HOOK_SESSION)"
+  fi
   exit 0 ;;
 esac
 

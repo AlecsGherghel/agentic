@@ -74,6 +74,8 @@ the brief. Then **end the turn**. The brief carries this content, in this order:
 ASK: say go, or change the brief
 ## /flow brief — <KEY>
 Tier: <quick|standard|steps> — <one sentence: why>
+Risk: <each risk area that the task touches, with one reason | none>
+Terms: scope <paths>; budget <weighted lines>; deps <new dependencies | none>; waive <tests | none>
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
 Plan: <3 to 6 short lines, or "no plan docs: quick tier">
 Tracks: <one line for each track: TRACK → main session | implementer on <model>, files it owns>   (standard/steps)
@@ -91,6 +93,8 @@ The quick brief carries this content, in this order, one line each:
 ```
 ASK: say go, or change the brief
 ## /flow brief — <KEY> · quick — <the change, in one line> (<files>; branch <branch>; key <commit key|none>)
+Risk: <each risk area that the task touches, with one reason | none>
+Terms: scope <paths>; budget <weighted lines>; deps <new dependencies | none>; waive <tests | none>
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
 Stages: <the stages that will run>. Skipped: <stage — why>. Config: <harness.yml|defaults>.
 Gates: push <mode>, pr <mode>, comment <mode>
@@ -130,7 +134,11 @@ branch: <branch>
 pr: null
 parent: null
 step: null
-sized_files: <N>
+scope: <paths>
+deps: <names>
+budget: <N>
+waive: <tests>
+risk: <areas>
 go: <actions>
 updated_at: <ISO>
 ---
@@ -138,7 +146,16 @@ updated_at: <ISO>
 ```
 
 - The file holds plain values and no inline comments. `go:` holds action names, separated by
-  spaces. `sized_files` is the scout's file count. Omit that key when you skip the scout.
+  spaces.
+- `scope`, `deps`, `budget`, `waive` and `risk` are the terms of the brief, each a line of words
+  with spaces between them. Omit a key that has no value. A `scope` word is a path or a glob,
+  and a word that ends in `/` is a folder. `budget` is a number of weighted lines.
+- `risk` holds each area that the task touches: `auth`, `money`, `data`, `hooks`, `ci`, `infra`,
+  `agent`, `deps`. An area that the brief leaves out costs one ask at the push.
+- In Claude, a hook freezes the terms when `stage:` becomes `implementing`. Write them before
+  that edit. The task base is the merge base on a task branch, or the commit of that moment on
+  the default branch. A later change of them changes no
+  gate: new terms need a new brief and a new go.
 - `updated_at` is `date -u +%Y-%m-%dT%H:%M:%SZ` at that moment.
 - Set `stage:` when its condition becomes true, and set `updated_at:` with it. Use Edit, because
   the hook logs the change only then. Read the file again first, because the hooks append to

@@ -87,18 +87,27 @@ tfield() {
 # shellcheck disable=SC2034  # read by the hooks that source this file
 FLOW_STAGES="sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned"
 
+session_in_log() {
+  awk -v s="(session $2)" '/^## Log/ { L = 1; next } L && /^- / && substr($0, length($0) - length(s) + 1) == s { f = 1 }
+    END { exit !f }' "$1" 2>/dev/null
+}
+
 # A goal (tier: steps) never wins: its step's TASK.md owns the branch. A
-# TASK.md with no stage: is not open.
+# TASK.md with no stage: is not open. With a session id, only a task that the session is bound to.
 task_for_branch() {
   local branch f
   branch="$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ -n "$branch" ] || return 0
   while IFS= read -r f; do
     [ "$(tfield tier "$f")" = steps ] && continue
     case "$(tfield stage "$f")" in ''|merged|abandoned) continue ;; esac
-    [ "$(tfield branch "$f")" = "$branch" ] && { printf '%s\n' "$f"; return 0; }
+    [ "$(tfield branch "$f")" = "$branch" ] || continue
+    [ -z "${2:-}" ] || session_in_log "$f" "$2" || continue
+    printf '%s\n' "$f"; return 0
   done < <(ls -t "$1"/.docs/*/TASK.md 2>/dev/null)
   return 0
 }
+
+task_for_session() { [ -z "$2" ] || task_for_branch "$1" "$2"; }
 
 # The name must match trustedPath() in lib/projects.mjs: the physical root, each / as %.
 harness_file() {

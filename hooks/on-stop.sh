@@ -90,6 +90,7 @@ Fix it, or say you are leaving it red on purpose — this will not ask again."
 fi
 
 LEAD=""; MIDRUN=""; UPDATED=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
+BOUND="$([ -n "$ROOT" ] && task_for_session "$ROOT" "$HOOK_SESSION")"; BKEY="$([ -n "$BOUND" ] && tfield key "$BOUND")"
 if [ -n "$TASK" ]; then
   KEY="$(tfield key "$TASK")"; STAGE="$(tfield stage "$TASK")"; UPDATED="$(tfield updated_at "$TASK")"
   LEAD="Task $KEY is at stage $STAGE ($(tfield tier "$TASK") tier). "
@@ -108,15 +109,14 @@ fi
 STOP_SIG=""
 NOTE=""; [ -e "$ROOT/.docs/SESSION.md" ] && NOTE=1
 HYSTAT="$(for f in "$HY" "$HF"; do stat -c '%s %Y' "$f" 2>/dev/null || stat -f '%z %m' "$f" 2>/dev/null; done)"
-[ -n "$SIG" ] && STOP_SIG="$(printf '%s\n%s\n%s %s %s\n%s\n' "$SIG" "$ROOT" "$MIDRUN" "$UPDATED" "$NOTE" "$HYSTAT" | $SHA | cut -d' ' -f1)"
+[ -n "$SIG" ] && STOP_SIG="$(printf '%s\n%s\n%s %s %s %s\n%s\n' "$SIG" "$ROOT" "$MIDRUN" "$UPDATED" "$NOTE" "$BKEY" "$HYSTAT" | $SHA | cut -d' ' -f1)"
 [ -z "$NOTICE" ] && [ -n "$STOP_SIG" ] && grep -qF "\"last_stop_sig\": \"$STOP_SIG\"" "$BASE" 2>/dev/null && exit 0
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-SIZED="$([ -n "$TASK" ] && tfield sized_files "$TASK")"
-REASON="$(python3 -I - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" "$SIZED" <<'PY' 2>/dev/null
+REASON="$(python3 -I - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" "$BKEY" <<'PY' 2>/dev/null
 import datetime, json, os, subprocess, sys
-p, lead, midrun, updated, hook_dir, sig, sig_root, sized = sys.argv[1:9]
+p, lead, midrun, updated, hook_dir, sig, sig_root, key = sys.argv[1:9]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -133,6 +133,13 @@ try:
     import _defs, _growth
 except Exception:
     _defs = _growth = None
+# The task measures count from the task base, and only for a session that is bound to the task.
+# No go record, or an unknown base, gives no measure.
+try:
+    import _records
+    tbase, tbudget = (key and _records.task_base(root, key)) or ("", "")
+except Exception:
+    tbase = tbudget = ""
 parts, save = [], False
 
 def git(*a):
@@ -170,11 +177,10 @@ if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").r
     if save: _atomic.write_json(p, b, ensure_ascii=False)
     raise SystemExit
 
-m = None
-if comparable and _growth:
-    try: m = _growth.measure(root, base)
+if tbase and _growth:
+    try: m = _growth.measure(root, tbase)
     except Exception: m = None
-    try: budget = _growth.budget(root)
+    try: budget = (int(tbudget) or None) if tbudget.isdigit() else _growth.budget(root)
     except Exception: budget = None
     # growth_flagged counts the doubled thresholds crossed (budget, 2x, 4x, ...); an
     # older session file holds True, which compares as 1.
@@ -183,7 +189,7 @@ if comparable and _growth:
         level += 1; nxt *= 2
     if level > int(b.get("growth_flagged") or 0):
         b["growth_flagged"] = level; save = True
-        parts.append("{} grew code +{} −{}, tests +{} −{} across {} file(s) ({} new) since this session started: "
+        parts.append("{} grew code +{} −{}, tests +{} −{} across {} file(s) ({} new) in this task: "
                      "{} weighted lines over the {}-line budget (tests count half). Say whether that size is "
                      "needed, or name what could come out — the lean pass in /review finds specifics. This asks "
                      "again only past {} weighted lines.".format(os.path.basename(root), m["code_added"],
@@ -195,12 +201,12 @@ try:
     import _bloat
 except Exception:
     _bloat = None
-if _bloat and not b.get("docs_flagged"):
-    try: docs = _bloat.new_docs(root, base if comparable else "", b.get("dirty") or "")
+if _bloat and tbase and not b.get("docs_flagged"):
+    try: docs = _bloat.new_docs(root, tbase, b.get("dirty") or "")
     except Exception: docs = []
     if docs:
         b["docs_flagged"] = True; save = True
-        parts.append("New document file(s) since this session started: " + ", ".join(docs[:10]) +
+        parts.append("New document file(s) in this task: " + ", ".join(docs[:10]) +
                      ". Delete them, or say why they belong in the repo. This will not ask again.")
 if _bloat and not b.get("debug_flagged"):
     try: hits = _bloat.debug_lines(root, b.get("dirty") or "")
@@ -210,13 +216,6 @@ if _bloat and not b.get("debug_flagged"):
         parts.append("Debug statements on added lines: " + ", ".join(hits[:10]) +
                      (f" and {len(hits) - 10} more" if len(hits) > 10 else "") +
                      ". Remove them, or say why each one stays. This will not ask again.")
-if _bloat and m and sized.isdigit() and not b.get("sized_flagged"):
-    n_files, limit = m["files"], _bloat.sized_limit(int(sized))
-    if n_files > limit:
-        b["sized_flagged"] = True; save = True
-        parts.append(f"{n_files} files changed since this session started, against {sized} sized at the brief "
-                     f"(the limit is {limit}). Say why the change grew, or split off what "
-                     "does not belong to this task. This will not ask again.")
 
 if not b.get("comments_flagged"):
     try:
