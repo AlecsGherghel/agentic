@@ -46,7 +46,7 @@ flowchart TD
   start(["/flow 'the change'"]) --> plan["size, then plan<br/>/workon, when the change needs a plan"]
   plan --> brief{{"BRIEF<br/>you say go"}}
   brief --> gask[/"guard-ask<br/>no question until the report"/]
-  gask --> impl["implement<br/>here, or one implementer per track"]
+  gask --> impl["implement<br/>here, or an implementer for a track"]
   impl --> check["check<br/>/check"]
   check --> review["review<br/>reviewer subagent"]
   review --> ggit[/"guard-git<br/>a check and a review ran,<br/>no open Blocking finding"/]
@@ -77,7 +77,8 @@ flowchart TD
 - **Red check.** `/check` tries to fix a failure three times. A check that is
   still red goes to the report, and the report proposes nothing to send.
 - **Open Blocking finding, sync conflict.** Same as a red check.
-- **Blocked track.** `/flow` starts it one more time on the stronger model.
+- **Blocked track.** `/flow` does the blocked part itself, or starts it one more
+  time on a stronger model.
   A track that is blocked again becomes an open item. The other tracks
   continue.
 - **Small change.** The quick tier writes no plan and edits in the main
@@ -136,13 +137,14 @@ same rules, and each outbound action waits for the report.
 | Send it | `commit`, `sync-branch`, `create-pr`, `watch` |
 | Keep the context | `init-context`, `handoff`, `kb-tend` |
 
-**Subagents.** All three default to `sonnet`. `/flow` moves a high-complexity
-track or a risk area to `opus`.
+**Subagents.** All three default to `sonnet`. `/flow` selects a stronger model
+for a high-complexity track or a risk area. A subagent is optional, but the
+reviewer is not: the writer of a diff never reviews it.
 
 | Agent | Job | Limit |
 |---|---|---|
 | `reviewer` | Reviews a diff, a branch or a PR. It holds the only copy of the review method. | Read-only. |
-| `implementer` | Does one track of a plan. | Never checks, reviews, commits or asks. |
+| `implementer` | Does one track of a plan and runs the checks on its own work. | Never reviews, commits or asks. |
 | `investigator` | Runs logs, metrics and trace queries. It reports measured facts and the queries that worked. | Read-only. Never infers a cause. |
 
 **Conventions.** `context/AGENTS.md` loads into every tool. It holds the commit

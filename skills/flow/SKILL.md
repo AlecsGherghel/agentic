@@ -17,17 +17,21 @@ the current branch as `branch:`. Then offer to resume that task.
 ## 1. Read the project
 
 Read `.agentic/harness.yml` (`flow:`, `check:`), `.agentic/context.md` and
-`.agentic/create-pr.local.yml`. `flow:` merges over these defaults, field by field. Without
+`.agentic/create-pr.local.yml`. `flow:` merges over this default, field by field. Without
 `flow:`, the brief says "config: defaults":
 ```yaml
 flow:
-  tracks: [BE, FE, INFRA, QA]
-  models: { implementer: sonnet, implementer_high: opus, reviewer: sonnet, reviewer_high: opus, scout: haiku }
   stages: [implement, check, review, commit, sync, pr, ci, comments, merge]
 ```
 
-A model that the Agent tool rejects → the default of that role, plus an Open item. `<remote>` is
-`create-pr.local.yml`'s `remote`, else `origin`.
+`flow.tracks` and `flow.models` have no default. When the project sets one, use it: the project
+knows its own parts and its own budget. The keys of `flow.models` are `implementer`,
+`implementer_high` (for `complexity: high`), `reviewer`, `reviewer_high` (for a risk area) and
+`scout`. Otherwise you select the tracks (section 4) and the model
+of each subagent (section 7).
+
+A model that the Agent tool rejects → the model of the agent's definition, plus an Open item.
+`<remote>` is `create-pr.local.yml`'s `remote`, else `origin`.
 
 Read the gate modes of `push`, `pr` and `comment`. Use the `gates:` line of
 `bin/agentic doctor --projects`, else the `gates:` block of `.agentic/harness.yml`. A mode is
@@ -47,18 +51,22 @@ Ask these questions now, so that they come at the front gate:
 - `pr` will run without `create-pr.local.yml` → ask the Configure questions of
   `/create-pr --reconfigure` now.
 
-No `Agent` tool (Codex) → the tracks run in turn here, through `/implement` in flow mode.
+No `Agent` tool (Codex) → every track runs here, in turn, through `/implement` in flow mode.
 
 ## 3. Size the task
 
-Spawn the built-in `Explore` agent with `model: <flow.models.scout>` over the areas that the task
-names. It reports these items:
+The brief needs these items, because they set the tier and the `files:` of each track:
 - the files that the task will likely touch, and a rough line count
 - new dependencies
 - the dependents of anything that the task deletes or renames
 - any design choice
 
-Its result, or a declared skip, is the brief's `Sized:` line.
+Find them yourself when a few reads and greps are enough. A small task needs no scout. Spawn the
+built-in `Explore` agent as a scout when the search is wide, for example many folders or the
+importers of a moved file. The scout keeps the file dumps out of your context, but its summary
+can drop detail. Read each file again before you edit it.
+
+The result is the brief's `Sized:` line. It says who sized the task.
 - **quick**: one concern, no design choice, under ~5 files and ~150 lines, no new dependency.
 - **steps**: more work than one PR holds (an epic, step tickets, a free-text goal too big for
   one PR). The scout maps the importers of every file that a step deletes or moves. That map
@@ -73,8 +81,12 @@ Put in the brief each question that step 2 would ask.
 Run `/workon $ARGUMENTS`. Propose `KEY` as its slug. Use the key that `/workon` settles on. Its
 questions are part of the front gate.
 
+A track is a part of the work that one writer can do with its own context: its files, its
+contracts and its tests. A layer name is not a reason for a track. One track is correct when
+the parts share their context. `flow.tracks`, when set, gives the names.
+
 `/workon` does these things:
-- It writes `files:` and `complexity:` in each HANDOVER, from `flow.tracks`.
+- It writes `files:` and `complexity:` in each HANDOVER.
 - It launches nothing.
 - For steps (epic mode, also from free text), it writes one `.docs/<STEP_KEY>/` for each
   step. A step without a ticket uses `<KEY>-step-<N>`.
@@ -93,7 +105,7 @@ ASK: say go, or change the brief
 Tier: <quick|standard|steps> — <one sentence: why>
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
 Plan: <3 to 6 short lines, or "no plan docs: quick tier">
-Tracks: <one line for each track: TRACK → model, files it owns>   (standard/steps)
+Tracks: <one line for each track: TRACK → main session | implementer on <model>, files it owns>   (standard/steps)
 Steps: <N steps, one PR each. This run does step K: <key> — why>   (steps)
 Stages: <the stages that will run>
 Skipped: <stage — why, for example no remote>
@@ -184,11 +196,12 @@ text is not a real session id, leave the suffix out.
 ## 6. The middle rule
 
 From the yes to the report, these rules apply:
-- Ask no questions.
-- Do not weaken tests.
-- Do not edit settings or permissions.
+- Ask no questions. The user approved the brief so that the run needs no person.
+- Do not weaken tests. A weaker test hides the failure that it was written to find.
+- Do not edit settings or permissions. They are the user's limits on this run.
 - Send only what a gate mode of `task` or `off` covers. The hooks decide.
-- Never answer a hook ask for the user. That action waits for the end gate.
+- Never answer a hook ask for the user. That action waits for the end gate, because an ask
+  is a decision that the user kept.
 - A question from a skill or a subagent takes the plan's default, or it becomes an Open item.
 
 In Claude, hooks enforce these rules:
@@ -215,49 +228,63 @@ Walk `flow.stages` in order, without the skipped stages, up to the proposal of `
 `comments` and `merge` belong to re-entry. Each stage ends with one line. Print that line and
 log it as `- <ISO> step K/N <stage> — <result> (session <id>)`. K/N counts the stages of this run
 (`step 3/6 check — pass`).
-- `implement`, quick: edit here. Make the smallest change. Add tests for new branch logic.
+- `implement`, quick: edit here, in the main session, with no implementer. Make the smallest
+  change. Add tests for new branch logic.
   Past the quick limits, or at a design choice → finish what is safe. Add the Open item
   "continue as standard via /workon".
 - `implement`, standard: a `.docs/<KEY>/HANDOVER_*.md` track is ready when it is not `done` and
-  every `depends_on` is `done`.
-  - Spawn one `implementer` for each ready track **in a single message**, in the same tree.
-  - Use `model: flow.models.implementer_high` for `complexity: high` with a `complexity_reason:`
-    set. Else use `flow.models.implementer`.
-  - When it uses implementer_high, log `- <ISO> implement — <TRACK> on <model>: <complexity_reason>`.
-  - The prompt is the HANDOVER path plus "flow mode: edit and write tests
-    only; never ask; blocked with blocked_reason instead".
-  - Tracks with overlapping `files:` go in separate rounds. After each round, read the
-    HANDOVERs again. Spawn the tracks that are now ready.
-  - A track on `implementer` can come back blocked for a reason other than a missing
-    dependency. Spawn it again, once, on `flow.models.implementer_high`.
-  - Give it the same HANDOVER and "escalation:
-    narrow to the blocked part; never ask".
-  - The driver logs `- <ISO> implement — escalated <TRACK>
-    to <model>`. The driver never edits the track's HANDOVER.
-  - Do at most one escalation for each track in each run.
+  every `depends_on` is `done`. You select who does each track:
+  - Do a track here when you already hold its context, or when the tracks depend on each
+    other. A handover to a subagent costs a brief and a summary, and each of them can drop detail.
+  - Spawn an `implementer` when a track is large and its HANDOVER is enough to do it. Its
+    work then stays out of your context.
+  - Spawn one `implementer` for each ready track **in a single message** when two or more
+    tracks are independent. They run at the same time, in the same tree.
+  - Two writers never own the same file, because the second write removes the first. Tracks
+    with overlapping `files:` go in separate rounds. After each round, read the HANDOVERs
+    again. Start the tracks that are now ready.
+  - Select the `model` of each subagent from `haiku`, `sonnet`, `opus` and `fable`. The build
+    accepts only these. Give no `model` to use the default of the agent's definition, which
+    fits most tracks. Use a stronger model where an error costs most: `complexity: high`, a
+    guard, auth, money, a migration, concurrency. Use a cheaper model for a map of the code.
+  - For a model that is not the default, log `- <ISO> implement — <TRACK> on <model>: <reason>`.
+  - The prompt is the HANDOVER path plus "flow mode: edit, write tests and run the checks;
+    never ask; blocked with blocked_reason instead".
+  - The implementer runs `test.one`, `check.quick` and `check.full` on its own work. The
+    `check` stage still runs after it, because the writer of a change does not judge it.
+  - The commit gate cannot tell who ran a check, so an implementer's run also counts there.
+    Always run the `check` stage yourself after the last track returns.
+  - A track can come back blocked for a reason other than a missing dependency. Do the
+    blocked part here, or spawn it again, once, on a stronger model with the same HANDOVER
+    and "escalation: narrow to the blocked part; never ask".
+  - For an escalation, log `- <ISO> implement — escalated <TRACK> to <model>`. The driver
+    never edits the HANDOVER of a track that an implementer owns.
+  - Do at most one escalation for each track in each run, so a run always ends.
   - Blocked tracks (again, after escalation) and the tracks that wait on them are Open items,
     with the reason.
   - The final message of each subagent is its deliverable. Wait for the result of every spawned
-    agent before you continue.
-  - Never end the turn on "waiting". A subagent never spawns subagents.
+    agent before you continue. Read the diff, because the message is a claim.
+  - Never end the turn on "waiting". A subagent never spawns subagents, because you cannot
+    follow them.
 - `check`: run `/check`. Pass → `stage: checked`. Still red → record the command and a real
   output excerpt. Go to the end gate.
 - `review`, on every tier: the driver never reviews a diff that it wrote while it can spawn a
-  reviewer. Without the `Agent` tool (Codex), `/review` follows the reviewer method itself.
+  reviewer. This is mandatory, because the writer of a diff does not see its own errors.
+  Without the `Agent` tool (Codex), `/review` follows the reviewer method itself.
   - Run `/review` on the branch diff. It writes `.docs/<KEY>/REVIEW.md` and prints one line.
     Print that line as the stage line. Read the findings from REVIEW.md.
   - Apply comment-only Lean findings in place. These are docstrings, comments that restate the
     code, banners and narration.
   - Send Blocking and should-fix findings back as a fix round.
     Log `- <ISO> implement — fix round R: <findings, one line>`.
-  - Standard spawns the `implementer` whose track's `files:` cover the finding.
-    Its prompt is its HANDOVER path and "fix round:
-    findings n, m in .docs/<KEY>/REVIEW.md; edit only your files; never edit REVIEW.md; never ask".
-  - The driver fixes findings in files that no track owns. It also fixes every finding on the
-    quick tier and in the more-work pass.
+  - A finding goes to the writer of the track whose `files:` cover it. For an `implementer`,
+    the prompt is its HANDOVER path and "fix round: findings n, m in .docs/<KEY>/REVIEW.md;
+    edit only your files; never edit REVIEW.md; never ask".
+  - The driver fixes findings in its own tracks and in files that no track owns. It also
+    fixes every finding on the quick tier and in the more-work pass.
   - Then run `/check` and `/review` again. `/review` reads REVIEW.md again and marks each
     finding `resolved` or `open`.
-  - Do two fix rounds at most in each pass.
+  - Do two fix rounds at most in each pass. A finding that survives two rounds needs the user.
   - Do four fix rounds at most in the task, across all passes. Count the
     `implement — fix round` lines in the Log.
   - Findings that stay open after that are Open items.

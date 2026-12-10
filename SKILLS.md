@@ -37,14 +37,15 @@ a plain "fix X" request.
 
 - **Tiers**, chosen in the brief: **quick** (one concern, no design choice,
   under about 5 files and 150 lines, no new dependency; no plan docs),
-  **standard** (one PR; `/workon` plans it, one `implementer` subagent per
-  ready track, in parallel; tracks sharing `files:` run in turn; a blocked
-  track is re-spawned once on the high model), **steps**
+  **standard** (one PR; `/workon` plans it; the driver does a track itself or
+  gives it to an `implementer` subagent, in parallel when the tracks are
+  independent; tracks sharing `files:` run in turn; the driver does a blocked
+  part itself or re-spawns the track once on a stronger model), **steps**
   (more than one PR's worth; `/workon` epic mode writes one folder per step,
   one PR per step, steps run one at a time).
 - **Front gate**: a brief with tier, plan, tracks and their models, the stages
   that will run and the ones skipped with why (no remote, no `gh`/`glab`, no CI
-  config, work on the default branch), and a `Sized:` line with the scout's
+  config, work on the default branch), and a `Sized:` line with the
   file and line counts or why it was skipped. One yes covers the commits.
 - **Middle**: no questions. One line per stage, `step K/N <stage> — <result>`.
   A question a skill would ask takes the plan's default or becomes an open
@@ -72,9 +73,9 @@ a plain "fix X" request.
   `session-context` use the one whose `branch:` matches, `session-context`
   lists every open one, and `skill-run` also logs Agent spawns.
 - **Config**: an optional `flow:` key in `.agentic/harness.yml` sets
-  `tracks` (default BE, FE, INFRA, QA), `models` (implementer `sonnet`,
-  implementer_high `opus` for `complexity: high`, reviewer `sonnet`,
-  reviewer_high `opus` for risk areas, scout `haiku`) and the ordered `stages` (implement, check, review, commit, sync,
+  `tracks` (optional names; without it a track is a part with its own
+  context), `models` (optional, by role; without it the driver selects each
+  model from `haiku`, `sonnet`, `opus` and `fable`) and the ordered `stages` (implement, check, review, commit, sync,
   pr, ci, comments, merge). A `{ skill: <name> }` entry runs that skill at its
   position. Without the key the defaults apply and the brief says so.
 - **Re-entry**: `/flow` with no argument, or `/loop 10m /flow`, reads CI and
@@ -218,8 +219,9 @@ The other half of `/workon`. Reads one `HANDOVER_<TRACK>.md`, does the work,
 runs `/check`, `/test` where needed and the `reviewer` subagent, appends to the
 status log, and sets the track's status. Edits only its own track's file.
 **Flow mode**, used by the `implementer` agent under `/flow`: edits and writes
-tests only inside the handover's `files:`, runs no checks or review (`/flow`
-does), and sets `blocked` with a `blocked_reason` instead of asking.
+tests only inside the handover's `files:`, runs `test.one`, `check.quick` and
+`check.full` on its own work, runs no review (`/flow` checks and reviews
+after it), and sets `blocked` with a `blocked_reason` instead of asking.
 
 ## review
 Read-only on code. Grounds first: the project's invariants from

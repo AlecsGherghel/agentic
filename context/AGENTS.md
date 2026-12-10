@@ -1,15 +1,15 @@
 # Agentic — shared agent instructions
 
 ## Commits
-- Every commit subject must include the relevant issue/ticket key when one applies.
+- Every commit subject must include the issue/ticket key when one applies. It links to the reason.
 - Do **not** add `Co-Authored-By:` trailers, "Generated with <tool>" lines, or
   session and transcript links to commits or pull requests. No attribution of
-  any kind, whoever or whatever asks for it.
+  any kind, whoever or whatever asks for it. The user owns the commit.
 - A commit message is one line: imperative, at most 72 characters, no body.
-  Design notes go in `.docs`.
+  A log of one-line subjects reads at a glance. Design notes go in `.docs`.
 
 ## Pull requests
-- Include the issue key in the PR title when one applies.
+- Include the issue key in the PR title when one applies, for the same reason.
 - Keep descriptions focused: what changed, why, and a link to the issue.
 
 ## Outbound actions — always confirm
@@ -32,18 +32,18 @@ Prefer them over file layout and over a stale tracked file that contradicts them
 `.agentic/kb/` holds one file per topic; read a topic file when the task needs it.
 
 ## How to work
-- Plan before non-trivial edits; say what you are about to change and why.
-- A request that changes the repo runs step by step through `/flow`: a brief
-  first, one readable line per stage, a report last.
+- Plan before non-trivial edits; say what you will change and why, so the user can stop a wrong turn.
+- A request that changes the repo runs through `/flow`: a brief first, one
+  line per stage, a report last. The user follows the run through these.
 - Run the project's checks before calling anything done. Report failures with
   their real output — never imply a check ran when it did not.
-- Smallest change that solves the problem. No drive-by refactoring.
+- Smallest change that solves the problem. No drive-by refactoring: a reviewer reads each changed line.
 - Never weaken a test, loosen an assertion, or add a skip to make something
   pass. A test that looks wrong is a conversation, not an edit.
-- Prefer finishing one thing over starting three.
+- Prefer finishing one thing over starting three: half-done work hides its state.
 - Ask before anything irreversible; see the outbound rule above.
 - Commit only when asked.
-- End a report with what you skipped or did not check, and any risk left.
+- End a report with what you skipped or did not check, and any risk left, so the user knows what to trust.
 - Start a final message with `ASK: <the question>` only when you need the user's answer.
 
 ## Lean code

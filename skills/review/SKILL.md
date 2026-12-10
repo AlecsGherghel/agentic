@@ -70,8 +70,9 @@ Then select the mode:
   `.go` → go.
 - For any other extension, there is no sheet. Use general knowledge. The `Sheets:` line says
   `none for .<ext>`.
-- Read `flow.models` from `.agentic/harness.yml`: `scout` (default `haiku`), `reviewer`
-  (default `sonnet`) and `reviewer_high` (default `opus`).
+- Read `flow.models` from `.agentic/harness.yml`. When the project sets `scout`, `reviewer` or
+  `reviewer_high`, use them. Otherwise you select each model: no `model` for the default of the
+  `reviewer` definition, a stronger model for a risk area, a cheaper model for a map.
 
 ## 3. Route
 
@@ -86,18 +87,18 @@ Give it no steps and no checklist. Its definition is the method.
 
 - With no `Agent` tool (Codex), in or outside `/flow`, read `agents/reviewer.md`. Follow it
   yourself, area by area when the diff is wide.
-- **Not wide** (8 files or fewer and 400 changed lines or fewer) → spawn one `reviewer` on
-  `flow.models.reviewer` with that prompt. Use `flow.models.reviewer_high` when any one file is in
-  a risk area.
+- **Not wide** (8 files or fewer and 400 changed lines or fewer) → spawn one `reviewer` with
+  that prompt. Use a stronger model when any one file is in a risk area, because an error
+  there costs most.
 - Under `/flow`, always spawn the reviewer. The driver never reviews a diff that it wrote while
   it can spawn a reviewer.
 - **Wide** (more than 8 files or more than 400 changed lines) → spawn the built-in `Explore` agent
-  on `flow.models.scout`. It maps the diff into areas by concern, with the risk areas first.
+  as a scout. It maps the diff into areas by concern, with the risk areas first.
 - The risk areas, in order, are access control and tenancy, money, migrations and data, guards and
   hooks, and parsers. All other areas are low risk.
 - Each area has its files, one line about why, and its dependents outside the diff.
-- Spawn each `reviewer` on `flow.models.reviewer_high` for each risk area. Use
-  `flow.models.reviewer` for the low-risk areas.
+- Use a stronger model for the `reviewer` of each risk area. Use the default for the low-risk
+  areas.
 - Then spawn one `reviewer` for each area. Spawn 3 at most in each message, and the rest in the
   next one. Audit mode takes its areas from its map in the same way.
 

@@ -70,8 +70,9 @@ feature touches. Look at endpoints, components, infra configs and tests. The
 plan must show what is really there, not only the ticket text or description.
 A short pass is enough. Do not do a full audit.
 
-The pass can run as the built-in `Explore` agent. Set its `model` to
-`flow.models.scout` from `.agentic/harness.yml` (default `haiku`).
+The pass can run as the built-in `Explore` agent when the search is wide. Use
+`flow.models.scout` from `.agentic/harness.yml` when it is set. A cheap model
+fits a map of the code.
 
 Look for a plan that already exists. It can be a file that `$ARGUMENTS` or the
 conversation names. It can also be a `PLAN.md` / `.docs/**/PLAN*.md` that
@@ -88,8 +89,10 @@ non-functional needs. Most important, find **which tracks actually apply**.
 
 - Take the track names from `flow.tracks` in `.agentic/harness.yml` when it
   exists.
-- Otherwise, propose names from the shape of the codebase (e.g. BE, FE, INFRA,
-  QA). Not every ticket touches every track.
+- Otherwise, make one track for each part that one writer can do with its own
+  context: its files, its contracts and its tests. Name it for that part. A
+  layer name is not a reason for a track. One track is correct when the parts
+  share their context.
 - With a plan that exists, ask only what it leaves open.
 - In epic mode, also confirm the step list. Confirm its ticket map when there
   is one.
@@ -146,7 +149,7 @@ Otherwise, make `<repo-root>/.docs/<KEY>/` and write these files:
   depends_on: []         # other track names this one is blocked on
   blocked_reason: null
   files: []   # path globs this track alone edits
-  complexity: low   # low | high; high runs on the stronger model
+  complexity: low   # low | high; high tells /flow to use a stronger model
   complexity_reason: null   # one line; required when complexity is high
   updated_at: <ISO date>
   ---
@@ -163,7 +166,8 @@ Otherwise, make `<repo-root>/.docs/<KEY>/` and write these files:
   Rules for the frontmatter:
   - `files:` includes the test paths that the track must write.
   - Keep `files:` a single-line list, because `/flow` greps it.
-  - Tracks with `files:` that overlap run one after another.
+  - Two writers never own the same file. Tracks with `files:` that overlap run
+    one after another.
   - Set `complexity: high` when the track changes one of these: a schema or
     migration, auth or permissions, or input that affects security.
   - Also set it for a hook or guard that blocks actions, concurrency, or a
