@@ -7,6 +7,8 @@ disabled format-on-edit && exit 0
 
 FILE="$(jqr '.tool_input.file_path')"
 [ -n "$FILE" ] && [ -f "$FILE" ] || exit 0
+# skill-run appends to a TASK.md after the same edit, and a formatter that rewrites the file can drop that line.
+case "$FILE" in */.docs/*) exit 0 ;; esac
 ROOT="$(git -C "${FILE%/*}" rev-parse --show-toplevel 2>/dev/null)"; [ -n "$ROOT" ] || exit 0
 # No formatter outside a project the user registered with agentic init: node_modules/.bin
 # is code the repo controls, and a global formatter rewrites files nobody asked it to.

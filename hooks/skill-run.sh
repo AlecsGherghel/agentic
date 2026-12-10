@@ -1,13 +1,29 @@
 #!/usr/bin/env bash
 # The only writer of TASK.md besides the driver: one >> append, never a rewrite.
-# Runs after every skill, agent spawn and Bash call, failed or not, in every repo: Bash calls pay
-# for the repeat counter before the early exits, so keep that path cheap.
+# Runs after every skill, agent spawn, Bash call and file edit, failed or not, in every repo: Bash
+# calls pay for the repeat counter before the early exits, so keep that path cheap.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
+append() { local nl=""; [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ] && nl=$'\n'; printf '%s%s\n' "$nl" "$2" >> "$1"; }
+
+# The stage line starts with the stage, so the line for implementing re-arms green_evidence in
+# _common.sh the same way a fix round line does.
+TOOL="$(jqr '.tool_name')"
+case "$TOOL" in Edit|Write|MultiEdit)
+  F="$(jqr '.tool_input.file_path')"
+  case "$F" in */.docs/*/TASK.md) ;; *) exit 0 ;; esac
+  disabled skill-run && exit 0
+  STAGE="$(tfield stage "$F")"
+  case " $FLOW_STAGES " in *" ${STAGE:-none} "*) ;; *) exit 0 ;; esac
+  grep -q '^## Log' "$F" || append "$F" "## Log"
+  LAST="$(awk -v s=" $FLOW_STAGES " '/^## Log/ { L = 1; next } L && /^- / && index(s, " " $3 " ") { v = $3 } END { print v }' "$F")"
+  [ "$LAST" = "$STAGE" ] || append "$F" "- $(date -u +%Y-%m-%dT%H:%M:%SZ) $STAGE${HOOK_SESSION:+ (session $HOOK_SESSION)}"
+  exit 0 ;;
+esac
+
 disabled skill-run && exit 0
 
 EVENT="$(jqr '.hook_event_name')"; [ -n "$EVENT" ] || EVENT="PostToolUse"
-TOOL="$(jqr '.tool_name')"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 FAILED=""; [ "$EVENT" = PostToolUseFailure ] && FAILED=1
 # Esc raises PostToolUseFailure too; an interrupted run neither passed nor failed.
@@ -95,7 +111,6 @@ fi
 TARGET="$(task_for_branch "$ROOT")"
 [ -n "$TARGET" ] || finish
 
-NL=""; [ -s "$TARGET" ] && [ -n "$(tail -c 1 "$TARGET")" ] && NL=$'\n'
-printf '%s%s\n' "$NL" "$(printf '%s\n' "$LINES" | sed "s/^/- $NOW /")" >> "$TARGET"
+append "$TARGET" "$(printf '%s\n' "$LINES" | sed "s/^/- $NOW /")"
 [ -n "$RED" ] && printf 'red %s\n' "$RED" >> "$STATE"
 finish

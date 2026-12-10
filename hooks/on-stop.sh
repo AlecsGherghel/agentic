@@ -94,10 +94,9 @@ if [ -n "$TASK" ]; then
   KEY="$(tfield key "$TASK")"; STAGE="$(tfield stage "$TASK")"; UPDATED="$(tfield updated_at "$TASK")"
   LEAD="Task $KEY is at stage $STAGE ($(tfield tier "$TASK") tier). "
   case "$STAGE" in sized|planned|implementing|checked|reviewed|committed) MIDRUN=1 ;; esac
-  STAGES="sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned"
-  case " $STAGES " in
+  case " $FLOW_STAGES " in
     *" $STAGE "*) ;;
-    *) block "Task $KEY: stage '$STAGE' is not a /flow stage ($STAGES). Fix stage: in $TASK before stopping." ;;
+    *) block "Task $KEY: stage '$STAGE' is not a /flow stage ($FLOW_STAGES). Fix stage: in $TASK before stopping." ;;
   esac
 fi
 

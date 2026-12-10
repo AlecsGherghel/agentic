@@ -67,6 +67,7 @@ sys.exit(not (has("PostToolUseFailure", "Skill|Bash") and has("PreCompact", None
 PYEOF
 }
 ck "skill-run also registered on failures and PreCompact" 'skill_more "$SANDBOX/.claude-work/settings.json"'
+ck "skill-run also registered on file edits" 'python3 -c "import json,sys; sys.exit(not any(g.get(\"matcher\") == \"Edit|Write|MultiEdit\" and any(h[\"command\"].endswith(\"hooks/skill-run.sh\x27\") for h in g[\"hooks\"]) for g in json.load(open(sys.argv[1]))[\"hooks\"][\"PostToolUse\"]))" "$SANDBOX/.claude-work/settings.json"'
 ck "output style linked in each Claude dir" '[ -L "$SANDBOX/.claude/output-styles/ste.md" ] && [ -L "$SANDBOX/.claude-work/output-styles/ste.md" ]'
 ck "outputStyle set to ste in each Claude dir" 'grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude/settings.json" && grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude-work/settings.json"'
 
@@ -556,6 +557,10 @@ json.dump(reg, open(sys.argv[1], "w"))
 PYEOF
 bash "$REPO_ROOT/hooks/format-on-edit.sh" < "$SANDBOX/fmt-js.json" >/dev/null
 ck "repo formatter runs once the repo is registered" '[ -e "$SANDBOX/prettier-ran" ]'
+rm "$SANDBOX/prettier-ran"; mkdir -p "$FMT/.docs/k"; printf 'x\n' > "$FMT/.docs/k/TASK.md"
+printf '{"session_id":"f1","cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"%s/.docs/k/TASK.md"}}' "$FMT" "$FMT" | bash "$REPO_ROOT/hooks/format-on-edit.sh" >/dev/null
+ck "no formatter on a file under .docs"   '[ ! -e "$SANDBOX/prettier-ran" ]'
+rm -rf "$FMT/.docs"
 fm
 ck "global ruff skipped without config"   '[ ! -e "$SANDBOX/ruff-ran" ]'
 printf '[tool.ruff]\n' > "$FMT/pyproject.toml"; fm
@@ -1138,6 +1143,29 @@ ck "leading slash is stripped"            '[ "$(grep -cE "^- [0-9T:-]+Z ran /che
 fquiet name
 ck "tool_input.name is the fallback"      'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran /review$"'
 ck "no skill name, nothing written"       'fnoop empty'
+ST="$FX/.docs/st/TASK.md"; mkdir -p "$FX/.docs/st"
+fedit() { printf '{"session_id":"sr","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$FX" "$1" "$2" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+fstage() { printf -- '---\nkey: st\ntier: quick\nstage: %s\nbranch: feat/st\n---\n%b' "$1" "$2" > "$ST"; }
+fstage sized ''
+ck "a TASK.md write prints nothing"        '[ -z "$(fedit Write "$ST")" ]'
+ck "a TASK.md with no Log gets the heading and the stage line" '[ "$(tail -2 "$ST" | head -1)" = "## Log" ] && tail -1 "$ST" | grep -Eq "^- [0-9T:-]+Z sized \(session sr\)$"'
+fedit Edit "$ST"
+ck "an unchanged stage adds no line"       '[ "$(grep -c "Z sized" "$ST")" = 1 ]'
+fstage implementing '## Log\n- t sized (session sr)\n- t ran /check\n'
+fedit MultiEdit "$ST"
+ck "a stage change is logged with the session" 'tail -1 "$ST" | grep -Eq "^- [0-9T:-]+Z implementing \(session sr\)$"'
+fstage implementing '## Log\n- t implementing — go (session old)\n- t implement — fix round 1: x\n'
+ck "a stage line in the old form counts"   'B="$(shasum < "$ST")"; fedit Edit "$ST"; [ "$B" = "$(shasum < "$ST")" ]'
+fstage doing '## Log\n'
+ck "an unknown stage adds no line"         'B="$(shasum < "$ST")"; fedit Edit "$ST"; [ "$B" = "$(shasum < "$ST")" ]'
+printf -- '---\nstage: sized\n---\n' > "$FX/TASK.md"
+ck "a TASK.md outside .docs/<KEY>/ gets no line" 'fedit Edit "$FX/TASK.md"; [ "$(cat "$FX/TASK.md")" = "$(printf -- "---\nstage: sized\n---")" ]'
+rm -f "$FX/TASK.md"
+mkdir -p "$FX/.agentic"; printf 'hooks:\n  disable: [skill-run]\n' > "$FX/.agentic/harness.yml"
+fstage sized '## Log\n'
+ck "a disabled skill-run writes no stage line" 'B="$(shasum < "$ST")"; fedit Edit "$ST"; [ "$B" = "$(shasum < "$ST")" ]'
+rm -rf "$FX/.agentic"
+rm -rf "$FX/.docs/st"
 mkdir -p "$FX/.agentic"; printf 'check:\n  quick: node --check a.js\n  full: npm test\n' > "$FX/.agentic/harness.yml"
 fquiet bash-full
 ck "a Bash run of check.full is logged"   'tail -1 "$FX/.docs/g-step-1/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran check.full$"'
@@ -1272,6 +1300,12 @@ flog implementing "$IMPL$CHK$REV- $NOW more work — x\n- $NOW step 1/4 implemen
 ck "a new implement stage resets the gate" 'fden guard-git.sh commit'
 flog implementing "$IMPL$CHK$REV- $NOW implement — fix round 1: y\n"
 ck "a fix round re-arms the commit gate"  'fden guard-git.sh commit'
+flog implementing "$IMPL$CHK$REV- $NOW implementing (session s)\n"
+ck "a hook stage line for implementing re-arms it too" 'fden guard-git.sh commit'
+flog checked "$IMPL$CHK$REV- $NOW implement — done\n"
+ck "an implement done line re-arms it too" 'fden guard-git.sh commit'
+flog committed "$IMPL$CHK$REV- $NOW checked (session s)\n- $NOW committed (session s)\n"
+ck "other hook stage lines leave the gate open" '[ -z "$(fl guard-git.sh commit)" ]'
 flog implementing "$IMPL$CHK$REV- $NOW implement — fix round 1: y\n$CHK$REV"
 ck "commit allowed after the fix round is rechecked" '[ -z "$(fl guard-git.sh commit)" ]'
 flog reviewed "$IMPL- $NOW ran /check — pass: all green\n$REV"
@@ -1716,6 +1750,10 @@ rm -f "$FM2/.docs/k/REVIEW.md"
 printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran check.full\n- 10:02 spawned reviewer (opus)\n' > "$FM2/.docs/k/TASK.md"
 python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM2" add-coupon b 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row2.json" 2>/dev/null
 ck "flow metrics count check.full and a reviewer spawn" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"ran_check\"] and r[\"ran_review\"] and r[\"review_rounds\"]==0 and r[\"review_findings\"]==0))" "$SANDBOX/fe/row2.json"'
+FM3="$SANDBOX/fe/runs/t-c-1"; cp -R "$FM2" "$FM3"; for x in 1.json 2.json rc; do cp "$FM.$x" "$FM3.$x"; done
+printf -- '---\nkey: k\ntier: standard\nstage: committed\nbranch: main\n---\n## Log\n- 2026-12-10T10:00:00Z planned (session s-1)\n- 2026-12-10T10:01:00Z implementing (session s-1)\n- 2026-12-10T10:02:00Z note — BE on opus: a guard\n- 2026-12-10T10:03:00Z spawned implementer (opus)\n- 2026-12-10T10:04:00Z ran /check\n- 2026-12-10T10:05:00Z checked (session s-1)\n- 2026-12-10T10:06:00Z ran /review\n- 2026-12-10T10:06:01Z spawned reviewer\n- 2026-12-10T10:07:00Z implement — fix round 1: finding 2\n- 2026-12-10T10:08:00Z ran check.full\n- 2026-12-10T10:09:00Z spawned reviewer (sonnet)\n- 2026-12-10T10:10:00Z reviewed (session s-1)\n- 2026-12-10T10:11:00Z committed (session s-1)\n' > "$FM3/.docs/k/TASK.md"
+python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM3" add-vat c 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row3.json" 2>/dev/null
+ck "flow metrics read a Log with hook stage lines" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"stage\"]==\"committed\" and r[\"tier\"]==\"standard\" and r[\"spawned\"]==3 and r[\"spawned_models\"]==[\"opus\",\"sonnet\"] and r[\"fix_rounds\"]==1 and r[\"ran_check\"] and r[\"ran_review\"] and r[\"report\"] and r[\"report_checks\"]==\"pass\"))" "$SANDBOX/fe/row3.json"'
 ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out" && grep -q "findings 3, blocking open 1" "$SANDBOX/fe/an.out"'
 
 echo "== session search"

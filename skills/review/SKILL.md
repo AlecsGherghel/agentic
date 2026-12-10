@@ -26,7 +26,7 @@ Arguments: $ARGUMENTS — a PR number or URL, a branch name, `repo`, a path, or 
   **Audit mode** below in place of step 1.
 - If you cannot resolve a PR, say so and ask. Never review a guess.
 - A re-review needs an open `.docs/<KEY>/TASK.md` with the current `branch:`. Its Log's last
-  `implement` line must be a fix round. Then:
+  `implement` line, not counting `implement — done`, must be a fix round. Then:
   - Review the branch diff. Focus on the files of the open findings.
   - Also focus on each file that changed after REVIEW.md (newer mtime).
   - Add new findings only in those files. Mark each prior finding `resolved` or `open` under its number.

@@ -84,6 +84,9 @@ tfield() {
       sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "$2" 2>/dev/null
 }
 
+# shellcheck disable=SC2034  # read by the hooks that source this file
+FLOW_STAGES="sized planned implementing checked reviewed committed in-pr ci-red ci-green review-requested merged abandoned"
+
 # A goal (tier: steps) never wins: its step's TASK.md owns the branch. A
 # TASK.md with no stage: is not open.
 task_for_branch() {

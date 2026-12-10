@@ -47,7 +47,7 @@ a plain "fix X" request.
   that will run and the ones skipped with why (no remote, no `gh`/`glab`, no CI
   config, work on the default branch), and a `Sized:` line with the
   file and line counts or why it was skipped. One yes covers the commits.
-- **Middle**: no questions. One line per stage, `step K/N <stage> — <result>`.
+- **Middle**: no questions. One short line when a part of the work ends.
   A question a skill would ask takes the plan's default or becomes an open
   item. `/flow` runs `/check`, `/review` and `/commit` itself after the tracks
   return. The review runs on the `reviewer` on every tier (in Codex, `/review`
@@ -71,7 +71,9 @@ a plain "fix X" request.
   `TASK.md` names it in `parent:`. The `session-context`, `skill-run`,
   `on-stop`, `guard-ask` and `guard-git` hooks read them: all but
   `session-context` use the one whose `branch:` matches, `session-context`
-  lists every open one, and `skill-run` also logs Agent spawns.
+  lists every open one, and `skill-run` writes the Log: stage changes, skill
+  runs, Agent spawns and passed check runs. The model adds only `implement —`
+  lines and notes.
 - **Config**: an optional `flow:` key in `.agentic/harness.yml` sets
   `tracks` (optional names; without it a track is a part with its own
   context), `models` (optional, by role; without it the driver selects each
