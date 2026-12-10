@@ -5,6 +5,19 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v3.0.0
+- `python3` is a hard requirement. `jq` is optional.
+- A guard that cannot parse its input asks or denies. It no longer lets the command through.
+- The separator of `AGENTIC_CLAUDE_DIRS` is a colon, not a space.
+- `agentic init`, `agentic update` and `agentic trust` write allow rules for the check and test commands into the project `.claude/settings.local.json`. The rules come from the trusted copy of `harness.yml`.
+- The permission baseline allows `git add`, `git switch`, `git fetch`, `git merge-base` and `git stash list`.
+- `guard-git` denies a forced `git switch` on a dirty tree. It asks on `git switch -C` and on a `git fetch` that is not plain.
+- `guard-outbound` honours an allow rule when the last settings file is absent.
+- Each hook ask goes into `~/.agentic/skill-runs.jsonl`. `agentic stats` prints a "Hook asks" table.
+- Settings and JSONL writes are atomic. The formatter hook stays inside the project.
+- Add CI on Ubuntu and macOS: the build, the suite, shellcheck, and one job with no `jq`.
+- The README shows `/flow` as two top-down graphs.
+
 ## v2.0.2
 - A final message starts with `ASK:` only when the session needs an answer from the user. `ASK: none` is gone.
 
