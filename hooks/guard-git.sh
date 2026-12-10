@@ -64,6 +64,8 @@ while IFS= read -r line; do
         && deny "Deleting an unmerged branch loses its commits. Use the lowercase -d alone, which refuses when the branch is unmerged." ;;
     "git checkout "*)
       { has "$line" ' (-f|--force)( |$)' || has "$line" ' (\.|:/)( |$)'; } && dirty && deny "$DISCARD" ;;
+    "git switch "*)
+      has "$line" ' (-[a-zA-Z]*f[a-zA-Z]*|--force|--di[a-z-]*)( |=|$)' && dirty && deny "$DISCARD" ;;
     "git restore "*)
       has "$line" ' (\.|:/)( |$)' || continue
       has "$line" ' (--staged|-S)( |$)' && ! has "$line" ' (--worktree|-W)( |$)' && continue
@@ -278,6 +280,24 @@ if seg '^git commit( |$)'; then
       esac ;;
   esac
 fi
+
+seg '^git switch( .*)? (-[a-zA-Z]*C[a-zA-Z]*|--force-[a-z-]*)( |=|$)' \
+  && ask "git switch -C moves an existing branch to another commit, and only the reflog keeps the old one. Confirm the branch first."
+
+# An allowlist, because git takes any unambiguous option prefix (--upload=, --forc) and a
+# pattern list misses one. git -c ... fetch and an env prefix miss Bash(git fetch:*), so they prompt anyway.
+PLAINFETCH='^(--all|--prune|-p|--tags|-t|--no-tags|--quiet|-q|--verbose|-v|--dry-run|--unshallow|--depth=[0-9]+|[A-Za-z0-9][A-Za-z0-9._/-]*)$'
+plain_fetch() {
+  local w
+  set -f; set -- ${1#git fetch}; set +f
+  for w in "$@"; do [[ $w =~ $PLAINFETCH ]] || return 1; done
+}
+while IFS= read -r line; do
+  case "$line" in
+    "git fetch"|"git fetch "*)
+      plain_fetch "$line" || ask "This fetch is not a plain fetch. It can run a command or overwrite a local branch. Confirm it first." ;;
+  esac
+done <<< "$SEGS"
 
 [ -n "$TRUSTASK" ] && ask "$TRUSTASK"
 exit 0

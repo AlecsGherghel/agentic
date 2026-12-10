@@ -196,7 +196,9 @@ while IFS= read -r line; do
   case "${1:-}" in
     gh|glab)
       forge_reads "$line" "${2:-}" "${3:-}" && continue
-      FORGEASK="'$1 ${2:-} ${3:-}' can write to $([ "$1" = gh ] && echo GitHub || echo GitLab), where others will see it. Confirm the exact target and content first."
+      # For api, $3 is the API path, which would put a repo name in the global ask log.
+      FORGECMD="$1 ${2:-}"; [ "${2:-}" = api ] || FORGECMD+=" ${3:-}"
+      FORGEASK="'$FORGECMD' can write to $([ "$1" = gh ] && echo GitHub || echo GitLab), where others will see it. Confirm the exact target and content first."
       ACTION="$(forge_action "$1" "${2:-}" "${3:-}" "$line")"
       { [ -n "$ACTION" ] && ! elsewhere; } || ask "$FORGEASK"
       GATED+="$ACTION"$'\t'"$line"$'\t'"$FORGEASK"$'\n' ;;

@@ -182,6 +182,10 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
 - After a change to the file, run `agentic trust`. It shows the diff and
   accepts it.
 - Until then, the hooks use the old copy and tell you.
+- `init`, `update` and `trust` write an allow rule for each `check.quick`,
+  `check.full` and `test.one` command into `.claude/settings.local.json`.
+  `unmanage` takes them back. A command with `$`, a pipe or a redirect gets no rule.
+  A tracked `harness.yml` gives no rule.
 - `stop_check` runs `check.quick` without a shell. Put a command with pipes
   or `&&` in a script.
 
@@ -231,12 +235,12 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | Hook | Runs on | What it does |
 |---|---|---|
 | `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. A push, a PR or a comment passes when its gate mode allows it. |
-| `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. |
+| `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. Asks before a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
-| `skill-run` | after Skill, Agent, Bash, their failures, compaction | Appends `ran /<skill>`, `spawned <type>`, `compacted` and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log; `ended-red` after 3 identical failing check runs. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. |
+| `skill-run` | after Skill, Agent, Bash, their failures, compaction | Appends `ran /<skill>`, `spawned <type>`, `compacted` and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log; `ended-red` after 3 identical failing check runs. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. Every guard ask goes to the same file. |
 | `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning, the topics and fact counts of the repo's kb and the nearest parent kb below `$HOME`, and the codebase map; after a compaction, the task's stage and last Log lines. |
 | `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget, a comment-share jump, new ad-hoc `.md` docs, debugger calls on added lines, files past the brief's `sized_files`, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a bad task stage, or a failed `stop_check`. |
 | `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
@@ -246,7 +250,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 
 | Command | Prints |
 |---|---|
-| `agentic stats` | Counts for each project: model messages, tokens, tools, skills, subagents, Stop hook messages by type and "check again" prompts. Then the top five improvement areas, as a rate per 100 sessions. Numbers only, never prompt text or tool output. |
+| `agentic stats` | Counts for each project: model messages, tokens, tools, skills, subagents, Stop hook messages by type and "check again" prompts. Then the top five improvement areas, as a rate per 100 sessions, and the top hook asks by hook and reason. Numbers only, never prompt text or tool output. |
 | `agentic history <key\|PR URL\|task>` | Each indexed session for a ticket key, a PR URL or a `/flow` task, oldest first, with the resume command, the PRs and the token totals. |
 | `agentic corrections` | The typed prompts that look like corrections, cut to 300 characters and grouped by count and project count. |
 | `agentic lessons` | Proposals: lessons that 2 or more projects share, and review findings seen 3 or more times. |
@@ -338,6 +342,6 @@ A rollback does not do these steps for you:
 
 | Tool | Skills and agents | Conventions | Hooks |
 |---|---|---|---|
-| Claude Code | Linked into every config dir. | Imported from each `CLAUDE.md`. | Merged into each `settings.json` with a permission baseline and empty attribution. Other keys stay. |
+| Claude Code | Linked into every config dir. | Imported from each `CLAUDE.md`. | Merged into each `settings.json` with a permission baseline and empty attribution. The baseline allows reads and `git add`, `switch`, `fetch`, `merge-base` and `stash list`. Other keys stay. |
 | Codex CLI | Skills linked into `~/.codex/skills/`. | Linked as `~/.codex/AGENTS.md`. | None. |
 | Gemini CLI, opt-in | Generated commands linked into `~/.gemini/commands/`. | Imported into `~/.gemini/GEMINI.md`. | None. |

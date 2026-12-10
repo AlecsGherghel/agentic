@@ -11,8 +11,20 @@ if command -v jq >/dev/null 2>&1 && printf '%s' "$HOOK_INPUT" | jq -e 'type=="ob
 elif printf '%s' "$HOOK_INPUT" | python3 -I -c 'import json,sys; sys.exit(not isinstance(json.load(sys.stdin), dict))' 2>/dev/null; then HOOK_PARSER=python3
 else HOOK_PARSER=""; fi
 
+# $1 is the reason, already a JSON string. A failed write must not change the decision, so the
+# subshell drops its output and status. tr keeps the names valid JSON with no jq and no python3.
+log_ask() {
+  ( [ -n "$1" ] || exit
+    h="${0##*/}"; p="$(repo_root)"; p="${p:-${HOOK_CWD:-$PWD}}"
+    mkdir -p "$HOME/.agentic" && printf '{"ts":"%s","hook":"%s","project":"%s","ask":%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$(printf '%s' "${h%.sh}" | tr -cd 'A-Za-z0-9._-')" "$(printf '%s' "${p##*/}" | tr -cd 'A-Za-z0-9 ._-')" "$1" \
+      >> "$HOME/.agentic/skill-runs.jsonl"
+  ) >/dev/null 2>&1
+}
+
 # The reason is a fixed string, so plain printf gives valid JSON with no parser on the machine.
 fail_closed() {
+  log_ask "\"${1:0:160}\""
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$1"
   exit 0
 }
@@ -160,6 +172,6 @@ disabled() {
 
 allow() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }
 deny()  { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }
-ask()   { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n'  "$(jstr "$1")"; exit 0; }
+ask()   { log_ask "$(jstr "${1:0:160}" 2>/dev/null)"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n'  "$(jstr "$1")"; exit 0; }
 context(){ printf '{"hookSpecificOutput":{"hookEventName":%s,"additionalContext":%s}}\n' "$(jstr "$2")" "$(jstr "$1")"; exit 0; }
 block() { printf '{"decision":"block","reason":%s}\n' "$(jstr "$1")"; exit 0; }

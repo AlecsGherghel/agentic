@@ -38,6 +38,10 @@ ck "pre-existing settings preserved"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claud
 ck "agents linked in .claude"            '[ -L "$SANDBOX/.claude/agents/reviewer.md" ]'
 ck "agents linked in discovered dir"     '[ -L "$SANDBOX/.claude-work/agents/reviewer.md" ]'
 ck "permission baseline applied"         'grep -q "Bash(sudo:\*)" "$SANDBOX/.claude/settings.json"'
+basegit() { python3 -c 'import json, sys
+a = json.load(open(sys.argv[1])).get("permissions", {}).get("allow", [])
+sys.exit(not all(r in a for r in sys.argv[2:]))' "$1" 'Bash(git add:*)' 'Bash(git switch:*)' 'Bash(git fetch:*)' 'Bash(git merge-base:*)' 'Bash(git stash list:*)'; }
+ck "the five local git rules are in the baseline" 'basegit "$SANDBOX/.claude/settings.json"'
 ck "codex native skill linked"           '[ -L "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
 ck "agents linked in .codex"             '[ -L "$SANDBOX/.codex/agents/reviewer.md" ]'
@@ -114,6 +118,7 @@ ck "hook entry removed"                  '! grep -q "guard-outbound.sh" "$SANDBO
 ck "user settings survive uninstall"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agent links removed"                 '[ ! -e "$SANDBOX/.claude/agents/reviewer.md" ]'
 ck "permission baseline removed"         '! grep -q "Bash(sudo:\*)" "$SANDBOX/.claude/settings.json"'
+ck "uninstall removes the five local git rules" '! grep -qE "Bash\(git (add|switch|fetch|merge-base|stash list):" "$SANDBOX/.claude/settings.json"'
 ck "codex skills removed"                '[ ! -e "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex agent links removed"           '[ ! -e "$SANDBOX/.codex/agents/reviewer.md" ]'
 ck "output style link and folder removed" '[ ! -e "$SANDBOX/.claude/output-styles" ] && [ ! -e "$SANDBOX/.claude-work/output-styles" ]'
@@ -190,6 +195,8 @@ cases = {
     "ccdremote": {"tool_name": "mcp__ccd_session_mgmt__set_remote_control", "tool_input": {}},
     "ccdstart": {"tool_name": "mcp__ccd_session__start_session", "tool_input": {}},
     "ccdsend": {"tool_name": "mcp__ccd_session_mgmt__send_message", "tool_input": {}},
+    "homerule": {"tool_name": "mcp__homeonly__start_deploy", "tool_input": {}, "cwd": str(d / "proj-none")},
+    "cfgrule": {"tool_name": "mcp__cfgonly__start_deploy", "tool_input": {}, "cwd": str(d / "proj-none")},
 }
 for k, v in cases.items():
     (d / f"fix-{k}.json").write_text(json.dumps(v))
@@ -198,6 +205,9 @@ for k, v in cases.items():
     "mcp__gateway__mode_run_report", "mcp__nr__*", "mcp__claude_ai_Slack"]}}))
 (d / "proj-shared/.claude").mkdir(parents=True)
 (d / "proj-shared/.claude/settings.json").write_text(json.dumps({"permissions": {"allow": ["mcp__gateway__mode_run_report"]}}))
+(d / "proj-none").mkdir()
+(d / "cfg-allow").mkdir()
+(d / "cfg-allow/settings.json").write_text(json.dumps({"permissions": {"allow": ["mcp__cfgonly__start_deploy"]}}))
 PYEOF
 # From the sandbox, so a fixture without cwd never reads this repo's .claude/.
 g() { ( cd "$SANDBOX" && bash "$REPO_ROOT/hooks/guard-outbound.sh" < "$SANDBOX/fix-$1.json" ); }
@@ -238,6 +248,17 @@ ck "silent on an allowed tool"           '[ -z "$(g allowedrun)" ]'
 ck "silent on an allowed server wildcard" '[ -z "$(g allowedserver)" ]'
 ck "asks on slack send even if allowed"  '[ -n "$(g allowedslack)" ]'
 ck "silent when allowed and settings.local.json is absent" '[ -z "$(g allowedshared)" ]'
+cp "$SANDBOX/.claude/settings.json" "$SANDBOX/user-settings.bak"
+python3 - "$SANDBOX/.claude/settings.json" <<'PYEOF'
+import json, sys
+s = json.load(open(sys.argv[1]))
+s.setdefault("permissions", {}).setdefault("allow", []).append("mcp__homeonly__start_deploy")
+json.dump(s, open(sys.argv[1], "w"))
+PYEOF
+ck "silent when allowed in the user settings.json in ~/.claude" '[ -z "$(g homerule)" ]'
+ck "silent when allowed in the settings.json of CLAUDE_CONFIG_DIR" '[ -n "$(g cfgrule)" ] && [ -z "$(CLAUDE_CONFIG_DIR="$SANDBOX/cfg-allow" g cfgrule)" ]'
+ck "a rule only in ~/.claude asks under another CLAUDE_CONFIG_DIR" '[ -n "$(CLAUDE_CONFIG_DIR="$SANDBOX/cfg-allow" g homerule)" ]'
+mv "$SANDBOX/user-settings.bak" "$SANDBOX/.claude/settings.json"
 
 echo "== phase 1 hooks"
 REPO="$SANDBOX/repo"
@@ -1803,6 +1824,16 @@ ck "and says so only once"                 '! hasin "$OUT" "format changed" && h
 OUT="$(smx sessions index --rebuild)"
 ck "sessions index --rebuild indexes every transcript again" 'hasin "$OUT" "indexed 4 of 4"'
 OUT="$(smx stats)"; ck "stats survive a rebuild" 'grep -Eq "^TOTAL +4 +5 " <<<"$OUT"'
+printf '%s\n' '{"ts":"2026-11-20T10:00:00Z","skill":"check","outcome":"ok"}' \
+  '{"ts":"2026-11-20T10:00:00Z","hook":"guard-outbound","project":"alpha","ask":"mcp__x__start_deploy can act"}' \
+  '{"ts":"2026-11-20T11:00:00Z","hook":"guard-outbound","project":"alpha","ask":"mcp__x__start_deploy can act"}' \
+  'not json' '{"ts":"2026-11-25T10:00:00Z","hook":"guard-git","project":"gamma","ask":"This fetch can run a command"}' > "$SM/.agentic/skill-runs.jsonl"
+OUT="$(smx stats)"
+ck "stats shows the top hook ask first" 'grep -A2 "^Hook asks" <<<"$OUT" | sed -n 3p | grep -Eq "^guard-outbound: mcp__x__start_deploy can act +2$" && grep -Eq "^guard-git: This fetch can run a command +1$" <<<"$OUT"'
+OUT="$(smx stats --since 2026-11-22)"
+ck "stats --since filters the hook asks" 'grep -q "^guard-git: " <<<"$OUT" && ! grep -q "^guard-outbound: " <<<"$OUT"'
+OUT="$(smx stats --project alp)"
+ck "stats --project filters the hook asks" 'grep -q "^guard-outbound: " <<<"$OUT" && ! grep -q "^guard-git: " <<<"$OUT"'
 
 echo "== session corrections"
 SC="$SANDBOX/ss-corr"; CA_ID=eeee5555-0000-4000-8000-000000000005; CB_ID=ffff6666-0000-4000-8000-000000000006
@@ -1906,6 +1937,117 @@ ck "trust prints the diff, then trusts"   '[[ "$trust_out" == *"+stop_check: tru
 ck "trust with no harness.yml fails"      '! node "$REPO_ROOT/lib/projects.mjs" trust "$SANDBOX/realdir" >/dev/null 2>&1'
 node "$REPO_ROOT/lib/projects.mjs" remove "$TR" >/dev/null 2>&1
 ck "unmanage removes the copy"            '[ ! -e "$TC" ]'
+
+echo "== allow rules from the trusted harness.yml"
+AL="$SANDBOX/allowrepo"; git init -q -b main "$AL"; mkdir -p "$AL/.agentic" "$AL/.claude"
+printf 'schema: 1\ncheck:\n  quick: npm run lint && npm test  # fast\n  full: "make all"\ntest:\n  one: pytest -q {path}\n' > "$AL/.agentic/harness.yml"
+printf '{"theme":"x","permissions":{"allow":["Bash(mine)"],"deny":["Bash(rm:*)"]}}\n' > "$AL/.claude/settings.local.json"
+alw() { python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1])).get("permissions", {}).get("allow", [])))' "$AL/.claude/settings.local.json"; }
+alhas() { alw | grep -Fqx -- "$1"; }
+alman() { python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("allow") != sys.argv[2:])' "$AL/.agentic/.manifest.json" "$@"; }
+node "$REPO_ROOT/lib/projects.mjs" init "$AL" >/dev/null 2>&1
+ck "init writes one rule per && part of check.quick" 'alhas "Bash(npm run lint)" && alhas "Bash(npm test)"'
+ck "init writes a rule for check.full"    'alhas "Bash(make all)"'
+ck "test.one with {path} gives a prefix rule" 'alhas "Bash(pytest -q:*)"'
+ck "a user key and a user rule survive"   'alhas "Bash(mine)" && grep -q "\"theme\": \"x\"" "$AL/.claude/settings.local.json" && grep -qF "Bash(rm:*)" "$AL/.claude/settings.local.json"'
+ck "the manifest records only the added rules" 'alman "Bash(npm run lint)" "Bash(npm test)" "Bash(make all)" "Bash(pytest -q:*)"'
+ck "settings.local.json is in the exclude file" 'grep -qx "/.claude/settings.local.json" "$AL/.git/info/exclude"'
+node "$REPO_ROOT/lib/projects.mjs" update "$AL" >/dev/null 2>&1
+ck "a second run adds no duplicate"       '[ -z "$(alw | sort | uniq -d)" ] && [ "$(alw | grep -c .)" = 5 ]'
+printf "schema: 1\ncheck:\n  quick: npm run lint\n  full: make \$TARGET\ntest:\n  one: pytest -k '{path}'\n" > "$AL/.agentic/harness.yml"
+out="$(node "$REPO_ROOT/lib/projects.mjs" trust "$AL" 2>&1)"
+ck "a command with \$ gives no rule and says why" '[[ "$out" == *"check.full gives no allow rule"* ]] && ! alw | grep -q make'
+ck "an open quote before {path} gives no rule" '[[ "$out" == *"test.one gives no allow rule"* ]] && ! alw | grep -q pytest'
+ck "a changed trusted copy removes the old rules" '! alhas "Bash(npm test)" && alhas "Bash(npm run lint)" && alhas "Bash(mine)" && alman "Bash(npm run lint)"'
+printf 'schema: 1\ncheck:\n  quick: npm run lint\n  full: make live\n' > "$AL/.agentic/harness.yml"
+node "$REPO_ROOT/lib/projects.mjs" update "$AL" >/dev/null 2>&1
+ck "a live harness.yml that differs from the trusted copy gives no rule" '! alhas "Bash(make live)"'
+printf '{"permissions":{"allow":["Bash(mine)"]}}\n' > "$AL/.claude/settings.local.json"
+node "$REPO_ROOT/lib/projects.mjs" update "$AL" --dry-run >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" update "$AL" --only=shim >/dev/null 2>&1
+ck "update --dry-run and --only without allow write no rule" '! alhas "Bash(npm run lint)"'
+node "$REPO_ROOT/lib/projects.mjs" update "$AL" >/dev/null 2>&1
+ck "agentic update writes the rules for a registered project" 'alhas "Bash(npm run lint)" && alhas "Bash(mine)"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AL" >/dev/null 2>&1
+ck "unmanage takes the rules back and keeps the user rule" '! alhas "Bash(npm run lint)" && alhas "Bash(mine)"'
+AT="$SANDBOX/allowtracked"; git init -q -b main "$AT"; mkdir -p "$AT/.agentic" "$AT/.claude"
+printf 'schema: 1\ncheck:\n  quick: npm test\n' > "$AT/.agentic/harness.yml"; printf '{}\n' > "$AT/.claude/settings.local.json"
+( cd "$AT" && git add .claude/settings.local.json && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AT" 2>&1)"
+ck "a tracked settings.local.json is left alone" '[ "$(cat "$AT/.claude/settings.local.json")" = "{}" ] && [[ "$out" == *"git tracks this file"* ]]'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AT" >/dev/null 2>&1
+AS="$SANDBOX/allowstar"; git init -q -b main "$AS"; mkdir -p "$AS/.agentic"
+printf 'schema: 1\ncheck:\n  quick: npm test\n  full: rm -f build/*\ntest:\n  one: |\n    pytest {path}\n' > "$AS/.agentic/harness.yml"
+out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AS" 2>&1)"
+ash() { grep -qF -- "$1" "$AS/.claude/settings.local.json" 2>/dev/null; }
+ck "a * gives no rule and says why"       '[[ "$out" == *"check.full gives no allow rule: it holds \$, a backtick, a *"* ]] && ! ash "rm -f"'
+ck "a block scalar gives no rule and says why" '[[ "$out" == *"test.one gives no allow rule: it is a block scalar"* ]] && ! ash pytest && ash "Bash(npm test)"'
+( cd "$AS" && git add -f .agentic/harness.yml && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+out="$(node "$REPO_ROOT/lib/projects.mjs" update "$AS" 2>&1)"
+ck "rules go once harness.yml is tracked" '[[ "$out" == *".agentic/harness.yml is tracked by git"* ]] && ! ash "Bash(npm test)" && ! grep -q "\"allow\"" "$AS/.agentic/.manifest.json"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AS" >/dev/null 2>&1
+AC="$SANDBOX/allowcommitted"; git init -q -b main "$AC"; mkdir -p "$AC/.agentic"
+printf 'schema: 1\ncheck:\n  quick: npm test\ntest:\n  one: bash {path}\n' > "$AC/.agentic/harness.yml"
+( cd "$AC" && git add .agentic/harness.yml && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AC" 2>&1)"
+ck "a committed harness.yml gives no rule" '[[ "$out" == *"is tracked by git, so it gives no allow rule"* ]] && ! grep -qs "Bash(" "$AC/.claude/settings.local.json"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AC" >/dev/null 2>&1
+AY="$SANDBOX/allowsymlink"; git init -q -b main "$AY"; mkdir -p "$AY/cfg"; ln -s cfg "$AY/.agentic"
+printf 'schema: 1\ncheck:\n  quick: npm test\n' > "$AY/cfg/harness.yml"
+( cd "$AY" && git add .agentic cfg && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AY" 2>&1)"
+ck "a committed .agentic symlink gives no rule" '[[ "$out" == *"is tracked by git, so it gives no allow rule"* ]] && ! grep -qs "Bash(" "$AY/.claude/settings.local.json"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AY" >/dev/null 2>&1
+AU="$SANDBOX/allowupper"; git init -q -b main "$AU"; mkdir -p "$AU/.AGENTIC"
+printf 'schema: 1\ncheck:\n  quick: npm test\n' > "$AU/.AGENTIC/harness.yml"
+( cd "$AU" && git add .AGENTIC && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" init "$AU" >/dev/null 2>&1
+ck "a committed .AGENTIC folder gives no rule" '! grep -qs "Bash(" "$AU/.claude/settings.local.json"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AU" >/dev/null 2>&1
+AD="$SANDBOX/allowdeleted"; git init -q -b main "$AD"; mkdir -p "$AD/.agentic"
+printf 'schema: 1\ncheck:\n  quick: npm test\n' > "$AD/.agentic/harness.yml"
+( cd "$AD" && git add .agentic/harness.yml && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" init "$AD" >/dev/null 2>&1
+( cd "$AD" && git rm -q --cached .agentic/harness.yml && git -c user.email=t@t -c user.name=t commit -qm rm ) >/dev/null 2>&1
+out="$(node "$REPO_ROOT/lib/projects.mjs" update "$AD" 2>&1)"
+ck "a copy first trusted from a committed file gives no rule after git rm" '[[ "$out" == *"came from git at the first trust"* ]] && ! grep -qs "Bash(" "$AD/.claude/settings.local.json"'
+node "$REPO_ROOT/lib/projects.mjs" trust "$AD" >/dev/null 2>&1
+ck "agentic trust clears the mark and gives the rule" 'grep -qs "Bash(npm test)" "$AD/.claude/settings.local.json"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AD" >/dev/null 2>&1
+ck "unmanage removes the mark" '[ -z "$(ls "$SANDBOX/.agentic/trusted" | grep "allowdeleted")" ]'
+AM="$SANDBOX/allowmanifest"; git init -q -b main "$AM"; mkdir -p "$AM/.agentic" "$AM/.claude"
+printf '{"schema":1,"managed":{},"allow":["Bash(mine)"]}\n' > "$AM/.agentic/.manifest.json"
+printf '{"permissions":{"allow":["Bash(mine)","Bash(other)"]}}\n' > "$AM/.claude/settings.local.json"
+( cd "$AM" && git add .agentic/.manifest.json && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" init "$AM" >/dev/null 2>&1
+ck "a committed manifest takes no user rule away" 'grep -q "Bash(mine)" "$AM/.claude/settings.local.json" && grep -q "Bash(other)" "$AM/.claude/settings.local.json"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AM" >/dev/null 2>&1
+AK="$SANDBOX/allowlinkman"; git init -q -b main "$AK"; mkdir -p "$AK/cfg" "$AK/.claude"; ln -s cfg "$AK/.agentic"
+printf '{"schema":1,"managed":{},"allow":["Bash(mine)"]}\n' > "$AK/cfg/.manifest.json"
+printf '{"permissions":{"allow":["Bash(mine)","Bash(other)"]}}\n' > "$AK/.claude/settings.local.json"
+( cd "$AK" && git add .agentic cfg && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+node "$REPO_ROOT/lib/projects.mjs" update "$AK" >/dev/null 2>&1
+ck "a manifest behind a committed .agentic symlink takes no user rule away" 'grep -q "Bash(mine)" "$AK/.claude/settings.local.json" && grep -q "Bash(other)" "$AK/.claude/settings.local.json"'
+AJ="$SANDBOX/allowbadjson"; git init -q -b main "$AJ"; mkdir -p "$AJ/.agentic" "$AJ/.claude"
+printf 'schema: 1\ncheck:\n  quick: npm test\n' > "$AJ/.agentic/harness.yml"
+printf '{"permissions": {"allow": [\n' > "$AJ/.claude/settings.local.json"; cp "$AJ/.claude/settings.local.json" "$SANDBOX/badjson.keep"
+out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AJ" 2>&1)"
+ck "an invalid settings.local.json is left byte-identical and says so" 'cmp -s "$AJ/.claude/settings.local.json" "$SANDBOX/badjson.keep" && [[ "$out" == *"settings.local.json is not valid JSON settings"* ]]'
+node "$REPO_ROOT/lib/projects.mjs" remove "$AJ" >/dev/null 2>&1
+
+echo "== baseline git rules in guard-git"
+BG="$SANDBOX/basegit"; git init -q -b main "$BG"; printf 'x\n' > "$BG/a.txt"
+( cd "$BG" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+bg() { python3 -c 'import json, sys; print(json.dumps({"session_id": "bg", "cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": sys.argv[2]}}))' "$BG" "$2" | PATH="${HOOK_PATH:-$PATH}" bash "$REPO_ROOT/hooks/$1"; }
+bgd() { case "$(bg "$@")" in *'"permissionDecision":"deny"'*) echo deny ;; *'"permissionDecision":"ask"'*) echo ask ;; '') echo none ;; *) echo other ;; esac; }
+ck "plain switch, fetch, add, merge-base and stash list are silent in both guards" '(for c in "git switch x" "git fetch" "git fetch origin main" "git fetch --all --prune" "git fetch -q --tags origin" "git add -A" "git merge-base a b" "git stash list"; do for h in guard-git.sh guard-outbound.sh; do [ "$(bgd $h "$c")" = none ] || exit 1; done; done)'
+ck "git switch -f on a clean tree is silent" '[ "$(bgd guard-git.sh "git switch -f x")" = none ]'
+printf 'y\n' >> "$BG/a.txt"
+ck "git switch -f, -qf, --force, --discard-changes, --discard or --di on a dirty tree is denied" '(for f in -f -qf --force --discard-changes --discard --di; do [ "$(bgd guard-git.sh "git switch $f x")" = deny ] || exit 1; done)'
+ck "a fetch that is not plain asks" '(for c in "git fetch --upload-pack=x origin" "git fetch --force" "git -C . fetch -f origin" "git fetch origin +main:main" "git fetch \"ext::sh -c x\"" "git fetch --upload=x origin" "git fetch --forc origin" "git fetch origin feat --refmap=+refs/heads/*:refs/heads/*" "git fetch ext::sh"; do [ "$(bgd guard-git.sh "$c")" = ask ] || exit 1; done)'
+ck "git switch -C, -qC or --force-create asks" '(for f in -C -qC --force-create --force-c; do [ "$(bgd guard-git.sh "git switch $f feat")" = ask ] || exit 1; done)'
+ck "git switch -c is silent" '[ "$(bgd guard-git.sh "git switch -c feat")" = none ]'
+ck "a deny still wins over the fetch ask" '[ "$(bgd guard-git.sh "git fetch -f && git reset --hard")" = deny ]'
 
 HT="$SANDBOX/hooktrust"; git init -q -b main "$HT"; mkdir -p "$HT/.agentic" "$HT/.docs" "$HT/migrations"
 printf 'x\n' > "$HT/a.txt"; ( cd "$HT" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -2313,6 +2455,28 @@ printf '{"session_id":"hard-2","cwd":"%s","hook_event_name":"SessionStart"}' "$H
 ck "a branch named a\"b\\c gives a valid JSONL line" 'jl'
 printf '{"session_id":"hard-3","cwd":"%s","hook_event_name":"SessionStart"}' "$HR" | PATH="$FG:$PYP" bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null
 ck "the same line is valid without jq"    'jl && tail -1 "$HR/.docs/sessions/index.jsonl" | grep -q "hard-3"'
+
+lastask() { tail -1 "$JL" | python3 -c 'import json, sys
+o = json.loads(sys.stdin.read())
+sys.exit(not (set(o) == {"ts", "hook", "project", "ask"} and o["ts"].endswith("Z") and o["hook"] == sys.argv[1]
+              and sys.argv[2] in ("-", o["project"]) and o["ask"].startswith(sys.argv[3])))' "$@"; }
+jlines() { grep -cs . "$JL"; }
+n0="$(jlines)"; out="$(bg guard-git.sh "git fetch -f")"
+ck "an ask writes one JSON line with hook, project and reason" '[ "$(jlines)" = $((n0 + 1)) ] && lastask guard-git basegit "This fetch is not a plain" && [ "$(printf "%s\n" "$out" | grep -c .)" = 1 ]'
+n0="$(jlines)"; bg guard-git.sh "git status" >/dev/null; bg guard-outbound.sh "git status" >/dev/null
+ck "a silent pass writes no line"         '[ "$(jlines)" = "$n0" ]'
+n0="$(jlines)"; bg guard-outbound.sh "gh api repos/o/r/issues/1/comments -f body=hi" >/dev/null
+ck "a gh api ask logs no API path"        '[ "$(jlines)" = $((n0 + 1)) ] && lastask guard-outbound basegit "'"'"'gh api'"'"' can write" && ! tail -1 "$JL" | grep -q "repos/o/r"'
+n0="$(jlines)"; out="$(HOOK_PATH="$PYP" bg guard-git.sh "git fetch -f")"
+ck "the ask line is written with python3 and no jq" '[ "$(jlines)" = $((n0 + 1)) ] && lastask guard-git basegit "This fetch is not a plain" && [[ "$out" == *"\"permissionDecision\":\"ask\""* ]]'
+n0="$(jlines)"; out="$(cd "$SANDBOX" && nop guard-outbound.sh fix-startwrite.json)"
+ck "the ask line is written with jq and no python3" '[ "$(jlines)" = $((n0 + 1)) ] && lastask guard-outbound - "mcp__gateway__start_deploy can act" && [[ "$out" == *"\"permissionDecision\":\"ask\""* ]]'
+n0="$(jlines)"; out="$(PATH="$NOPY" bash "$REPO_ROOT/hooks/guard-git.sh" < "$SANDBOX/p1-reset.json")"
+ck "fail_closed writes the line with no parser" '[ "$(jlines)" = $((n0 + 1)) ] && lastask guard-git - "guard-git could not read its input" && [[ "$out" == *"\"permissionDecision\":\"ask\""* ]]'
+mv "$JL" "$JL.keep"; mkdir "$JL"
+out="$(bg guard-git.sh "git fetch -f")"; rc=$?
+rmdir "$JL"; mv "$JL.keep" "$JL"
+ck "a failed log write leaves the decision and exit code alone" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | grep -c .)" = 1 ] && [[ "$out" == *"\"permissionDecision\":\"ask\""* ]]'
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
 ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'
 

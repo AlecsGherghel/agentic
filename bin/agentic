@@ -52,7 +52,7 @@ usage: agentic <command>
 
   init [path]          register a project and set up its local harness files
   update [path...]     refresh what the harness owns in registered projects
-                       (--dry-run to preview, --only=shim,exclude,agentic)
+                       (--dry-run to preview, --only=shim,exclude,agentic,allow)
   projects             list registered projects
   unmanage <path>      stop managing a project, leaving its files in place
   trust [path]         show the harness.yml diff, then make it the copy the hooks read

@@ -57,12 +57,13 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
    | `~/.local/bin/agentic` | `bin/agentic` (set `AGENTIC_BIN_DIR` to change the folder; an existing real file is kept) |
 
 3b. Merges a managed block into each Claude `settings.json`: the guardrail
-   hooks; a small permission baseline (read-only `git`/`gh` allowed, `git push`
-   and `gh pr create` ask, `sudo` denied); and `attribution` set to empty
-   strings so no co-author trailer is added to commits or PR bodies. It also
-   sets `outputStyle` to `ste`. Uninstall puts back the earlier value when the
-   key is still `ste`. Everything
-   else in the file is preserved, and `uninstall` removes only what was added.
+   hooks; a small permission baseline (read-only `git`/`gh`, `git add`,
+   `switch`, `fetch`, `merge-base` and `stash list` allowed, `sudo` denied).
+   `guard-git` still refuses or asks about their risky forms. It sets
+   `attribution` to empty strings, so no co-author trailer is added to commits
+   or PR bodies. It also sets `outputStyle` to `ste`. Uninstall puts back the
+   earlier value when the key is still `ste`. Everything else in the file is
+   preserved, and `uninstall` removes only what was added.
    A `settings.json` that is not valid JSON is left untouched and reported.
 
 4. Adds a managed import block (`# >>> agentic >>>` … `# <<< agentic <<<`) to
@@ -122,20 +123,25 @@ bin/agentic projects                  # list them
 ```
 
 `init` writes `CLAUDE.local.md`, creates `.agentic/`, and adds `/.agentic/`,
-`/.docs/` and `/CLAUDE.local.md` to `.git/info/exclude`. It never touches the
+`/.docs/`, `/CLAUDE.local.md` and `/.claude/settings.local.json` to
+`.git/info/exclude`. It never touches the
 tracked ignore file. Run `/init-context` inside the project to fill
 `.agentic/harness.yml` with its verified build, test, and lint commands.
 
 `update` adds what is missing and never rewrites what you edited: files we
 wrote are hash-tracked, so a hand-edited one is reported and left alone. Your
-project skills, MCP config, permission lists, and every tracked file are never
-touched. `bin/agentic unmanage <path>` stops managing a project without
+project skills, MCP config, your own permission rules, and every tracked file are
+never touched. `bin/agentic unmanage <path>` stops managing a project without
 deleting anything of yours.
 
 The hooks read a trusted copy of `harness.yml` from `~/.agentic/trusted/`.
 `init` and `update` make it when none exists, and never replace it. After a
 change to `harness.yml`, run `bin/agentic trust` in the project. It prints the
 diff and then trusts the new file. Until then the hooks use the old copy.
+`init`, `update` and `trust` add an allow rule for each `check.quick`,
+`check.full` and `test.one` command of the trusted copy to the untracked
+`.claude/settings.local.json`. A new copy removes the old rules. `unmanage`
+takes them back. A tracked `harness.yml` gives no rule.
 `stop_check` runs `check.quick` without a shell. Put a command with shell
 operators in a script.
 
