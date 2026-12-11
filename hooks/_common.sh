@@ -48,7 +48,8 @@ print(d if isinstance(d,str) else ("true" if d is True else ""))' "$1" <<<"$HOOK
 
 jstr() {
   if command -v jq >/dev/null 2>&1; then printf '%s' "$1" | jq -Rs .
-  else python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"
+  else python3 -I -c 'import json,os,sys
+sys.stdout.buffer.write(json.dumps(os.fsencode(sys.argv[1]).decode("utf-8", "replace"), ensure_ascii=False).encode() + b"\n")' "$1"
   fi
 }
 

@@ -2696,6 +2696,8 @@ printf '{"session_id":"hard-2","cwd":"%s","hook_event_name":"SessionStart"}' "$H
 ck "a branch named a\"b\\c gives a valid JSONL line" 'jl'
 printf '{"session_id":"hard-3","cwd":"%s","hook_event_name":"SessionStart"}' "$HR" | PATH="$FG:$PYP" bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null
 ck "the same line is valid without jq"    'jl && tail -1 "$HR/.docs/sessions/index.jsonl" | grep -q "hard-3"'
+jsx() { PATH="$1" bash -c '. "$1/hooks/_common.sh" </dev/null; jstr "a −0 \"b\""' _ "$REPO_ROOT"; }
+ck "jstr writes the same bytes with and without jq" '[ "$(jsx "$PYP")" = "\"a −0 \\\"b\\\"\"" ] && [ "$(jsx "$JQPATH:$PYP")" = "$(jsx "$PYP")" ] && [ "$(LC_ALL=C jsx "$PYP")" = "$(jsx "$PYP")" ]'
 
 lastask() { tail -1 "$JL" | python3 -c 'import json, sys
 o = json.loads(sys.stdin.read())
