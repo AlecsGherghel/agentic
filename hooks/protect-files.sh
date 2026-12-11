@@ -22,6 +22,9 @@ TRUSTED="$(cd -P "$HOME" 2>/dev/null && pwd)/.agentic/trusted/"
 NOTRUST="That is a trusted copy of a harness.yml, which the hooks obey. Only the user changes it, with agentic trust."
 case "$FILE" in "$HOME/.agentic/trusted/"*) deny "$NOTRUST" ;; esac
 [ -n "$REAL" ] && case "$REALFILE" in "$TRUSTED"*) deny "$NOTRUST" ;; esac
+NORECORDS="That is the record store, which the gates read. Only the hooks write it."
+case "$FILE" in "$HOME/.agentic/records/"*) deny "$NORECORDS" ;; esac
+[ -n "$REAL" ] && case "$REALFILE" in "${TRUSTED%trusted/}records/"*) deny "$NORECORDS" ;; esac
 # Below the trusted deny: one project's hooks.disable must not open every project's copy.
 disabled protect-files && exit 0
 

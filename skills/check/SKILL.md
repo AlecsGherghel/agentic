@@ -1,7 +1,7 @@
 ---
 name: check
 description: Run this project's own lint, type, and test commands from .agentic/harness.yml, fix what fails within a bounded loop, and report the result honestly with real output. Use before claiming work is done, before opening a PR, and whenever the user asks to check, verify, or validate the current changes.
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*), Bash(bin/agentic growth:*), Bash(agentic growth:*), Read, Edit, Write, Grep, Glob
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*), Bash(bin/agentic growth:*), Bash(agentic growth:*), Bash(bin/agentic check:*), Bash(agentic check:*), Read, Edit, Write, Grep, Glob
 ---
 
 # check
@@ -21,12 +21,21 @@ record the answer by running `/init-context`, which writes the file.
 
 ## 2. Run quick, then full
 
-Run the quick command first because it fails fastest. Run the full one only if
+Run each check through the runner, alone, from the repo root: `agentic check quick`, then
+`agentic check full`. Use `bin/agentic` when the repo root has it. The runner starts the command
+of `harness.yml` with no shell. It exits with the real exit code and prints the last lines of
+the output. It writes a check record for the tree, and the commit gate reads that record.
+
+- A pipe, `;`, `&&` or a redirect after the runner call gives no Log line. Run it alone.
+- "no record: the run changed a file" means that a formatter ran. Run the runner again.
+- The runner refuses a check command with a shell operator other than `&&`, a `cd` or an env prefix. Report it.
+- With no `agentic` on PATH, run the bare commands. Say that no record exists.
+
+Run the quick check first because it fails fastest. Run the full one only if
 quick passes, unless the user asked for everything.
 
-These commands are not pre-approved, so expect one permission prompt per repo.
-Mention that adding the exact commands to that repo's
-`.claude/settings.local.json` allow-list stops the prompting.
+`agentic init`, `update` and `trust` write the allow rule for the runner. Without it, expect
+one permission prompt per repo.
 
 ## 3. Fix what fails, within limits
 

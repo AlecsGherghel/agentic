@@ -10,13 +10,15 @@ need_payload guard-git
 # An ask, so it waits until every deny below has had its say.
 TRUSTASK=""
 # Raw text misses "$HOME/bin/agentic" trust; the segments strip quotes and paths.
-if load_segments 'trust|unmanage|projects\.mjs'; then
+if load_segments 'trust|unmanage|projects\.mjs|\.agentic/records'; then
   seg '^((ba|z|da|k)?sh +)?([^ ]*/)?agentic +trust( |$)|(^| |/)projects\.mjs +trust( |$)' \
     && TRUSTASK="agentic trust makes the live harness.yml the copy the hooks obey. Only the user decides that."
   seg '^((ba|z|da|k)?sh +)?([^ ]*/)?agentic +unmanage( |$)|(^| |/)projects\.mjs +remove( |$)' \
     && TRUSTASK="agentic unmanage deletes the trusted harness.yml copy, so the live file rules again. Only the user decides that."
   seg '\.agentic/trust' \
     && TRUSTASK="That touches the trusted harness.yml copies, which the hooks obey. Only the user changes them."
+  seg '\.agentic/records' \
+    && TRUSTASK="That touches the record store, which the gates read. Only the hooks write it."
 fi
 
 load_segments '(^|[^A-Za-z])git([^A-Za-z]|$)' || { [ -n "$TRUSTASK" ] && ask "$TRUSTASK"; exit 0; }
@@ -276,7 +278,16 @@ if seg '^git commit( |$)'; then
         1) deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)." ;;
         2) N="$(printf '%s\n' "$GREEN_OPEN" | grep -c .)"; FIRST="$(printf '%s\n' "$GREEN_OPEN" | head -1)"
            deny "REVIEW.md for task $(tfield key "$TASK") holds $N open Blocking finding(s); first: ${FIRST:0:120}. Fix and run /review again, or mark it resolved or declined with the reason." ;;
-      esac ;;
+      esac
+      # The record names the work tree, not the index, so a commit of one track at a time passes.
+      # A project with no check command, or with no check stage, needs no record.
+      K=full; [ -n "$(harness_cmd "$GROOT" full)" ] || K=quick
+      STAGES="$(flow_stages "$GROOT")"
+      KCMD="$(harness_cmd "$GROOT" "$K")"
+      if [ -n "$KCMD" ] && { [ -z "$STAGES" ] || grep -qx check <<<"$STAGES"; }; then
+        MISS="$(python3 "$HOOK_DIR/_records.py" miss "$GROOT" "$K" "$KCMD" 2>/dev/null)" || MISS="guard-git could not read the check records."
+        [ -z "$MISS" ] || evidence_deny "$(evidence_mode "$GROOT" check)" "$MISS"
+      fi ;;
   esac
 fi
 

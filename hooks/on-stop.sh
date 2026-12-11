@@ -9,7 +9,7 @@ disabled on-stop && exit 0
 TRANSCRIPT="$(jqr '.transcript_path')"
 [ -f "$TRANSCRIPT" ] && (node "$HOOK_DIR/../lib/sessions.mjs" index "$TRANSCRIPT" </dev/null >/dev/null 2>&1 &)
 
-[ "$(jqr '.stop_hook_active')" = "true" ] && exit 0
+ACTIVE="$(jqr '.stop_hook_active')"
 [ -n "$HOOK_SESSION" ] || exit 0
 BASE="$HOME/.agentic/sessions/$HOOK_SESSION.json"
 [ -f "$BASE" ] || exit 0
@@ -19,7 +19,7 @@ if command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else SHA="sha256
 SIG=""
 # The tree at this stop, however it was edited. Untracked files by size and
 # mtime, not content: hashing them cost seconds on a large repo.
-if [ -n "$ROOT" ] && { [ -d "$ROOT/.docs" ] || [ -d "$ROOT/.agentic" ]; }; then
+if [ "$ACTIVE" != true ] && [ -n "$ROOT" ] && { [ -d "$ROOT/.docs" ] || [ -d "$ROOT/.agentic" ]; }; then
   # No commits yet: diff HEAD fails, so staged and unstaged changes stand in for it.
   SIG="$({ git -C "$ROOT" rev-parse HEAD
     git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD 2>/dev/null ||
@@ -39,32 +39,15 @@ p=sys.argv[2]
 d=json.load(open(p, encoding="utf-8")); d[sys.argv[3]]=sys.argv[4]; write_json(p,d,ensure_ascii=False)' "$HOOK_DIR" "$BASE" "$1" "$2" 2>/dev/null || true; }
 bseen() { grep -qF "\"$1\": " "$BASE" 2>/dev/null; }
 
-# No shell, so a harness.yml edit cannot chain a command onto the check. A function,
-# not $( ) around the heredoc: bash 3.2 misparses a quoted heredoc inside $( ).
-# AGENTIC_STOP_CHECK_TIMEOUT exists for the smoke test only.
-run_quick() { python3 -I - "$ROOT" "$1" "${AGENTIC_STOP_CHECK_TIMEOUT:-120}" <<'PY'
-import shlex, subprocess, sys
-root, cmd, limit = sys.argv[1:4]
-try: limit = float(limit)
-except ValueError: limit = 120.0
-try:
-    r = subprocess.run(shlex.split(cmd), cwd=root, timeout=limit, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-except subprocess.TimeoutExpired as e:
-    sys.stdout.write((e.output or b"").decode(errors="replace"))
-    print(f"\ncheck.quick timed out after {limit:g} seconds.")
-    sys.exit(124)
-except (OSError, ValueError) as e:
-    print(f"check.quick could not start: {e}")
-    sys.exit(127)
-sys.stdout.write(r.stdout.decode(errors="replace"))
-sys.exit(r.returncode if r.returncode > 0 else (1 if r.returncode else 0))
-PY
-}
+# The runner uses no shell, so a harness.yml edit cannot chain a command onto the check. It
+# writes the check record with the real exit code. AGENTIC_STOP_CHECK_TIMEOUT exists for the smoke test only.
+run_quick() { CLAUDE_CODE_SESSION_ID="$HOOK_SESSION" python3 "$HOOK_DIR/_records.py" check "$ROOT" quick "$1" \
+  "$([ -n "$(trusted_harness "$ROOT")" ] && echo 1 || echo 0)" on-stop "${AGENTIC_STOP_CHECK_TIMEOUT:-120}"; }
 
-NOTICE=""
+NOTICE=""; QOUT=""; QRC=0
 HY="$ROOT/.agentic/harness.yml"; HF="$([ -n "$ROOT" ] && harness_file "$ROOT")"
-if [ -n "$ROOT" ] && harness_changed "$ROOT"; then
+if [ "$ACTIVE" = true ]; then :
+elif [ -n "$ROOT" ] && harness_changed "$ROOT"; then
   bseen trust_noticed || { bset trust_noticed 1
     NOTICE="harness.yml changed since trusted; the hooks use the trusted copy. Run: agentic trust $ROOT"; }
 elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HF"; then
@@ -72,25 +55,53 @@ elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space
     QUICK="$(harness_cmd "$ROOT" quick)"
     case "$QUICK" in
       '') ;;
-      *[\;\&\|\<\>\$\`]*)
+      *[\;\|\<\>\$\`]*)
         bseen quick_refused || { bset quick_refused 1
           NOTICE="stop_check needs a command with no shell operators; put it in a script"; } ;;
       *)
-        OUT="$(run_quick "$QUICK" 2>&1)"; RC=$?
+        QOUT="$(run_quick "$QUICK" 2>&1)"; QRC=$?
         bset checked "$SIG"
-        if [ "$RC" -ne 0 ]; then
-          block "The project's quick check failed, so this work is not done yet:
-
-$(printf '%s' "$OUT" | tail -40)
-
-Fix it, or say you are leaving it red on purpose — this will not ask again."
+        # The runner refused the command. Only the user can change it, so this is a notice and not a block.
+        if [ "$QRC" = 2 ] && [[ "$QOUT" == *"Put the command in a script."* ]]; then
+          QRC=0; QOUT=""
+          bseen quick_refused || { bset quick_refused 1
+            NOTICE="stop_check needs a command with no shell operators; put it in a script"; }
         fi ;;
     esac
   fi
 fi
 
+# A red record for this tree blocks 3 times, also when stop_hook_active is true: the stop directly
+# after a block would pass otherwise. Claude Code ends a block chain after 8 in a row.
+BOUND="$([ -n "$ROOT" ] && task_for_session "$ROOT" "$HOOK_SESSION")"
+RED="$([ -n "$ROOT" ] && python3 "$HOOK_DIR/_records.py" red "$ROOT" "$HOOK_SESSION" "$([ -n "$BOUND" ] && echo 1 || echo 0)" 2>/dev/null)"
+if [ -n "$RED" ]; then
+  read -r RT RK RX <<<"$RED"
+  RN="$(sed -n "s/.*\"red_blocks\": \"$RT \([0-9]*\)\".*/\1/p" "$BASE" | head -1)"; RN="${RN:-0}"
+  if [ "$RN" -lt 3 ]; then
+    bset red_blocks "$RT $((RN + 1))"
+    block "The project's $RK check failed for this tree (exit $RX), so this work is not done yet. Attempt $((RN + 1)) of 3.${QOUT:+
+
+$QOUT}
+
+Fix the failure. Then run agentic check $RK alone, from the repo root."
+  elif [ "$RN" -eq 3 ]; then
+    bset red_blocks "$RT 4"
+    RTASK="${BOUND:-$(task_for_branch "$ROOT")}"
+    if [ -n "$RTASK" ]; then
+      [ -z "$(tail -c 1 "$RTASK")" ] || echo >> "$RTASK"
+      printf -- '- %s stop — red check (3 attempts)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$RTASK"
+    fi
+  fi
+elif [ "$QRC" -ne 0 ]; then
+  block "The project's quick check failed, so this work is not done yet:
+
+$QOUT"
+fi
+[ "$ACTIVE" = true ] && exit 0
+
 LEAD=""; MIDRUN=""; UPDATED=""; TASK="$([ -n "$ROOT" ] && task_for_branch "$ROOT")"
-BOUND="$([ -n "$ROOT" ] && task_for_session "$ROOT" "$HOOK_SESSION")"; BKEY="$([ -n "$BOUND" ] && tfield key "$BOUND")"
+BKEY="$([ -n "$BOUND" ] && tfield key "$BOUND")"
 if [ -n "$TASK" ]; then
   KEY="$(tfield key "$TASK")"; STAGE="$(tfield stage "$TASK")"; UPDATED="$(tfield updated_at "$TASK")"
   LEAD="Task $KEY is at stage $STAGE ($(tfield tier "$TASK") tier). "
@@ -137,9 +148,9 @@ except Exception:
 # No go record, or an unknown base, gives no measure.
 try:
     import _records
-    tbase, tbudget = (key and _records.task_base(root, key)) or ("", "")
+    tbase, budget, scope = (key and _records.task_base(root, key)) or ("", None, "")
 except Exception:
-    tbase = tbudget = ""
+    tbase, budget, scope = "", None, ""
 parts, save = [], False
 
 def git(*a):
@@ -180,22 +191,22 @@ if not parts and head == base and dirty.rstrip("\n") == (b.get("dirty") or "").r
 if tbase and _growth:
     try: m = _growth.measure(root, tbase)
     except Exception: m = None
-    try: budget = (int(tbudget) or None) if tbudget.isdigit() else _growth.budget(root)
-    except Exception: budget = None
-    # growth_flagged counts the doubled thresholds crossed (budget, 2x, 4x, ...); an
-    # older session file holds True, which compares as 1.
-    level, nxt = 0, budget
-    while m and budget and _growth.weighted(m) > nxt:
-        level += 1; nxt *= 2
-    if level > int(b.get("growth_flagged") or 0):
-        b["growth_flagged"] = level; save = True
+    if m and budget and _growth.weighted(m) > budget and not b.get("growth_flagged"):
+        b["growth_flagged"] = True; save = True
         parts.append("{} grew code +{} −{}, tests +{} −{} across {} file(s) ({} new) in this task: "
                      "{} weighted lines over the {}-line budget (tests count half). Say whether that size is "
-                     "needed, or name what could come out — the lean pass in /review finds specifics. This asks "
-                     "again only past {} weighted lines.".format(os.path.basename(root), m["code_added"],
-                                                                 m["code_removed"], m["test_added"], m["test_removed"],
-                                                                 m["files"], m["new_files"], _growth.weighted(m),
-                                                                 budget, nxt))
+                     "needed, or name what could come out — the lean pass in /review finds specifics. This "
+                     "will not ask again.".format(os.path.basename(root), m["code_added"],
+                                                  m["code_removed"], m["test_added"], m["test_removed"],
+                                                  m["files"], m["new_files"], _growth.weighted(m), budget))
+
+if tbase and scope and not b.get("scope_flagged"):
+    try: out = _records.outside(root, tbase, scope)
+    except Exception: out = []
+    if out:
+        b["scope_flagged"] = True; save = True
+        parts.append("{} file(s) outside the scope of the task: {}. Move the change back into the scope, or "
+                     "stop and ask for new terms. This will not ask again.".format(len(out), ", ".join(out[:10])))
 
 try:
     import _bloat

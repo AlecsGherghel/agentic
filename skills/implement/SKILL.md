@@ -99,7 +99,8 @@ rules override the steps above:
 - Run no `/check` and no `reviewer`. `/flow` runs both after every track returns, as the judge
   of the finished work.
 - Write the tests that the track asks for. Run them with `test.one` from
-  `.agentic/harness.yml`. Then run `check.quick` and `check.full`. A failure that you find
+  `.agentic/harness.yml`. Then run `agentic check quick` and `agentic check full`, each alone,
+  from the repo root. A failure that you find
   now costs less than one that `/flow` finds later.
 - Fix a failure in your own files, for three rounds at most. Never weaken a test to pass.
   A failure in a file outside the handover's `files:` belongs to another track, so report

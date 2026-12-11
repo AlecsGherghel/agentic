@@ -98,8 +98,16 @@ else
         K="$k"; LINES="$LINES${LINES:+
 }ran check.$k"
       done
+      BARE="$K"
+      RUNNER='^ +([^ ]*/)?agentic +check( +(quick|full))? +$'
+      if [[ "$CMD" =~ $RUNNER ]]; then K="${BASH_REMATCH[3]:-full}"; LINES="ran check.$K"; fi
       [ -n "$K" ] || finish
       [ "$(jqr '.tool_input.run_in_background')" = true ] && finish
+      # A bare run keeps its Log line for the older gate rule, and gives no record. Once a session.
+      if [ -n "$BARE" ] && [ -z "$FAILED" ] && [ -n "$STATE" ] && ! shas noted bare; then
+        printf 'noted bare\n' >> "$STATE"
+        WARN="${WARN:+$WARN }A bare run of the check command writes no check record. Run agentic check $BARE alone, from the repo root."
+      fi
       # A failed run is not a check run: the commit gate counts only the lines written on success.
       if [ -n "$FAILED" ]; then
         LINES=""

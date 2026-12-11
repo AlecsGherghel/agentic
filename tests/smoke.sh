@@ -935,15 +935,15 @@ gbase g9; glines 400 big.py; gstop g9 >/dev/null; rm "$GR/big.py"
 gcompact g9 "$GR2"; gbind g9 "$GR2"; glines 400 "../grow2/big.py"
 ck "another repo does not inherit the flags" 'printf "{\"session_id\":\"g9\",\"cwd\":\"%s\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}" "$GR2" | bash "$REPO_ROOT/hooks/on-stop.sh" | grep -q "grew code"'
 gbase g10; glines 15 mid.py; gstop g10 > "$SANDBOX/g10-1.out"
-ck "growth past the budget asks once"     'grep -q "asks again only past 20 weighted lines" "$SANDBOX/g10-1.out"'
+ck "growth past the budget asks once"     'grep -q "over the 10-line budget" "$SANDBOX/g10-1.out" && grep -q "This will not ask again" "$SANDBOX/g10-1.out"'
 glines 18 mid.py; gstop g10 > "$SANDBOX/g10-2.out"
 ck "growth under the next threshold is quiet" '[ ! -s "$SANDBOX/g10-2.out" ]'
 glines 25 mid.py; gstop g10 > "$SANDBOX/g10-3.out"
-ck "growth past the next threshold asks again" 'grep -q "asks again only past 40 weighted lines" "$SANDBOX/g10-3.out"'
+ck "growth past twice the budget does not ask again" '[ ! -s "$SANDBOX/g10-3.out" ]'
 glines 35 mid.py; gstop g10 > "$SANDBOX/g10-4.out"
 ck "and is quiet until the doubled one after" '[ ! -s "$SANDBOX/g10-4.out" ]'
 glines 45 mid.py; gstop g10 > "$SANDBOX/g10-5.out"
-ck "past the doubled threshold it asks again" 'grep -q "asks again only past 80 weighted lines" "$SANDBOX/g10-5.out"'
+ck "and not past four times the budget" '[ ! -s "$SANDBOX/g10-5.out" ]'
 rm "$GR/mid.py"
 
 GW="$SANDBOX/growsplit"; git init -q -b main "$GW"; mkdir -p "$GW/.agentic" "$GW/tests"
@@ -1053,10 +1053,10 @@ gedit() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"PostToolUse",
 gsetstage() { python3 -c 'import re,sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(re.sub(r"(?m)^stage: .*$", "stage: "+sys.argv[2], s, 1))' "$GR/.docs/$1/TASK.md" "$2"; }
 printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
 T0="$(git -C "$GR" rev-parse HEAD)"; gstart t1; gstart t2
-gbind t1 "$GR" 'scope: src/ lib/*.py\ndeps: left-pad\nbudget: 50\nwaive: tests\nrisk: hooks ci\ngo: push pr\n'
+gbind t1 "$GR" 'scope: src/ lib/*.py mid.py\ndeps: left-pad\nbudget: 50\nwaive: tests\nrisk: hooks ci\ngo: push pr\n'
 ck "the go writes one go record"          '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 1 ] && [ "$(grec t1 0 kind)" = go ]'
 ck "the go record holds the session, the branch and the base" '[ "$(grec t1 0 session)" = t1 ] && [ "$(grec t1 0 branch)" = main ] && [ "$(grec t1 0 base)" = "$T0" ]'
-ck "the go record holds the terms of the brief" '[ "$(grec t1 0 scope)" = "src/ lib/*.py" ] && [ "$(grec t1 0 deps)" = left-pad ] && [ "$(grec t1 0 budget)" = 50 ] && [ "$(grec t1 0 waive)" = tests ] && [ "$(grec t1 0 go)" = "push pr" ]'
+ck "the go record holds the terms of the brief" '[ "$(grec t1 0 scope)" = "src/ lib/*.py mid.py" ] && [ "$(grec t1 0 deps)" = left-pad ] && [ "$(grec t1 0 budget)" = 50 ] && [ "$(grec t1 0 waive)" = tests ] && [ "$(grec t1 0 go)" = "push pr" ]'
 ck "the go record holds the declared risk areas" '[ "$(grec t1 0 risk)" = "hooks ci" ]'
 ck "the go record has a time"             'grec t1 0 ts | grep -Eq "^[0-9T:-]+Z$"'
 gedit t1 t1
@@ -1093,6 +1093,25 @@ gstart t5
 glines 400 big.py; printf 'n\n' > "$GR/NOTES.md"
 ck "no go record gives no signal"         '[ -z "$(gstop t5)" ]'
 ck "the same tree blocks the session with a go record" 'gstop t4 | grep -q "over the 10-line budget"'
+rm -f "$GR/big.py" "$GR/NOTES.md"; rm -rf "$GR/.docs/t5"
+gbudget() { python3 -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _records; print(_records.task_base(sys.argv[2], sys.argv[3])[1])' "$REPO_ROOT/hooks" "$GR" "$1"; }
+gagain() { gsetstage "$1" committed; gedit "$1" "$1"; python3 -c 'import re,sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(s.replace("branch: main\n", "branch: main\nbudget: 900\n", 1) if "budget:" not in s else re.sub(r"(?m)^budget: .*$", "budget: 900", s))' "$GR/.docs/$1/TASK.md"; gsetstage "$1" implementing; gedit "$1" "$1"; }
+gstart tb; gbind tb "$GR" 'budget: 40\n'; gagain tb
+ck "a later go holds the higher budget"   '[ "$(grec tb 1 budget)" = 900 ]'
+ck "a higher budget in a later go raises nothing" '[ "$(gbudget tb)" = 40 ]'
+gsetstage tb merged
+gstart tc; gbind tc; gagain tc
+ck "a go with no budget holds the project budget against a later go" '[ "$(gbudget tc)" = 10 ]'
+gsetstage tc merged
+gstart td; gbind td "$GR" 'budget: 0\n'; gagain td
+ck "budget 0 in a go is no limit, so the other go holds" '[ "$(gbudget td)" = 900 ]'
+gsetstage td merged
+gstart ts; gbind ts "$GR" 'scope: src/ lib/*.py\n'; mkdir -p "$GR/src" "$GR/lib"
+printf 'a = 1\n' > "$GR/src/in.py"; printf 'b = 1\n' > "$GR/lib/in.py"; printf 'c = 1\n' > "$GR/out.py"
+gstop ts > "$SANDBOX/ts-1.out"
+ck "a file outside the scope gives the scope signal" 'grep -q "1 file(s) outside the scope of the task: out.py\." "$SANDBOX/ts-1.out"'
+ck "the scope signal fires once"          '[ -z "$(gstop ts)" ]'
+rm -rf "$GR/src" "$GR/lib" "$GR/out.py"; gsetstage ts merged
 rm -rf "$GR/big.py" "$GR/NOTES.md" "$GR/.docs/t5"; gsetstage t4 merged
 git -C "$GR" switch -q -c feat/tb; gstart t6; mkdir -p "$GR/.docs/t6"
 printf -- '---\nkey: t6\ntier: quick\nstage: implementing\nbranch: feat/tb\n---\n## Log\n' > "$GR/.docs/t6/TASK.md"
@@ -1271,6 +1290,8 @@ ck "interrupted check runs never end red" 'fnoop red-int && [ "$(fred)" = 1 ]'
 ck "a background check run is not logged" 'fnoop bg-check'
 ck "a piped check run is not logged"      'fnoop piped-check'
 ck "a shell-backgrounded check run is not logged" 'fnoop amp-check'
+fl skill-run.sh redir-check > "$SANDBOX/bare-note.out"
+ck "a passing bare check run gets the note about the runner" 'grep -q "writes no check record. Run agentic check full alone" "$SANDBOX/bare-note.out"'
 ck "but &> and && do not count as background" 'fran redir-check'
 git -C "$FX" switch -q -c feat/norun
 for i in 1 2; do fnoop rn-fail; done
@@ -2098,17 +2119,18 @@ alman() { python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).ge
 node "$REPO_ROOT/lib/projects.mjs" init "$AL" >/dev/null 2>&1
 ck "init writes one rule per && part of check.quick" 'alhas "Bash(npm run lint)" && alhas "Bash(npm test)"'
 ck "init writes a rule for check.full"    'alhas "Bash(make all)"'
+ck "init writes the rule for the check runner" 'alhas "Bash(agentic check:*)"'
 ck "test.one with {path} gives a prefix rule" 'alhas "Bash(pytest -q:*)"'
 ck "a user key and a user rule survive"   'alhas "Bash(mine)" && grep -q "\"theme\": \"x\"" "$AL/.claude/settings.local.json" && grep -qF "Bash(rm:*)" "$AL/.claude/settings.local.json"'
-ck "the manifest records only the added rules" 'alman "Bash(npm run lint)" "Bash(npm test)" "Bash(make all)" "Bash(pytest -q:*)"'
+ck "the manifest records only the added rules" 'alman "Bash(npm run lint)" "Bash(npm test)" "Bash(agentic check:*)" "Bash(make all)" "Bash(pytest -q:*)"'
 ck "settings.local.json is in the exclude file" 'grep -qx "/.claude/settings.local.json" "$AL/.git/info/exclude"'
 node "$REPO_ROOT/lib/projects.mjs" update "$AL" >/dev/null 2>&1
-ck "a second run adds no duplicate"       '[ -z "$(alw | sort | uniq -d)" ] && [ "$(alw | grep -c .)" = 5 ]'
+ck "a second run adds no duplicate"       '[ -z "$(alw | sort | uniq -d)" ] && [ "$(alw | grep -c .)" = 6 ]'
 printf "schema: 1\ncheck:\n  quick: npm run lint\n  full: make \$TARGET\ntest:\n  one: pytest -k '{path}'\n" > "$AL/.agentic/harness.yml"
 out="$(node "$REPO_ROOT/lib/projects.mjs" trust "$AL" 2>&1)"
 ck "a command with \$ gives no rule and says why" '[[ "$out" == *"check.full gives no allow rule"* ]] && ! alw | grep -q make'
 ck "an open quote before {path} gives no rule" '[[ "$out" == *"test.one gives no allow rule"* ]] && ! alw | grep -q pytest'
-ck "a changed trusted copy removes the old rules" '! alhas "Bash(npm test)" && alhas "Bash(npm run lint)" && alhas "Bash(mine)" && alman "Bash(npm run lint)"'
+ck "a changed trusted copy removes the old rules" '! alhas "Bash(npm test)" && alhas "Bash(npm run lint)" && alhas "Bash(mine)" && alman "Bash(npm run lint)" "Bash(agentic check:*)"'
 printf 'schema: 1\ncheck:\n  quick: npm run lint\n  full: make live\n' > "$AL/.agentic/harness.yml"
 node "$REPO_ROOT/lib/projects.mjs" update "$AL" >/dev/null 2>&1
 ck "a live harness.yml that differs from the trusted copy gives no rule" '! alhas "Bash(make live)"'
@@ -2282,6 +2304,10 @@ tstart hq1 "$HQ" >/dev/null; stop_out="$(tstop hq1 "$HQ")"
 ck "a check.quick with a shell operator does not run" '[ ! -e "$SANDBOX/hq-touched" ] && [[ "$stop_out" == *"no shell operators"* ]]'
 printf 'stop_check: true\ncheck:\n  quick: sleep 5\nprotected:\n  - a.txt\n' > "$HQ/.agentic/harness.yml"
 tstart hq2 "$HQ" >/dev/null; stop_out="$(TO=1 tstop hq2 "$HQ")"
+printf 'stop_check: true\ncheck:\n  quick: cd sub && sh q.sh\n' > "$HQ/.agentic/harness.yml"
+tstart hq4 "$HQ" >/dev/null; hq4_out="$(tstop hq4 "$HQ")"; printf 'y\n' > "$HQ/b.txt"
+ck "a check.quick with a cd gives the notice once and no block after an edit" '[[ "$hq4_out" == *"no shell operators"* && "$hq4_out" != *"quick check failed"* ]] && hq4_out="$(tstop hq4 "$HQ")" && [[ "$hq4_out" != *"quick check failed"* && "$hq4_out" != *"no shell operators"* ]]'
+rm -f "$HQ/b.txt"; printf 'stop_check: true\ncheck:\n  quick: sleep 5\nprotected:\n  - a.txt\n' > "$HQ/.agentic/harness.yml"
 ck "a check.quick past the timeout is a failed check" '[[ "$stop_out" == *"quick check failed"* && "$stop_out" == *"timed out"* ]]'
 start_out="$(tstart hq3 "$HQ")"
 out="$(printf '{"session_id":"tq","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$HQ" "$HQ/a.txt" | bash "$REPO_ROOT/hooks/protect-files.sh")"
@@ -2692,6 +2718,168 @@ mv "$JL" "$JL.keep"; mkdir "$JL"
 out="$(bg guard-git.sh "git fetch -f")"; rc=$?
 rmdir "$JL"; mv "$JL.keep" "$JL"
 ck "a failed log write leaves the decision and exit code alone" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | grep -c .)" = 1 ] && [[ "$out" == *"\"permissionDecision\":\"ask\""* ]]'
+echo "== check records"
+CR="$SANDBOX/checkrec"; git init -q -b main "$CR"; mkdir -p "$CR/.agentic" "$CR/.docs/c" "$CR/sub"
+printf 'x\n' > "$CR/a.txt"; printf 'exit "$(cat "%s")"\n' "$SANDBOX/cr-exit" > "$CR/full.sh"; printf 'date >> grow.txt\n' > "$CR/q.sh"
+( cd "$CR" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+crh() { printf "$@" > "$CR/.agentic/harness.yml"; }
+crh 'check:\n  quick: sh q.sh\n  full: sh full.sh\n'
+crtask() { printf -- '---\nkey: c\ntier: standard\nstage: implementing\nbranch: main\n---\n## Log\n- %s step 1/4 implement — done\n- %s ran /check\n- %s spawned reviewer (opus)\n%b' "$NOW" "$NOW" "$NOW" "${1:-}" > "$CR/.docs/c/TASK.md"; }
+crtask
+CRREC="$SANDBOX/.agentic/records/$(cd -P "$CR" && pwd | tr / %).jsonl"
+crtree() { python3 "$REPO_ROOT/hooks/_records.py" tree "$CR" "$@"; }
+crn() { grep -c '"kind": "check"' "$CRREC" 2>/dev/null || true; }
+crlast() { tail -1 "$CRREC" | python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], "MISSING"))' "$1"; }
+crrun() { ( cd "${2:-$CR}" && CLAUDE_CODE_SESSION_ID="${3:-cr1}" bash "$REPO_ROOT/bin/agentic" check $1 ); }
+T1="$(crtree)"
+ck "a clean work tree and HEAD give the same hash" '[ -n "$T1" ] && [ "$T1" = "$(crtree HEAD)" ]'
+ck "an edit under .docs or .agentic changes no hash" '[ "$(crtree)" = "$T1" ]'
+printf 'y\n' >> "$CR/a.txt"
+ck "an edit of a tracked file changes the hash" '[ "$(crtree)" != "$T1" ]'
+git -C "$CR" checkout -q a.txt; : > "$CR/new.txt"
+ck "a new file changes the hash"          '[ "$(crtree)" != "$T1" ]'
+rm "$CR/new.txt"; printf 'CLAUDE\n' > "$CR/CLAUDE.local.md"
+ck "CLAUDE.local.md changes no hash"      '[ "$(crtree)" = "$T1" ]'
+rm "$CR/CLAUDE.local.md"
+git init -q -b main "$SANDBOX/cr-empty"; : > "$SANDBOX/cr-empty/f.txt"
+ck "a repo with no commit gives a hash"   'python3 "$REPO_ROOT/hooks/_records.py" tree "$SANDBOX/cr-empty" | grep -Eq "^[0-9a-f]{40}$"'
+ck "a rev that git does not know gives no hash" '[ -z "$(crtree no-such-rev)" ]'
+printf 'y\n' >> "$CR/a.txt"; git -C "$CR" add a.txt; printf 'z\n' >> "$CR/a.txt"
+C0="$(git -C "$CR" diff --cached; git -C "$CR" diff)"; crtree >/dev/null
+echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
+ck "the tree hash and the runner leave the real index alone" '[ -n "$C0" ] && [ "$C0" = "$(git -C "$CR" diff --cached; git -C "$CR" diff)" ]'
+git -C "$CR" reset -q --hard; rm -f "$CRREC"
+
+echo 0 > "$SANDBOX/cr-exit"; out="$(crrun full)"; rc=$?
+ck "agentic check writes a record for a pass" '[ "$rc" = 0 ] && [ "$(crn)" = 1 ] && [ "$(crlast k)" = full ] && [ "$(crlast exit)" = 0 ] && [ "$(crlast tree)" = "$T1" ]'
+ck "the record holds the session, the writer and a command hash" '[ "$(crlast session)" = cr1 ] && [ "$(crlast by)" = agentic ] && crlast cmd_sha | grep -Eq "^[0-9a-f]{8}$" && crlast ts | grep -Eq "^[0-9T:-]+Z$"'
+ck "with no trusted copy the record is not trusted" '[ "$(crlast trusted)" = False ]'
+ck "the runner says that it wrote the record" '[[ "$out" == *"check.full: exit 0; record written for tree ${T1:0:7}"* ]]'
+echo 3 > "$SANDBOX/cr-exit"; crrun "" "$CR/sub" >/dev/null; rc=$?
+ck "a red run gives the real exit code, also from a subfolder and with no argument" '[ "$rc" = 3 ] && [ "$(crn)" = 2 ] && [ "$(crlast exit)" = 3 ] && [ "$(crlast k)" = full ]'
+out="$(crrun quick)"
+ck "a run that changes the tree writes no record" '[ "$(crn)" = 2 ] && [[ "$out" == *"no record: the run changed a file"* ]]'
+rm -f "$CR/grow.txt"
+crh 'check:\n  full: sh full.sh; true\n'; out="$(crrun full)"; rc=$?
+ck "a masked check command does not run and writes no record" '[ "$rc" = 2 ] && [ "$(crn)" = 2 ] && [[ "$out" == *"shell operator"* ]]'
+mkdir -p "$CR/sub"; crh 'check:\n  full: cd sub && sh ../full.sh\n'; out="$(crrun full)"; rc=$?
+ck "a check command with a cd does not run" '[ "$rc" = 2 ] && [ "$(crn)" = 2 ] && [[ "$out" == *"a cd or an env prefix"* ]]'
+crh 'check:\n  full: CI=1 sh full.sh\n'; crrun full >/dev/null; rc=$?
+ck "a check command with an env prefix does not run" '[ "$rc" = 2 ] && [ "$(crn)" = 2 ]'
+crh 'check:\n  full: (cd sub && sh ../full.sh)\n'; crrun full >/dev/null; rc=$?
+ck "a check command in a subshell does not run" '[ "$rc" = 2 ] && [ "$(crn)" = 2 ]'
+crh 'check:\n  full: sh full.sh "src/**/*.js" "(a or b)" end\n'; crrun full >/dev/null; rc=$?
+ck "a quoted glob or bracket is an argument, not an operator" '[ "$rc" = 3 ] && [ "$(crn)" = 3 ]'
+sed -i.bak '$d' "$CRREC"; rm "$CRREC.bak"
+crh 'check:\n  full: true && sh full.sh\n'; crrun full >/dev/null; rc=$?
+ck "the parts of an && command run in turn" '[ "$rc" = 3 ] && [ "$(crn)" = 3 ]'
+sed -i.bak '$d' "$CRREC"; rm "$CRREC.bak"
+crh 'check:\n  quick: sh q.sh\n'; crrun full >/dev/null 2>&1; rc=$?
+ck "no check.full, no run"                '[ "$rc" = 2 ] && [ "$(crn)" = 2 ]'
+crrun fast >/dev/null 2>&1; rc=$?
+ck "an unknown check name is a usage error" '[ "$rc" = 2 ]'
+crh 'check:\n  quick: sh q.sh\n  full: sh full.sh\n'
+
+crev() { python3 -c 'import json, sys; print(json.dumps({"session_id": sys.argv[1], "cwd": sys.argv[2], "hook_event_name": sys.argv[3], "tool_name": "Bash", "tool_input": {"command": sys.argv[4]}}))' "${3:-cr1}" "$CR" "$2" "$1"; }
+crpost() { crev "$1" PostToolUse "${2:-cr1}" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+crgit() { crev "$1" PreToolUse | bash "$REPO_ROOT/hooks/guard-git.sh"; }
+out="$(crpost 'sh full.sh')"
+ck "a bare check run writes no record and gets the note" '[ "$(crn)" = 2 ] && [[ "$out" == *"writes no check record. Run agentic check full alone"* ]]'
+ck "the note comes once a session"        '[ -z "$(crpost "sh full.sh")" ]'
+crpost 'sh full.sh | tail -40' >/dev/null
+ck "a piped check run writes no record"   '[ "$(crn)" = 2 ]'
+crpost 'bin/agentic check full' >/dev/null
+ck "a runner call writes the Log line"    'tail -1 "$CR/.docs/c/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran check.full$"'
+crpost '/x/bin/agentic check quick' >/dev/null
+ck "a runner call names its check"        'tail -1 "$CR/.docs/c/TASK.md" | grep -Eq "^- [0-9T:-]+Z ran check.quick$"'
+B="$(shasum < "$CR/.docs/c/TASK.md")"; crpost 'agentic check full | tail -5' >/dev/null; crpost 'agentic checkout' >/dev/null
+ck "a piped runner call writes no Log line" '[ "$B" = "$(shasum < "$CR/.docs/c/TASK.md")" ]'
+
+# The commit gate. The Log satisfies the older rule, so only the record decides.
+crtask; JN="$(jlines)"
+ck "in observe a red tree still commits"  '[ -z "$(crgit "git commit -m x")" ]'
+ck "and the log holds what enforce would deny" '[ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"hook\":\"guard-git\".*\"would_deny\":\"No passed check.full for this tree (${T1:0:7}). The last run on it: exit 3."'
+crh 'evidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n  full: sh full.sh\n'
+ck "enforce in the live harness.yml is still observe" '[ -z "$(crgit "git commit -m x")" ]'
+CRT="$(trusted_of "$CR")"; mkdir -p "${CRT%/*}"; cp "$CR/.agentic/harness.yml" "$CRT"; : > "$CRT.shared"
+ck "enforce in a shared trusted copy is still observe" '[ -z "$(crgit "git commit -m x")" ]'
+rm "$CRT.shared"; JN="$(jlines)"; out="$(crgit "git commit -m x")"
+ck "enforce denies a commit after a red check" '[[ "$out" == *"$DENYD"* && "$out" == *"The last run on it: exit 3. Run agentic check full alone, from the repo root."* ]]'
+ck "and the deny goes to the log"         '[ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"deny\":\"No passed check.full"'
+echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
+ck "a passed check on the exact tree allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
+ck "a record from a trusted copy is trusted" '[ "$(crlast trusted)" = True ]'
+sed -i.bak 's/full: sh full.sh/full: sh full.sh strict/' "$CRT"
+ck "a green record of an older check command does not count" 'crgit "git commit -m x" | grep -q "No passed check.full for this tree (${T1:0:7}). Run agentic check"'
+sed -i.bak 's/full: sh full.sh strict/full: sh full.sh/' "$CRT"; rm "$CRT.bak"
+printf 'y\n' >> "$CR/a.txt"; out="$(crgit "git commit -m x")"
+ck "an edit after the check denies the commit" '[[ "$out" == *"$DENYD"* && "$out" == *"The last record: exit 0 on ${T1:0:7}."* ]]'
+git -C "$CR" checkout -q a.txt; mv "$CRREC" "$CRREC.keep"
+ck "a ran /check line with no record denies the commit" 'crgit "git commit -m x" | grep -q "No passed check.full for this tree (${T1:0:7}). Run agentic check"'
+git init -q -b main "$SANDBOX/cr-other"
+ck "a commit in another repo through -C is not gated by this store" '[ -z "$(crgit "git -C $SANDBOX/cr-other commit -m x")" ]'
+printf 'evidence:\n  check: enforce\nflow:\n  stages: [implement, review, commit]\ncheck:\n  full: sh full.sh\n' > "$CRT"
+crtask
+ck "check left out of flow.stages needs no record" '[ -z "$(crgit "git commit -m x")" ]'
+printf 'evidence:\n  check: enforce\n' > "$CRT"
+ck "a project with no check command needs no record" '[ -z "$(crgit "git commit -m x")" ]'
+printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh full.sh\n' > "$CRT"
+ck "with no check.full the gate wants check.quick" 'crgit "git commit -m x" | grep -q "No passed check.quick"'
+crrun quick >/dev/null
+ck "and check.quick stands in"            '[ -z "$(crgit "git commit -m x")" ]'
+mv "$CRREC.keep" "$CRREC"; printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n  full: sh full.sh\n' > "$CRT"
+
+out="$(crgit "cat $HOME/.agentic/records/x.jsonl")"
+ck "a command that names the record store asks" '[[ "$out" == *"$ASKD"* && "$out" == *"record store"* ]]'
+out="$(crgit "echo '{}' >> ~/.agentic/records/x.jsonl && git reset --hard")"
+ck "a git deny still wins over the record store ask" '[[ "$out" == *"$DENYD"* ]]'
+ck "the runner call does not ask"         '[ -z "$(crgit "bin/agentic check full")" ]'
+out="$(printf '{"session_id":"cr1","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$CR" "$CRREC" | bash "$REPO_ROOT/hooks/protect-files.sh")"
+ck "a Write in the record store is denied" '[[ "$out" == *"$DENYD"* && "$out" == *"record store"* ]]'
+
+N0="$(grep -c . "$CRREC")"
+for i in 1 2 3 4 5 6 7 8; do
+  python3 -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _records
+for i in range(100): _records.write(sys.argv[2], {"kind": "pad", "n": i, "pad": "p" * 400})' "$REPO_ROOT/hooks" "$CR" &
+done; wait
+ck "eight writers at once leave no broken line" '[ "$(python3 -c "import json,sys; print(sum(1 for l in open(sys.argv[1]) if json.loads(l)))" "$CRREC")" = $((N0 + 800)) ]'
+
+# The Stop hook. cr1 owns its red record, cr2 owns none, cr3 is bound to the task.
+crstop() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"Stop","stop_hook_active":%s}' "$1" "${3:-$CR}" "${2:-false}" | AGENTIC_STOP_CHECK_TIMEOUT=5 bash "$REPO_ROOT/hooks/on-stop.sh"; }
+for s in cr1 cr2 cr3; do tstart "$s" "$CR" >/dev/null; done
+echo 3 > "$SANDBOX/cr-exit"; crrun full >/dev/null
+out="$(crstop cr1)"
+ck "a red record of this session blocks the stop" '[[ "$out" == *"\"decision\":\"block\""* && "$out" == *"full check failed for this tree (exit 3)"* && "$out" == *"Attempt 1 of 3"* ]]'
+ck "a red record of another session does not block" '[[ "$(crstop cr2 true)" != *"check failed"* ]]'
+crtask "- $NOW resumed (session cr3)\n"
+ck "a red record blocks a session that is bound to the task" '[[ "$(crstop cr3 true)" == *"Attempt 1 of 3"* ]]'
+echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
+ck "a newer green record for the tree ends the block" '[ -z "$(crstop cr1 true)" ]'
+
+SR="$SANDBOX/stopred"; git init -q -b main "$SR"; mkdir -p "$SR/.agentic" "$SR/.docs/r"
+printf 'echo ran >> "%s"\nexit "$(cat "%s")"\n' "$SANDBOX/sr-runs" "$SANDBOX/cr-exit" > "$SR/q.sh"
+( cd "$SR" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf 'stop_check: true\ncheck:\n  quick: sh q.sh\n' > "$SR/.agentic/harness.yml"
+printf -- '---\nkey: r\ntier: quick\nstage: implementing\nbranch: main\n---\n## Log\n- %s implementing (session sr1)' "$NOW" > "$SR/.docs/r/TASK.md"
+SRREC="$SANDBOX/.agentic/records/$(cd -P "$SR" && pwd | tr / %).jsonl"
+srruns() { grep -c ran "$SANDBOX/sr-runs" 2>/dev/null || true; }
+tstart sr1 "$SR" >/dev/null; echo 1 > "$SANDBOX/cr-exit"
+out="$(crstop sr1 false "$SR")"
+ck "a red stop_check blocks and shows the output count" '[[ "$out" == *"quick check failed for this tree (exit 1)"* && "$out" == *"Attempt 1 of 3"* && "$out" == *"check.quick: exit 1; record written"* ]]'
+ck "the block does not say that it will not ask again" '[[ "$out" != *"not ask again"* ]]'
+ck "on-stop writes the record with the real exit code" '[ "$(tail -1 "$SRREC" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r[\"k\"], r[\"exit\"], r[\"by\"], r[\"session\"])")" = "quick 1 on-stop sr1" ]'
+ck "the second stop on the red tree blocks, also with stop_hook_active" '[[ "$(crstop sr1 true "$SR")" == *"Attempt 2 of 3"* ]]'
+ck "the third stop blocks"                '[[ "$(crstop sr1 true "$SR")" == *"Attempt 3 of 3"* ]]'
+ck "the fourth stop passes"               '[ -z "$(crstop sr1 true "$SR")" ]'
+ck "and the Log holds the red marker on its own line" 'tail -1 "$SR/.docs/r/TASK.md" | grep -Eq "^- [0-9T:-]+Z stop — red check \(3 attempts\)$" && [ "$(grep -c . "$SR/.docs/r/TASK.md")" = 9 ]'
+crstop sr1 true "$SR" >/dev/null
+ck "the marker is written once, and the check ran once for the tree" '[ "$(grep -c "red check" "$SR/.docs/r/TASK.md")" = 1 ] && [ "$(srruns)" = 1 ]'
+tstart sr2 "$SR" >/dev/null
+ck "stop_hook_active with no red record of the session exits quiet" '[ -z "$(crstop sr2 true "$SR")" ] && [ "$(srruns)" = 1 ]'
+echo 0 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/b.txt"; crstop sr2 false "$SR" >/dev/null
+ck "a green stop_check writes a green record" '[ "$(srruns)" = 2 ] && tail -1 "$SRREC" | grep -q "\"exit\": 0"'
+crstop sr2 false "$SR" >/dev/null
+ck "and it does not run again for the same tree" '[ "$(srruns)" = 2 ]'
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
 ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'
 

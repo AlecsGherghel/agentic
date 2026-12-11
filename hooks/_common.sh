@@ -11,13 +11,13 @@ if command -v jq >/dev/null 2>&1 && printf '%s' "$HOOK_INPUT" | jq -e 'type=="ob
 elif printf '%s' "$HOOK_INPUT" | python3 -I -c 'import json,sys; sys.exit(not isinstance(json.load(sys.stdin), dict))' 2>/dev/null; then HOOK_PARSER=python3
 else HOOK_PARSER=""; fi
 
-# $1 is the reason, already a JSON string. A failed write must not change the decision, so the
+# $1 is the reason, already a JSON string. $2 is the key of the line, ask when absent. A failed write must not change the decision, so the
 # subshell drops its output and status. tr keeps the names valid JSON with no jq and no python3.
 log_ask() {
   ( [ -n "$1" ] || exit
     h="${0##*/}"; p="$(repo_root)"; p="${p:-${HOOK_CWD:-$PWD}}"
-    mkdir -p "$HOME/.agentic" && printf '{"ts":"%s","hook":"%s","project":"%s","ask":%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      "$(printf '%s' "${h%.sh}" | tr -cd 'A-Za-z0-9._-')" "$(printf '%s' "${p##*/}" | tr -cd 'A-Za-z0-9 ._-')" "$1" \
+    mkdir -p "$HOME/.agentic" && printf '{"ts":"%s","hook":"%s","project":"%s","%s":%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$(printf '%s' "${h%.sh}" | tr -cd 'A-Za-z0-9._-')" "$(printf '%s' "${p##*/}" | tr -cd 'A-Za-z0-9 ._-')" "${2:-ask}" "$1" \
       >> "$HOME/.agentic/skill-runs.jsonl"
   ) >/dev/null 2>&1
 }
@@ -184,6 +184,19 @@ gate_mode() {
   m="$(sed -n '/^gates:/,/^[^[:space:]#]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
     | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//")"
   case "$m" in task|off) echo "$m" ;; *) echo ask ;; esac
+}
+
+# Any doubt prints observe: only the user's trusted copy turns a new deny on.
+evidence_mode() {
+  local f; f="$(trusted_harness "$1")"
+  [ -n "$f" ] && sed -n '/^evidence:/,/^[^[:space:]#]/p' "$f" | grep -Eq "^[[:space:]]+$2:[[:space:]]*[\"']?enforce[\"']?[[:space:]]*(#.*)?$" \
+    && echo enforce || echo observe
+}
+
+# In observe the commit passes by the older rule, and the log holds what enforce would refuse.
+evidence_deny() {
+  log_ask "$(jstr "${2:0:160}" 2>/dev/null)" "$([ "$1" = enforce ] && echo deny || echo would_deny)"
+  [ "$1" != enforce ] || deny "$2"
 }
 
 # The two guards cannot be switched off from a repo: harness.yml can be

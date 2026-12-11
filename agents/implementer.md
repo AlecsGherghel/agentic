@@ -11,8 +11,8 @@ because most tracks fit it. The caller selects a different model when the track 
 1. Run `/implement <path>` in **flow mode** through the Skill tool. If you have no
    Skill tool, read `skills/implement/SKILL.md` in the agentic repo this file
    is symlinked from. Follow its Flow mode section by hand.
-2. Run the project's checks on your own work: `test.one`, `check.quick` and `check.full` from
-   `.agentic/harness.yml`. A failure that you find costs less than one that `/flow` finds later.
+2. Run the project's checks on your own work: `test.one` from `.agentic/harness.yml`, then
+   `agentic check quick` and `agentic check full`, each alone, from the repo root. A failure that you find costs less than one that `/flow` finds later.
    The project's allow rules cover these commands in most projects. A command that stops
    at a prompt or is denied has no rule: report it as "no allow rule" and continue. Run no
    other project command, because nobody answers a prompt in the middle of a run.
