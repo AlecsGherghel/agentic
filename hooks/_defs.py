@@ -5,7 +5,7 @@ sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in i
 from _atomic import write_json
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing"}
-TEST_FILES = ("test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "*_spec.rb", "conftest.py", "tests.rs")
+TEST_FILES = ("test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "*_spec.rb", "conftest.py", "tests.rs", "*.bats")
 SKIP_DIRS = {"node_modules", "vendor", "dist", "build", "target", ".git", "__pycache__", ".venv", "venv", ".tox", "coverage",
              "migrations"}
 SKIP_FILES = ("*.min.js", "*.min.css", "*.d.ts", "*_pb2.py", "*.pb.go", "*.generated.*", "package-lock.json",
@@ -242,16 +242,33 @@ def changed_definitions(root, base):
     return added, removed
 
 
-def duplicates(root, session_json, added, removed):
+# Only the lines of a commit that can define one of the names: the whole tree of a large repo costs seconds.
+def index_at(root, rev, names):
+    index = {}
+    wanted = dict.fromkeys(normalise(n) for n in names if not generic(n))
+    patterns = [a for n in wanted for a in ("-e", "_?".join(re.escape(c) for c in n))]
+    rows = git(root, "grep", "-nIiE", *patterns, rev, "--", *GLOBS).stdout.splitlines() if patterns else []
+    for row in rows:
+        parts = row[len(rev) + 1:].split(":", 2)
+        if len(parts) != 3 or not parts[1].isdigit() or is_test(parts[0]) or is_skipped(parts[0]):
+            continue
+        for _, name, shared in definitions(parts[2], parts[0]):
+            index.setdefault(normalise(name), []).append([parts[0], int(parts[1]), name, shared])
+    return index
+
+
+# With no index, the session-start snapshot. With no session file, nothing is once-only: the commit gate.
+def duplicates(root, session_json, added, removed, index=None):
     base = stem(session_json)
-    try:
-        with open(base + ".defs", encoding="utf-8") as f:
-            index = json.load(f)
-    except (OSError, ValueError):
-        return []
-    # .defs is the session-start snapshot: a definition moved away still sits there.
+    if index is None:
+        try:
+            with open(base + ".defs", encoding="utf-8") as f:
+                index = json.load(f)
+        except (OSError, ValueError):
+            return []
+    # The index is the tree at the base: a definition moved away still sits there.
     gone = set(removed)
-    seen, out, new = set(read_lines(base + ".dupes")), [], []
+    seen, out, new = set(read_lines(base + ".dupes")) if base else set(), [], []
     for rel, name in added:
         norm = normalise(name)
         if norm in seen or generic(name) or is_test(rel):
@@ -264,13 +281,14 @@ def duplicates(root, session_json, added, removed):
             out.append(f"New definition `{name}` in {rel}; `{hit[2]}` exists at {hit[0]}:{hit[1]}. "
                        "Lean rung 2: reuse it or say why not.")
             new.append(norm); seen.add(norm)
-    append(base + ".dupes", new)
+    if base:
+        append(base + ".dupes", new)
     return out
 
 
 def open_callers(root, session_json, removed):
     base = stem(session_json)
-    done = set(read_lines(base + ".callers_done"))
+    done = set(read_lines(base + ".callers_done")) if base else set()
     todo = [n for n in dict.fromkeys(n for _, n in removed) if n not in done]
     refs, rows = [], []
     if todo:
@@ -291,7 +309,8 @@ def open_callers(root, session_json, removed):
         at = [f"{rel}:{n}" for rel, n, text in hits if call.search(text)]
         if at:
             refs.append((name, at[:10] + (["…"] if len(at) > 10 else [])))
-    append(base + ".callers_done", todo)
+    if base:
+        append(base + ".callers_done", todo)
     return refs
 
 

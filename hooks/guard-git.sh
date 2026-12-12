@@ -267,6 +267,7 @@ fi
 # skips a stage the project's flow.stages leaves out. REVIEW.md is model-written, so its check
 # guards forgetting an open Blocking finding, not an adversarial model that edits the file.
 # With evidence.review at enforce, the review record of the tree replaces the Log line and REVIEW.md.
+# With evidence.measures at enforce, a clean-code measure over its limit also refuses the commit.
 if seg '^git commit( |$)'; then
   T="$(printf '%s' "$CMD" | sed -nE 's/.*git +-C +([^ ;&|]+).*/\1/p' | head -1)"
   [ -n "$T" ] || T="$(printf '%s' "$CMD" | sed -nE 's/(^|.*[;&|(][[:space:]]*)cd +([^ ;&|)]+).*/\2/p' | head -1)"
@@ -291,9 +292,25 @@ if seg '^git commit( |$)'; then
         [ -z "$MISS" ] || evidence_deny "$(evidence_mode "$GROOT" check)" "$MISS"
       fi
       # The review belongs to the session that owns the task: another session needs the check only.
-      if { [ -z "$STAGES" ] || grep -qx review <<<"$STAGES"; } && [ "$(task_for_session "$GROOT" "$HOOK_SESSION")" = "$TASK" ]; then
+      OWN=""; [ "$(task_for_session "$GROOT" "$HOOK_SESSION")" != "$TASK" ] || OWN=1
+      if { [ -z "$STAGES" ] || grep -qx review <<<"$STAGES"; } && [ -n "$OWN" ]; then
         MISS="$(python3 "$HOOK_DIR/_records.py" review-miss "$GROOT" 2>/dev/null)" || MISS="guard-git could not read the review records."
         [ -z "$MISS" ] || evidence_deny "$RMODE" "$MISS"
+      fi
+      # The measures count from the task base, so they also belong to the session that owns the task.
+      # Exit 3 is an unknown base. The model cannot repair that, so enforce asks the user.
+      if [ -n "$OWN" ]; then
+        MMODE="$(evidence_mode "$GROOT" measures)"
+        MISS="$(python3 "$HOOK_DIR/_measures.py" "$GROOT" "$(tfield key "$TASK")" 2>/dev/null)"; MRC=$?
+        case "$MRC" in 0|3) ;; *) MISS="Measure error: guard-git could not compute the measures." ;; esac
+        [ "$MRC" != 3 ] || [ "$MMODE" != enforce ] || ask "$MISS Confirm this commit yourself."
+        if [ -n "$MISS" ]; then
+          while IFS= read -r line; do
+            log_ask "$(jstr "${line:0:160}" 2>/dev/null)" "$([ "$MMODE" = enforce ] && echo deny || echo would_deny)"
+          done <<<"$MISS"
+          [ "$MMODE" != enforce ] || deny "$MISS
+Bring each measure inside its limit. If you cannot, stop and report with ASK: the user can commit by hand, or give a new go with new terms."
+        fi
       fi ;;
   esac
 fi

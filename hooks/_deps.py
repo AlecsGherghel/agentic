@@ -59,16 +59,31 @@ def names(base, text):
     return None
 
 
-root, path = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
-rel = os.path.relpath(path, root)
-old = subprocess.run(["git", "-C", root, "show", f"HEAD:{rel}"], capture_output=True, text=True)
-# A manifest git has never seen is a new project, not growth.
-if old.returncode != 0:
-    raise SystemExit
-try:
-    base = os.path.basename(path)
-    before, after = names(base, old.stdout), names(base, open(path).read())
-except Exception:
-    raise SystemExit
-for name in sorted((after or set()) - (before or set())):
-    print(f"{rel}\t{name}")
+def manifest(name):
+    return name in ("package.json", "pyproject.toml", "Cargo.toml", "go.mod", "Gemfile") or (
+        name.startswith("requirements") and name.endswith(".txt"))
+
+
+def added(root, path, base="HEAD"):
+    rel = os.path.relpath(path, root)
+    old = subprocess.run(["git", "-C", root, "show", f"{base}:{rel}"], capture_output=True, text=True)
+    # A manifest git has never seen is a new project, not growth.
+    if old.returncode != 0:
+        return []
+    try:
+        name = os.path.basename(path)
+        before, after = names(name, old.stdout), names(name, open(path).read())
+    except Exception:
+        return []
+    return [(rel, n) for n in sorted((after or set()) - (before or set()))]
+
+
+def added_since(root, base):
+    rels = subprocess.run(["git", "-C", root, "diff", "--name-only", "-z", base, "--"], capture_output=True, text=True).stdout
+    return [hit for rel in rels.split("\0") if rel and manifest(os.path.basename(rel))
+            for hit in added(root, os.path.join(root, rel), base)]
+
+
+if __name__ == "__main__":
+    for rel, name in added(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])):
+        print(f"{rel}\t{name}")

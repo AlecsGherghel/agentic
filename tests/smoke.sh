@@ -2006,6 +2006,15 @@ OUT="$(smx stats --since 2026-11-22)"
 ck "stats --since filters the hook asks" 'grep -q "^guard-git: " <<<"$OUT" && ! grep -q "^guard-outbound: " <<<"$OUT"'
 OUT="$(smx stats --project alp)"
 ck "stats --project filters the hook asks" 'grep -q "^guard-outbound: " <<<"$OUT" && ! grep -q "^guard-git: " <<<"$OUT"'
+printf '%s\n' '{"ts":"2026-11-26T10:00:00Z","hook":"guard-git","project":"gamma","would_deny":"No passed check.full for this tree (a1b2c3d). The last run on it: exit 3."}' \
+  '{"ts":"2026-11-26T11:00:00Z","hook":"guard-git","project":"gamma","would_deny":"No passed check.full for this tree (9f8e7d6). Run agentic check full alone"}' \
+  '{"ts":"2026-11-26T12:00:00Z","hook":"guard-git","project":"alpha","would_deny":"Measure growth: 412 weighted lines over the 300-line budget of the go"}' \
+  '{"ts":"2026-11-20T12:00:00Z","hook":"guard-git","project":"alpha","deny":"Measure growth: 350 weighted lines over the 300-line budget of the go"}' >> "$SM/.agentic/skill-runs.jsonl"
+OUT="$(smx stats)"
+ck "stats counts the would_deny and deny lines by reason" 'grep -A3 "^Evidence gate" <<<"$OUT" | sed -n 3p | grep -Eq "^Measure growth +1 +1$" && grep -Eq "^No passed check.full for this tree +2 +0$" <<<"$OUT"'
+ck "a would_deny line is not a hook ask"  '! grep -q "^guard-git: No passed\|^guard-git: Measure" <<<"$OUT"'
+OUT="$(smx stats --since 2026-11-22)"; OUT2="$(smx stats --project alp)"
+ck "stats --since and --project filter the evidence gate lines" 'grep -Eq "^Measure growth +1 +0$" <<<"$OUT" && grep -Eq "^Measure growth +1 +1$" <<<"$OUT2" && ! grep -q "^No passed" <<<"$OUT2"'
 
 echo "== session corrections"
 SC="$SANDBOX/ss-corr"; CA_ID=eeee5555-0000-4000-8000-000000000005; CB_ID=ffff6666-0000-4000-8000-000000000006
@@ -2963,6 +2972,103 @@ rvreply "re-review of round 2: focus NOTES.md" "Approve — blocking 0 · should
 ck "a clean area of a re-review round does not hide a blocking one" '[ "$(rvlast re)" = 2 ] && [[ "$(rvgit)" == *"$DENYD"* ]]'
 rvreply "re-review of round 3: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. blocking · declined · `a.js:2` — x (declined: the user)\n'; rvrun c3
 ck "the next round replaces it, and a declined finding passes the commit" '[ "$(rvlast declined)" = 1 ] && [ -z "$(rvgit)" ]'
+echo "== measures at the commit gate"
+MG="$SANDBOX/measures"; git init -q -b main "$MG"; mkdir -p "$MG/.docs/m" "$MG/lib" "$MG/tests"
+mgc() { ( cd "$MG" && { git add -A -- . ':!.docs' || git add -A; } && git -c user.email=t@t -c user.name=t commit -qm "${1:-x}" ) >/dev/null 2>&1; }
+printf 'def format_price(cents):\n    return cents\n\n\ndef tax_rate():\n    return 0\n' > "$MG/lib/money.py"
+printf 'from lib.money import tax_rate\ntax_rate()\n' > "$MG/app.py"; printf '{"dependencies": {"left-pad": "1"}}\n' > "$MG/package.json"; printf 'six==1\n' > "$MG/requirements.txt"
+printf 'def test_a(m):\n    assert m\n    self.assertEqual(1, 1)\n    with pytest.raises(E):\n        m.assert_called_once_with(1)\n    m.assert_awaited()\n    m.assert_has_calls([])\n    m.assert_not_called()\n    asserted = 1\n' > "$MG/tests/test_a.py"
+printf 'expect(1).toBe(1)\nassert(x)\nassert.equal(1, 1)\nx.should.be.ok\nunexpected(1)\n' > "$MG/tests/a.test.js"
+printf 't.Error("a")\nt.Errorf("a")\nt.Fatal("a")\nt.Fatalf("a")\nt.Fail()\nt.FailNow()\nassert.Equal(t, 1, 1)\nrequire.NoError(t, err)\nt.Log("a")\n' > "$MG/tests/a_test.go"
+printf '@test "a" {\n  [ 1 = 1 ]\n  [[ a == a ]]\n  assert_success\n  fail "x"\n  ck "a" true\n  run foo\n}\n' > "$MG/a.bats"
+printf 'ck "a" true\nassert_eq 1 1\nfail now\n[ 1 = 1 ]\necho ck\n' > "$MG/tests/run.sh"
+mgc init
+MGT="$(trusted_of "$MG")"; mkdir -p "${MGT%/*}"; MGREC="$SANDBOX/.agentic/records/$(cd -P "$MG" && pwd | tr / %).jsonl"
+mgmode() { printf 'evidence:\n  measures: %s\nflow:\n  stages: [implement, commit]\n' "$1" > "$MGT"; }
+mgtask() { printf -- '---\nkey: m\ntier: standard\nstage: implementing\nbranch: main\n%b---\n## Log\n' "${1:-}" > "$MG/.docs/m/TASK.md"
+  printf '{"session_id":"mg1","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$MG" "$MG/.docs/m/TASK.md" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+mgm() { python3 "$REPO_ROOT/hooks/_measures.py" "$MG" m; }
+mggit() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' "${1:-mg1}" "$MG" | bash "${2:-$REPO_ROOT/hooks}/guard-git.sh"; }
+mgreset() { git -C "$MG" reset -q --hard; git -C "$MG" clean -qfd -e .docs; }
+mgpy() { python3 -c "print('# note\n' * $1 + 'x = 1\n' * $2, end='')" > "$MG/$3"; }
+mgmode observe; mgtask 'budget: 20\ndeps: is-odd Py_Dep @x/a\n'; JN="$(jlines)"
+ck "a clean tree has no miss and the commit is silent" '[ -z "$(mgm)" ] && [ -z "$(mggit)" ] && [ "$(jlines)" = "$JN" ]'
+mgpy 0 20 ok.py
+ck "growth at the budget of the go is no miss" '[ -z "$(mgm)" ]'
+mgpy 0 30 big.py; out="$(mggit)"
+ck "growth over the budget of the go is a miss" 'mgm | grep -q "^Measure growth: 50 weighted lines over the 20-line budget of the go"'
+ck "in observe the commit passes and the log holds the miss" '[ -z "$out" ] && [ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"hook\":\"guard-git\".*\"would_deny\":\"Measure growth: 50 weighted"'
+mgmode enforce; JN="$(jlines)"; out="$(mggit)"
+ck "enforce denies the commit and says the way out" '[[ "$out" == *"$DENYD"* && "$out" == *"Measure growth: 50 weighted"* && "$out" == *"stop and report with ASK"* ]]'
+ck "and the deny goes to the log"         '[ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"deny\":\"Measure growth"'
+ck "a session that is not bound to the task gets no measure" '[ -z "$(mggit mg2)" ]'
+cp -R "$REPO_ROOT/hooks" "$SANDBOX/hkm"; printf 'raise RuntimeError\n' > "$SANDBOX/hkm/_measures.py"
+ck "a measure that fails denies in enforce" '[[ "$(mggit mg1 "$SANDBOX/hkm")" == *"$DENYD"*"Measure error"* ]]'
+mv "$MGT" "$MGT.keep"; mkdir -p "$MG/.agentic"; cp "$MGT.keep" "$MG/.agentic/harness.yml"
+ck "enforce in the live harness.yml is still observe" '[ -z "$(mggit)" ] && tail -1 "$JL" | grep -q "\"would_deny\":\"Measure growth"'
+rm -r "${MG:?}/.agentic"; mv "$MGT.keep" "$MGT"
+mgreset; printf 'def formatPrice(c):\n    return c\n' > "$MG/lib/cart.py"
+ck "a duplicate of a definition at the base is a miss" 'mgm | grep -q "^Measure duplicate: New definition .formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:1"'
+printf 'def cart_lines(c):\n    return c\n' > "$MG/lib/cart.py"
+ck "a new name is no miss"                '[ -z "$(mgm)" ]'
+mgreset; printf 'def format_price(cents):\n    return cents\n' > "$MG/lib/money.py"
+ck "a removed name with a caller is a miss" '[ "$(mgm)" = "Measure callers: removed \`tax_rate\` still has callers: app.py:2." ]'
+printf 'x = 1\n' > "$MG/app.py"
+ck "a removed name with no caller is no miss" '[ -z "$(mgm)" ]'
+mgreset; printf '{"dependencies": {"left-pad": "1", "is-odd": "1", "@x/a": "1"}}\n' > "$MG/package.json"; printf 'six==1\npy-dep==1\n' > "$MG/requirements.txt"
+ck "a new dependency that the go names is no miss" '[ -z "$(mgm)" ]'
+printf '{"dependencies": {"left-pad": "1", "is-odd": "1", "lodash": "4", "@x/b": "1"}}\n' > "$MG/package.json"
+ck "a new dependency that the go does not name is a miss, also in a scope that the go names" '[ "$(mgm)" = "Measure dependency: @x/b, lodash not in the deps of the go." ]'
+mgreset; mgpy 12 4 heavy.py
+ck "a comment-heavy change is a miss"     'mgm | grep -q "^Measure comments: 12 of the 16 added lines are comments"'
+mgpy 2 14 heavy.py
+ck "a lean change is no miss"             '[ -z "$(mgm)" ]'
+mgreset; printf 'x = 1\nbreakpoint()\n' > "$MG/dbg.py"
+ck "a debug line is a miss"               '[ "$(mgm)" = "Measure debug: debug statements on added lines: dbg.py:2." ]'
+printf 'x = 1\ny = 2\n' > "$MG/dbg.py"
+ck "code with no debug line is no miss"   '[ -z "$(mgm)" ]'
+mgskip() { mgreset; printf "$2" > "$MG/$1"; mgm | sed -n 's/^Measure skip: added skip lines in tests: //p'; }
+ck "each Python skip form is a miss, and a plain name is not" '[ "$(mgskip tests/test_s.py "@pytest.mark.skip\n@pytest.mark.skipif(x)\n@pytest.mark.xfail\npytest.skip()\npytest.xfail()\n@unittest.skip\nraise unittest.SkipTest\nraise SkipTest\nskipped = 1\n")" = "tests/test_s.py:1, tests/test_s.py:2, tests/test_s.py:3, tests/test_s.py:4, tests/test_s.py:5, tests/test_s.py:6, tests/test_s.py:7, tests/test_s.py:8." ]'
+ck "each JavaScript skip form is a miss, and exit( is not" '[ "$(mgskip tests/s.test.ts "it.skip(a)\ntest.todo(b)\ndescribe.only(c)\nxit(d)\nxtest(e)\nxdescribe(f)\nexit(g)\nit(skip)\n")" = "tests/s.test.ts:1, tests/s.test.ts:2, tests/s.test.ts:3, tests/s.test.ts:4, tests/s.test.ts:5, tests/s.test.ts:6." ]'
+ck "each Go skip form is a miss, and t.Skipper( is not" '[ "$(mgskip tests/s_test.go "t.Skip(a)\nt.Skipf(b)\nt.SkipNow()\nt.Skipper()\n")" = "tests/s_test.go:1, tests/s_test.go:2, tests/s_test.go:3." ]'
+ck "a Bats skip is a miss, and skipped= is not" '[ "$(mgskip s.bats "  skip why\n  skipped=1\n")" = "s.bats:1." ]'
+ck "a skip word in a shell test or in code is no miss" '[ -z "$(mgskip tests/s.sh "skip now\n")" ] && [ -z "$(mgskip lib/s.py "pytest.skip()\n")" ]'
+mgless() { mgreset; rm "${MG:?}/$1"; mgm; }
+ck "each Python assertion form counts"    '[ "$(mgless tests/test_a.py)" = "Measure assertions: 0 assertion lines in the changed test files, 7 at the base." ]'
+ck "each JavaScript assertion form counts" '[ "$(mgless tests/a.test.js)" = "Measure assertions: 0 assertion lines in the changed test files, 4 at the base." ]'
+ck "each Go assertion form counts"        '[ "$(mgless tests/a_test.go)" = "Measure assertions: 0 assertion lines in the changed test files, 8 at the base." ]'
+ck "each Bats assertion form counts"      '[ "$(mgless a.bats)" = "Measure assertions: 0 assertion lines in the changed test files, 5 at the base." ]'
+ck "each shell assertion form counts, and a bracket test does not" '[ "$(mgless tests/run.sh)" = "Measure assertions: 0 assertion lines in the changed test files, 3 at the base." ]'
+mgreset; mgpy 12 4 heavy.py; printf '    breakpoint()\n@unittest.skip\n' >> "$MG/heavy.py"; cp "$MG/heavy.py" "$MG/tests/test_h.py"; mgc heavy; : > "$MGREC"; mgtask 'budget: 100\n'
+mv "$MG/heavy.py" "$MG/moved.py"; mv "$MG/tests/test_h.py" "$MG/tests/test_m.py"
+ck "a move that is not staged is no miss" '[ -z "$(mgm)" ]'
+git -C "$MG" reset -q --hard HEAD~1; : > "$MGREC"; mgtask 'budget: 20\ndeps: is-odd Py_Dep @x/a\n'
+mgreset; git -C "$MG" mv tests/test_a.py tests/test_b.py; printf '    assert 2\n' >> "$MG/tests/test_b.py"
+ck "a moved test with one more assertion is no miss" '[ -z "$(mgm)" ]'
+mgreset; mgless tests/run.sh >/dev/null; mgtask 'budget: 20\nwaive: tests\nscope: lib/ src/\n'
+ck "a later go does not waive the count rule" 'mgm | grep -q "^Measure assertions: 0 assertion"'
+: > "$MGREC"; mgtask 'budget: 20\nwaive: tests\nscope: lib/\n'; printf '@unittest.skip\n' >> "$MG/tests/test_a.py"
+ck "waive: tests lifts the count rule and not the skip rule" '[ "$(mgm)" = "Measure skip: added skip lines in tests: tests/test_a.py:10." ]'
+mgtask 'scope: lib/ src/\n'
+ck "the scope is that of the first go"    '[ "$(python3 -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _records; print(_records.task_base(sys.argv[2], \"m\")[2])" "$REPO_ROOT/hooks" "$MG")" = "lib/" ]'
+mgreset; : > "$MGREC"; mgpy 0 30 big.py
+ck "a task with no go record gets no measure" '[ -z "$(mgm)" ] && [ -z "$(mggit)" ]'
+mgreset; mgtask 'budget: 20\n'
+mgev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$MG" "$2"; }
+mgstop() { mgev "$1" SessionStart | bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null; printf 'z = "%s"\n' "$1" > "$MG/z.py"; [ -z "${2:-}" ] || printf -- '- %s resumed (session %s)\n' "$NOW" "$1" >> "$MG/.docs/m/TASK.md"
+  mgev "$1" Stop | bash "$REPO_ROOT/hooks/on-stop.sh"; }
+printf 'x = 1\nbreakpoint()\n' > "$MG/dbg.py"; printf 'def formatPrice(c):\n    return c\n' > "$MG/lib/cart.py"; mgpy 12 4 heavy.py; mgc work; printf 'y = 1\n' > "$MG/y.py"
+out="$(mgstop mgs1)"
+ck "a session with no task of its own keeps the session baseline at Stop" '[[ "$out" != *"Debug statements"* && "$out" != *"Comments are"* && "$out" != *"New definition"* ]]'
+out="$(mgstop mgs2 bind)"
+ck "a bound session counts committed work from the task base at Stop" '[[ "$out" == *"Debug statements on added lines: dbg.py:2"* && "$out" == *"Comments are 55% of the lines added since the task base (12 of 22)"* && "$out" == *"formatPrice"*"exists at lib/money.py:1"* ]]'
+ck "in enforce the Stop text says that the commit gate refuses it, and in observe it does not" '[[ "$out" == *"Remove them, or say why each one stays. This will not ask again. The commit gate refuses this."* ]] && mgmode observe && [[ "$(mgstop mgs3 bind)" != *"The commit gate refuses this."* ]]'
+git -C "$MG" checkout -q --orphan lost; mgc lost; JN="$(jlines)"
+ck "an unknown base exits 3 and names the base" 'out="$(mgm)"; [ $? = 3 ] && [[ "$out" == "Measure base: the base of task m is not a commit that HEAD holds"* ]]'
+sed -i.bak 's/^branch: main$/branch: lost/' "$MG/.docs/m/TASK.md"
+ck "in observe an unknown base passes and goes to the log" '[ -z "$(mggit)" ] && [ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"would_deny\":\"Measure base"'
+mgmode enforce; out="$(mggit)"
+ck "in enforce an unknown base asks the user" '[[ "$out" == *"$ASKD"* && "$out" == *"Confirm this commit yourself."* ]]'
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
 ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'
 

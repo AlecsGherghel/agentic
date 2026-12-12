@@ -125,9 +125,9 @@ HYSTAT="$(for f in "$HY" "$HF"; do stat -c '%s %Y' "$f" 2>/dev/null || stat -f '
 
 # No apostrophes anywhere in this heredoc: bash 3.2, which is what macOS ships,
 # fails to parse one inside a quoted heredoc inside $( ).
-REASON="$(python3 -I - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" "$BKEY" <<'PY' 2>/dev/null
+REASON="$(python3 -I - "$BASE" "$LEAD" "$MIDRUN" "$UPDATED" "$HOOK_DIR" "$STOP_SIG" "$ROOT" "$BKEY" "$([ -n "$BKEY" ] && evidence_mode "$ROOT" measures)" <<'PY' 2>/dev/null
 import datetime, json, os, subprocess, sys
-p, lead, midrun, updated, hook_dir, sig, sig_root, key = sys.argv[1:9]
+p, lead, midrun, updated, hook_dir, sig, sig_root, key, mode = sys.argv[1:10]
 try: b = json.load(open(p, encoding="utf-8"))
 except Exception: raise SystemExit
 root = b.get("root") or ""
@@ -151,6 +151,9 @@ try:
     tbase, budget, scope = (key and _records.task_base(root, key)) or ("", None, "")
 except Exception:
     tbase, budget, scope = "", None, ""
+gate = " The commit gate refuses this." if tbase and mode == "enforce" else ""
+# The tree of the commit gate, so a move that is not staged is no added line here either.
+wtree = (_records.tree(root) or None) if tbase else None
 parts, save = [], False
 
 def git(*a):
@@ -166,19 +169,21 @@ comparable = bool(base) and subprocess.run(["git", "-C", root, "merge-base", "--
 # Before the nothing-changed exit below: that exit compares the dirty list with
 # the baseline, which misses an edit to a file that was already dirty at start.
 # Against the tree at session start, not HEAD, so a new session on a dirty tree
-# is not blocked again for what an earlier session already answered.
-defs_base = b.get("tree") or (base if comparable else "")
+# is not blocked again for what an earlier session already answered. A session that
+# is bound to a task counts from the task base, as the commit gate does.
+defs_base = tbase or b.get("tree") or (base if comparable else "")
 if defs_base and _defs:
     try:
         added, removed = _defs.changed_definitions(root, defs_base)
-        dupes, refs = _defs.duplicates(root, p, added, removed), _defs.open_callers(root, p, removed)
+        index = _defs.index_at(root, tbase, [n for _, n in added]) if tbase else None
+        dupes, refs = _defs.duplicates(root, p, added, removed, index), _defs.open_callers(root, p, removed)
     except Exception:
         dupes, refs = [], []
-    parts += dupes
+    parts += [d + gate for d in dupes]
     tick = chr(96)   # a literal backtick inside this heredoc inside $( ) trips bash 3.2
     for name, where in refs:
         parts.append(f"Removed {tick}{name}{tick} still has callers: " + ", ".join(where) +
-                     ". Update them or say the removal is intended; this will not block again for that name.")
+                     ". Update them or say the removal is intended; this will not block again for that name." + gate)
 
 # The signature describes the repo this hook was run from, which can differ from the session root.
 if sig and os.path.realpath(sig_root) == os.path.realpath(root):
@@ -198,7 +203,7 @@ if tbase and _growth:
                      "needed, or name what could come out — the lean pass in /review finds specifics. This "
                      "will not ask again.".format(os.path.basename(root), m["code_added"],
                                                   m["code_removed"], m["test_added"], m["test_removed"],
-                                                  m["files"], m["new_files"], _growth.weighted(m), budget))
+                                                  m["files"], m["new_files"], _growth.weighted(m), budget) + gate)
 
 if tbase and scope and not b.get("scope_flagged"):
     try: out = _records.outside(root, tbase, scope)
@@ -220,28 +225,28 @@ if _bloat and tbase and not b.get("docs_flagged"):
         parts.append("New document file(s) in this task: " + ", ".join(docs[:10]) +
                      ". Delete them, or say why they belong in the repo. This will not ask again.")
 if _bloat and not b.get("debug_flagged"):
-    try: hits = _bloat.debug_lines(root, b.get("dirty") or "")
+    try: hits = _bloat.debug_lines(root, b.get("dirty") or "", tbase or "HEAD", wtree)
     except Exception: hits = []
     if hits:
         b["debug_flagged"] = True; save = True
         parts.append("Debug statements on added lines: " + ", ".join(hits[:10]) +
                      (f" and {len(hits) - 10} more" if len(hits) > 10 else "") +
-                     ". Remove them, or say why each one stays. This will not ask again.")
+                     ". Remove them, or say why each one stays. This will not ask again." + gate)
 
 if not b.get("comments_flagged"):
     try:
         import _comments
-        ac, at, bc, bt = _comments.measure(root)
+        ac, at, bc, bt = _comments.measure(root, tbase or "HEAD", wtree)
+        heavy = _comments.over(ac, at, bc, bt)
     except Exception:
-        ac = at = bc = bt = 0   # a broken measure must not cost the handoff nudge below
-    base_share = bc / bt if bt else 0
-    # With no baseline the doubling test is always true, so a share floor stands in for it.
-    if at and ac / at > 2 * base_share and ac - 2 * base_share * at > 10 and (base_share or ac / at >= 0.10):
+        heavy = False   # a broken measure must not cost the handoff nudge below
+    if heavy:
         b["comments_flagged"] = True; save = True
-        parts.append(f"Comments are {ac / at:.0%} of the lines added since HEAD ({ac} of {at}), against "
-                     f"{base_share:.0%} in those files at HEAD ({bc} of {bt}). Keep a comment only when "
+        since = "the task base" if tbase else "HEAD"
+        parts.append(f"Comments are {ac / at:.0%} of the lines added since {since} ({ac} of {at}), against "
+                     f"{bc / bt if bt else 0:.0%} in those files at {since} ({bc} of {bt}). Keep a comment only when "
                      "the code cannot say it: why the obvious way is wrong, a workaround, an invariant, "
-                     "or a deliberate deviation; delete the rest. This will not ask again.")
+                     "or a deliberate deviation; delete the rest. This will not ask again." + gate)
 
 # From the brief to the end gate a /flow run ends a turn at every subagent
 # spawn and at both gates, and /flow runs /handoff itself after the end gate,

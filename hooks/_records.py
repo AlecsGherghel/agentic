@@ -82,9 +82,10 @@ def task_base(root, key):
         if base and git(root, "merge-base", "--is-ancestor", base, "HEAD").returncode != 0:
             base = ""
     # The lowest budget of the key, so a later go with a higher number raises nothing. A go
-    # with no budget holds the project budget, and 0 is no limit.
+    # with no budget holds the project budget, and 0 is no limit. The scope is that of the
+    # first go for the same reason: the driver writes a later go with no new brief.
     limits = [int(b) if b.isdigit() else project_budget(root) for b in (str(r.get("budget") or "") for r in recs)]
-    return base, min([n for n in limits if n], default=None), str(recs[-1].get("scope") or "")
+    return base, min([n for n in limits if n], default=None), str(recs[0].get("scope") or "")
 
 
 def outside(root, base, scope):

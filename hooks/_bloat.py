@@ -39,9 +39,9 @@ def new_docs(root, base, dirty_at_start):
     return out
 
 
-def debug_lines(root, dirty_at_start):
+def debug_lines(root, dirty_at_start, base="HEAD", tree=None):
     before, out = _paths(dirty_at_start), []
-    for rel, (_, numbers) in sorted(added_lines(root).items()):
+    for rel, (_, numbers) in sorted(added_lines(root, base, tree).items()):
         pattern = DEBUG.get(os.path.splitext(rel)[1])
         if not pattern or is_test(rel) or _at_start(rel, before):
             continue

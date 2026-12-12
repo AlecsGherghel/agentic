@@ -155,7 +155,8 @@ updated_at: <ISO>
 - In Claude, a hook freezes the terms when `stage:` becomes `implementing`. Write them before
   that edit. The task base is the merge base on a task branch, or the commit of that moment on
   the default branch. A later change of them changes no
-  gate: new terms need a new brief and a new go.
+  gate. A later go of the same key widens nothing: the gates keep the `scope`, `deps` and
+  `waive` of the first go, and the lowest `budget`. Wider terms need a new brief with a new key.
 - `updated_at` is `date -u +%Y-%m-%dT%H:%M:%SZ` at that moment.
 - Set `stage:` when its condition becomes true, and set `updated_at:` with it. Use Edit, because
   the hook logs the change only then. Read the file again first, because the hooks append to
@@ -264,6 +265,9 @@ whose stage is skipped.
    the Log shows a check run and a review after the last implement line. It also refuses one
    while `REVIEW.md` holds an open Blocking finding. With `evidence.review: enforce`, it wants
    a clean `review` record for the tree in place of both. `ran /review` alone is not a review.
+   With `evidence.measures: enforce`, it also refuses a clean-code measure over its limit,
+   counted from the task base. Bring the measure inside its limit. If you cannot, stop and
+   report with `ASK:`. Never get around the gate.
 5. **In sync.** After `git fetch <remote> <base>`, `<remote>/<base>` is an ancestor of `HEAD`.
    Else run `/sync-branch`. A conflict is the Open item "run /sync-branch".
 6. **Sent, where a gate covers it.** Only when items 2 to 5 hold, and in Claude, with the mode
