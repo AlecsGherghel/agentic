@@ -266,6 +266,7 @@ fi
 # resets at every implement line so a more-work pass needs a check and a review again, and
 # skips a stage the project's flow.stages leaves out. REVIEW.md is model-written, so its check
 # guards forgetting an open Blocking finding, not an adversarial model that edits the file.
+# With evidence.review at enforce, the review record of the tree replaces the Log line and REVIEW.md.
 if seg '^git commit( |$)'; then
   T="$(printf '%s' "$CMD" | sed -nE 's/.*git +-C +([^ ;&|]+).*/\1/p' | head -1)"
   [ -n "$T" ] || T="$(printf '%s' "$CMD" | sed -nE 's/(^|.*[;&|(][[:space:]]*)cd +([^ ;&|)]+).*/\2/p' | head -1)"
@@ -273,7 +274,8 @@ if seg '^git commit( |$)'; then
   TASK="$([ -n "$GROOT" ] && task_for_branch "$GROOT")"
   case "$([ -n "$TASK" ] && tfield stage "$TASK")" in
     implementing|checked|reviewed|committed)
-      green_evidence "$GROOT" "$TASK"
+      RMODE="$(evidence_mode "$GROOT" review)"
+      green_evidence "$GROOT" "$TASK" "$RMODE"
       case $? in
         1) deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)." ;;
         2) N="$(printf '%s\n' "$GREEN_OPEN" | grep -c .)"; FIRST="$(printf '%s\n' "$GREEN_OPEN" | head -1)"
@@ -287,6 +289,11 @@ if seg '^git commit( |$)'; then
       if [ -n "$KCMD" ] && { [ -z "$STAGES" ] || grep -qx check <<<"$STAGES"; }; then
         MISS="$(python3 "$HOOK_DIR/_records.py" miss "$GROOT" "$K" "$KCMD" 2>/dev/null)" || MISS="guard-git could not read the check records."
         [ -z "$MISS" ] || evidence_deny "$(evidence_mode "$GROOT" check)" "$MISS"
+      fi
+      # The review belongs to the session that owns the task: another session needs the check only.
+      if { [ -z "$STAGES" ] || grep -qx review <<<"$STAGES"; } && [ "$(task_for_session "$GROOT" "$HOOK_SESSION")" = "$TASK" ]; then
+        MISS="$(python3 "$HOOK_DIR/_records.py" review-miss "$GROOT" 2>/dev/null)" || MISS="guard-git could not read the review records."
+        [ -z "$MISS" ] || evidence_deny "$RMODE" "$MISS"
       fi ;;
   esac
 fi

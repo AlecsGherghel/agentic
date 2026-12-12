@@ -81,6 +81,8 @@ The reviewer prompt has these parts, and nothing else:
 - the two grounding paths
 - the sheet paths for its languages
 - on a re-review, the prior findings from REVIEW.md and the focus files
+- on a narrow review, the words "narrow review from tree <hash>", with the hash that the commit
+  gate names
 - the words "report in the record grammar"
 
 Give it no steps and no checklist. Its definition is the method.
@@ -92,6 +94,11 @@ Give it no steps and no checklist. Its definition is the method.
   there costs most.
 - Under `/flow`, always spawn the reviewer. The driver never reviews a diff that it wrote while
   it can spawn a reviewer.
+- A hook writes a `review` record for the tree from the reply of each reviewer. Spawn a new
+  reviewer each time, and never resume one. Do not edit a file while a reviewer runs, or the run
+  gives no record.
+- After a clean review and a later edit, the commit gate names the clean tree. Then spawn one
+  reviewer for a narrow review. A cheaper model can do it.
 - **Wide** (more than 8 files or more than 400 changed lines) → spawn the built-in `Explore` agent
   as a scout. It maps the diff into areas by concern, with the risk areas first.
 - The risk areas, in order, are access control and tenancy, money, migrations and data, guards and
@@ -139,6 +146,7 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
   - For a should-fix or a nit, use the reason the implementer left in its status log.
 - `guard-git` refuses a commit while the file holds a `blocking · open` finding and `flow.stages` includes `review`.
   A `declined` finding passes.
+- With `evidence.review: enforce`, `guard-git` reads the `review` record of the tree and not this file.
 
 ## 6. Report
 

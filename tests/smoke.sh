@@ -68,6 +68,7 @@ PYEOF
 }
 ck "skill-run also registered on failures and PreCompact" 'skill_more "$SANDBOX/.claude-work/settings.json"'
 ck "skill-run also registered on file edits" 'python3 -c "import json,sys; sys.exit(not any(g.get(\"matcher\") == \"Edit|Write|MultiEdit\" and any(h[\"command\"].endswith(\"hooks/skill-run.sh\x27\") for h in g[\"hooks\"]) for g in json.load(open(sys.argv[1]))[\"hooks\"][\"PostToolUse\"]))" "$SANDBOX/.claude-work/settings.json"'
+ck "skill-run registered on the start and the stop of a reviewer" 'python3 -c "import json,sys; h=json.load(open(sys.argv[1]))[\"hooks\"]; sys.exit(not all(any(g.get(\"matcher\") == \"reviewer\" and any(x[\"command\"].endswith(\"hooks/skill-run.sh\x27\") for x in g[\"hooks\"]) for g in h.get(e, [])) for e in (\"SubagentStart\", \"SubagentStop\")))" "$SANDBOX/.claude-work/settings.json"'
 ck "output style linked in each Claude dir" '[ -L "$SANDBOX/.claude/output-styles/ste.md" ] && [ -L "$SANDBOX/.claude-work/output-styles/ste.md" ]'
 ck "outputStyle set to ste in each Claude dir" 'grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude/settings.json" && grep -q "\"outputStyle\": \"ste\"" "$SANDBOX/.claude-work/settings.json"'
 
@@ -2882,6 +2883,86 @@ echo 0 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/b.txt"; crstop sr2 false "$SR" 
 ck "a green stop_check writes a green record" '[ "$(srruns)" = 2 ] && tail -1 "$SRREC" | grep -q "\"exit\": 0"'
 crstop sr2 false "$SR" >/dev/null
 ck "and it does not run again for the same tree" '[ "$(srruns)" = 2 ]'
+echo "== review records"
+RV="$SANDBOX/revrec"; git init -q -b main "$RV"; mkdir -p "$RV/.docs/r"
+printf 'x\n' > "$RV/a.js"; printf 'doc\n' > "$RV/NOTES.md"
+( cd "$RV" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+RVT="$(trusted_of "$RV")"; mkdir -p "${RVT%/*}"
+rvmode() { printf 'evidence:\n  review: %s\n%b' "$1" "${2:-}" > "$RVT"; }
+rvtask() { printf -- '---\nkey: r\ntier: standard\nstage: implementing\nbranch: main\n---\n## Log\n- %s implementing (session rv1)\n- %s step 1/4 implement — done\n- %s ran /check\n%b' "$NOW" "$NOW" "$NOW" "${1:-}" > "$RV/.docs/r/TASK.md"; }
+RVREC="$SANDBOX/.agentic/records/$(cd -P "$RV" && pwd | tr / %).jsonl"
+rvtree() { python3 "$REPO_ROOT/hooks/_records.py" tree "$RV"; }
+rvn() { grep -c '"kind": "review"' "$RVREC" 2>/dev/null || true; }
+rvlast() { tail -1 "$RVREC" | python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], "MISSING"))' "$1"; }
+rvev() { python3 -c 'import json, sys
+e, aid, sid, typ, root, reply = sys.argv[1:7]
+d = {"session_id": sid, "cwd": root, "hook_event_name": e, "agent_id": aid, "agent_type": typ}
+if e == "SubagentStop": d.update(last_assistant_message=open(reply, encoding="utf-8").read(), model="claude-sonnet-5-5")
+print(json.dumps(d))' "$1" "$2" "${3:-rv1}" "${4:-reviewer}" "$RV" "$SANDBOX/rv-reply" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+rvrun() { rvev SubagentStart "$1"; rvev SubagentStop "$1"; }
+rvreply() { printf 'Scope: %s\nInvariants: none recorded\nSheets: none\n%sNot covered: nothing\n\n%b' "$1" "${2:+Verdict: $2
+}" "${3:-}" > "$SANDBOX/rv-reply"; }
+rvgit() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' "${1:-rv1}" "$RV" | bash "$REPO_ROOT/hooks/guard-git.sh"; }
+rvlog() { tail -1 "$RV/.docs/r/TASK.md"; }
+RT1="$(rvtree)"
+
+rvmode enforce; rvtask "- $NOW ran /review\n"; out="$(rvgit)"
+ck "in enforce a ran /review line alone denies the commit" '[[ "$out" == *"$DENYD"* && "$out" == *"No review record for this tree (${RT1:0:7})"* && "$out" == *"/review alone is not a review"* ]]'
+rvreply "branch diff vs main: 1 files +1 −0" "Request changes — blocking 1 · should-fix 1 · nits 1 · questions 0 · Lean: -0 lines possible" '- 1. blocking · open · `a.js:1` — x\n- 2. should-fix · open · `a.js:1` — y\n- 3. should-fix · declined · `a.js:1` — z\n- 4. nit · open · `a.js:1` — n\n'
+rvrun a1
+ck "a reviewer stop writes a review record for the tree" '[ "$(rvn)" = 1 ] && [ "$(rvlast tree)" = "$RT1" ] && [ "$(rvlast verdict)" = "Request changes" ]'
+ck "the record counts the open and the declined findings" '[ "$(rvlast blocking)" = 1 ] && [ "$(rvlast should_fix)" = 1 ] && [ "$(rvlast declined)" = 1 ]'
+ck "the record holds the reviewer, the model and the session" '[ "$(rvlast agent)" = reviewer ] && [ "$(rvlast model)" = claude-sonnet-5-5 ] && [ "$(rvlast session)" = rv1 ] && [ -z "$(rvlast from)" ] && [ "$(rvlast re)" = 0 ]'
+ck "the Log names the review record"     'rvlog | grep -Eq "^- [0-9T:-]+Z review record .* Request changes, blocking 1, tree ${RT1:0:7}$"'
+out="$(rvgit)"
+ck "a reviewer reply with an open Blocking finding denies" '[[ "$out" == *"$DENYD"* && "$out" == *"is not clean: Request changes, blocking 1"* ]]'
+rvreply "audit a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun a2
+out="$(rvgit)"
+ck "the worst record of the tree holds, and the deny names it" '[ "$(rvn)" = 2 ] && [[ "$out" == *"$DENYD"* && "$out" == *"is not clean: Request changes, blocking 1"* ]]'
+rvreply "re-review of round 1: focus a.js" "Approve with comments — blocking 0 · should-fix 0 · nits 1 · questions 0 · Lean: -0 lines possible" '- 1. blocking · resolved · `a.js:1` — x\n- 4. nit · open · `a.js:1` — n\n'
+rvrun a3
+ck "a clean re-review replaces the older records of the tree" '[ "$(rvlast re)" = 1 ] && [ -z "$(rvgit)" ]'
+printf -- '- 1. blocking · open · `a.js:1` — x\n' > "$RV/.docs/r/REVIEW.md"
+ck "in enforce an edit of REVIEW.md changes nothing" '[ -z "$(rvgit)" ]'
+rm "$RV/.docs/r/REVIEW.md"
+printf 'y\n' >> "$RV/a.js"; RT2="$(rvtree)"; out="$(rvgit)"
+ck "an edit after the review denies the commit" '[[ "$out" == *"$DENYD"* && "$out" == *"No clean review for this tree (${RT2:0:7})"* ]]'
+ck "the deny names the clean tree and the files that differ" '[[ "$out" == *"The newest clean review is for tree $RT1. These files differ: a.js."* && "$out" == *"narrow review from tree $RT1"* ]]'
+rvreply "narrow review from tree $RT1: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun a4
+ck "a narrow review from a clean tree allows the commit" '[ "$(rvlast from)" = "$RT1" ] && [ "$(rvlast tree)" = "$RT2" ] && [ -z "$(rvgit)" ]'
+printf 'more\n' >> "$RV/NOTES.md"
+ck "a docs-only difference to a clean tree passes" '[ "$(rvtree)" != "$RT2" ] && [ -z "$(rvgit)" ]'
+printf 'z\n' > "$RV/b.js"; out="$(rvgit)"
+ck "a code difference beside the docs does not" '[[ "$out" == *"$DENYD"* && "$out" == *"These files differ: NOTES.md, b.js."* ]]'
+rvreply "narrow review from tree 0000000000000000000000000000000000000000: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun a5; out="$(rvgit)"
+ck "a narrow review from a tree with no clean record denies" '[[ "$out" == *"$DENYD"* && "$out" == *"its from tree has no clean record"* ]]'
+rm "$RV/b.js"; N0="$(rvn)"
+
+rvreply "branch diff vs main: 1 files +1 −0" ""; rvrun a6
+ck "a reply with no Verdict line gives no record" '[ "$(rvn)" = "$N0" ] && rvlog | grep -q "no review record .* the reply has no Verdict: line$"'
+rvreply "branch diff vs main: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"
+rvev SubagentStart a7; printf 'w\n' >> "$RV/a.js"; rvev SubagentStop a7
+ck "an edit in the review gives no record" '[ "$(rvn)" = "$N0" ] && rvlog | grep -q "no review record .* the tree changed in the review"'
+rvev SubagentStop a8
+ck "a stop with no start gives no record" '[ "$(rvn)" = "$N0" ] && rvlog | grep -q "no review record .* no start hash"'
+B="$(shasum < "$RV/.docs/r/TASK.md")"; rvev SubagentStart a9 rv1 implementer; rvev SubagentStop a9 rv1 implementer
+ck "another agent type writes no record and no Log line" '[ "$(rvn)" = "$N0" ] && [ "$B" = "$(shasum < "$RV/.docs/r/TASK.md")" ]'
+ck "a session that is not bound to the task needs no review" '[[ "$(rvgit)" == *"$DENYD"* ]] && [ -z "$(rvgit rv2)" ]'
+rvmode enforce 'flow:\n  stages: [implement, check, commit]\n'
+ck "review left out of flow.stages needs no record" '[ -z "$(rvgit)" ]'
+
+rvmode observe; rvtask "- $NOW spawned reviewer (opus)\n"; JN="$(jlines)"
+ck "in observe the Log rule of today still passes the commit" '[ -z "$(rvgit)" ]'
+ck "and the log holds what enforce would deny" '[ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"hook\":\"guard-git\".*\"would_deny\":\"No clean review for this tree"'
+rvtask
+ck "in observe a Log with no review still denies" 'rvgit | grep -qF "lacks a check run or a review"'
+rvmode enforce; rvev SubagentStart b1 & rvev SubagentStart b2 & wait; rvev SubagentStop b1; rvev SubagentStop b2
+ck "two reviewers at once each write a record" '[ "$(rvn)" = $((N0 + 2)) ] && [ -z "$(rvgit)" ]'
+rvreply "re-review of round 2: focus a.js" "Request changes — blocking 1 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. blocking · open · `a.js:2` — x\n'; rvrun c1
+rvreply "re-review of round 2: focus NOTES.md" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun c2
+ck "a clean area of a re-review round does not hide a blocking one" '[ "$(rvlast re)" = 2 ] && [[ "$(rvgit)" == *"$DENYD"* ]]'
+rvreply "re-review of round 3: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. blocking · declined · `a.js:2` — x (declined: the user)\n'; rvrun c3
+ck "the next round replaces it, and a declined finding passes the commit" '[ "$(rvlast declined)" = 1 ] && [ -z "$(rvgit)" ]'
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
 ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'
 

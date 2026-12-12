@@ -262,7 +262,8 @@ whose stage is skipped.
 4. **Committed.** `/commit "<summary>"` for each done track, inside its `files:`, then for the
    rest. Leave out the edits of a blocked track. In Claude, guard-git refuses a commit until
    the Log shows a check run and a review after the last implement line. It also refuses one
-   while `REVIEW.md` holds an open Blocking finding.
+   while `REVIEW.md` holds an open Blocking finding. With `evidence.review: enforce`, it wants
+   a clean `review` record for the tree in place of both. `ran /review` alone is not a review.
 5. **In sync.** After `git fetch <remote> <base>`, `<remote>/<base>` is an ancestor of `HEAD`.
    Else run `/sync-branch`. A conflict is the Open item "run /sync-branch".
 6. **Sent, where a gate covers it.** Only when items 2 to 5 hold, and in Claude, with the mode

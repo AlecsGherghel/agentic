@@ -36,6 +36,22 @@ disabled skill-run && exit 0
 
 EVENT="$(jqr '.hook_event_name')"; [ -n "$EVENT" ] || EVENT="PostToolUse"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# The reply of the reviewer is in SubagentStop only: tool_response of a background Agent call holds none.
+# An append-only file of its own, because sput rewrites the .bash file and parallel reviewers start at once.
+case "$EVENT" in SubagentStart|SubagentStop)
+  AID="$(jqr '.agent_id' | tr -cd 'A-Za-z0-9_-')"
+  [ "$(jqr '.agent_type')" = reviewer ] && [ -n "$HOOK_SESSION" ] && [ -n "$AID" ] || exit 0
+  ROOT="$(repo_root)"; [ -n "$ROOT" ] || exit 0
+  TARGET="$(task_for_branch "$ROOT")"; [ -n "$TARGET" ] || exit 0
+  REV="$HOME/.agentic/sessions/$HOOK_SESSION.rev"
+  if [ "$EVENT" = SubagentStart ]; then
+    mkdir -p "${REV%/*}" && printf '%s %s\n' "$AID" "$(python3 "$HOOK_DIR/_records.py" tree "$ROOT" 2>/dev/null)" >> "$REV"
+  else
+    LINE="$(printf '%s' "$HOOK_INPUT" | python3 "$HOOK_DIR/_records.py" review "$ROOT" "$(sed -n "s/^$AID //p" "$REV" 2>/dev/null | tail -1)" 2>/dev/null)"
+    [ -z "$LINE" ] || append "$TARGET" "- $NOW $LINE"
+  fi
+  exit 0 ;;
+esac
 FAILED=""; [ "$EVENT" = PostToolUseFailure ] && FAILED=1
 # Esc raises PostToolUseFailure too; an interrupted run neither passed nor failed.
 [ -n "$FAILED" ] && [ "$(jqr '.is_interrupt')" = true ] && exit 0

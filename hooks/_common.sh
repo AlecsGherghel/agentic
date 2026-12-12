@@ -139,9 +139,11 @@ flow_stages() {
 # Exit 1: the Log lacks a check or a review since its last implement line. Exit 2: REVIEW.md
 # holds an open Blocking finding, left in GREEN_OPEN. Only the exact lines skill-run.sh appends
 # count, and check.quick stands in for the check only where the repo has no check.full.
+# With enforce as $3 the review half is off: the review record of guard-git replaces it.
 green_evidence() {
   local stages nc=1 nr=1 ts revf
   stages="$(flow_stages "$1")"
+  [ "${3:-}" != enforce ] || nr=0
   if [ -n "$stages" ]; then
     grep -qx check <<<"$stages" || nc=0
     grep -qx review <<<"$stages" || nr=0

@@ -2,7 +2,7 @@ import fnmatch, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile,
 
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
 from _defs import append, git, read_lines
-from _growth import budget as project_budget, default_base
+from _growth import budget as project_budget, default_base, kind_of
 
 # The EXCLUDES list of lib/projects.mjs: what the harness keeps out of git in each project.
 LEFT_OUT = (".docs", ".agentic", "CLAUDE.local.md", ".claude/settings.local.json")
@@ -116,6 +116,81 @@ def check_miss(root, k, cmd):
     return f"No passed check.{k} for this tree ({t[:7] or 'no hash'}).{seen} Run agentic check {k} alone, from the repo root."
 
 
+VERDICT = re.compile(r"^\s*Verdict:\s*(Approve with comments|Approve|Request changes)\b", re.M)
+FINDING = re.compile(r"^\s*- \d+\. (blocking|should-fix|nit|question) · (open|resolved|declined) · ", re.M)
+SCOPE = re.compile(r"^\s*Scope:\s*(?:re-review\b(?: of round (\d+))?|narrow review from tree ([0-9a-f]{64}|[0-9a-f]{40})\b)", re.M)
+
+
+# The reply comes from the SubagentStop payload, which the driver cannot edit. The record names
+# the tree only when the review left it as it was, so an edit under the reviewer needs a new review.
+def review(root, start, payload):
+    reply = payload.get("last_assistant_message")
+    reply = reply if isinstance(reply, str) else ""
+    verdict = VERDICT.search(reply)
+    if not verdict:
+        return "no review record — the reply has no Verdict: line"
+    if not start:
+        return "no review record — no start hash, so spawn a new reviewer"
+    if start != tree(root):
+        return "no review record — the tree changed in the review, so spawn the reviewer again"
+    found, scope = FINDING.findall(reply), SCOPE.search(reply)
+    blocking = found.count(("blocking", "open"))
+    write(root, {"kind": "review", "tree": start, "verdict": verdict.group(1), "blocking": blocking,
+                  "should_fix": found.count(("should-fix", "open")),
+                  "declined": found.count(("blocking", "declined")) + found.count(("should-fix", "declined")),
+                  "agent": str(payload.get("agent_type") or ""), "model": str(payload.get("model") or ""),
+                  "session": str(payload.get("session_id") or ""),
+                  "from": (scope and scope.group(2)) or "", "re": int(scope.group(1) or 1) if scope and not scope.group(2) else 0,
+                  "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    return f"review record — {verdict.group(1)}, blocking {blocking}, tree {start[:7]}"
+
+
+def review_miss(root):
+    t = tree(root)
+    recs = read(root, "review")
+    by = {}
+    for r in recs:
+        by.setdefault(r.get("tree"), []).append(r)
+
+    # Area reviewers of one round each write a record, so the worst one holds. A re-review and a
+    # narrow review carry the older findings, so the group starts at the first record of the newest such round.
+    # shortcut: an area reviewer counts for the whole tree, upgrade when records hold a path list
+    def group(tr):
+        g = by.get(tr) or []
+        rnd = [r.get("re") or bool(r.get("from")) for r in g]
+        i = max((n for n, v in enumerate(rnd) if v), default=0)
+        while i and rnd[i - 1] == rnd[i]:
+            i -= 1
+        return g[i:]
+
+    def ok(r, seen):
+        return (r.get("blocking") == 0 and str(r.get("verdict")).startswith("Approve")
+                and (not r.get("from") or clean(r["from"], seen)))
+
+    def clean(tr, seen=()):
+        return tr not in seen and bool(group(tr)) and all(ok(r, (*seen, tr)) for r in group(tr))
+
+    if t and clean(t):
+        return ""
+    if t in by:
+        last = next(r for r in group(t) if not ok(r, (t,)))
+        return (f"The review record of this tree ({t[:7]}) is not clean: {last.get('verdict')}, blocking {last.get('blocking')}"
+                + (", and its from tree has no clean record" if last.get("from") and not clean(last["from"], (t,)) else "")
+                + ". Fix or decline each open Blocking finding, then spawn the reviewer for a re-review.")
+    for c in [x for x in dict.fromkeys(r.get("tree") for r in reversed(recs)) if x and clean(x)][:5]:
+        diff = git(root, "diff", "--name-only", c, t) if t else None
+        names = diff.stdout.splitlines() if diff and diff.returncode == 0 else []
+        if not names:
+            continue
+        if all(kind_of(n) == "docs" for n in names):
+            return ""
+        return (f"No clean review for this tree ({t[:7]}). The newest clean review is for tree {c}. These files differ: "
+                f"{', '.join(names[:8])}{' and more' if len(names) > 8 else ''}. Spawn the reviewer with the scope"
+                f' "narrow review from tree {c}", and do not edit while it runs.')
+    return (f"No review record for this tree ({t[:7] or 'no hash'}). /review alone is not a review:"
+            " spawn the reviewer agent, and do not edit while it runs.")
+
+
 def red(root, session, bound):
     if not os.path.exists(path(root)):
         return None
@@ -178,8 +253,13 @@ if __name__ == "__main__":
         rec = red(a[1], a[2], a[3] == "1")
         if rec:
             print(rec.get("tree"), rec.get("k"), rec.get("exit"))
+    elif len(a) == 3 and a[0] == "review":
+        print(review(a[1], a[2], json.loads(sys.stdin.buffer.read())))
+    elif len(a) == 2 and a[0] == "review-miss":
+        print(review_miss(a[1]))
     elif len(a) in (6, 7) and a[0] == "check":
         sys.exit(run_check(a[1], a[2], a[3], a[4] == "1", a[5], float(a[6]) if len(a) == 7 else None))
     else:
         sys.exit("usage: _records.py go <root> <key> <session> <branch> <scope> <deps> <budget> <waive> <go> <risk>"
-                 " | tree <root> [rev] | miss <root> <k> <cmd> | red <root> <session> <bound> | check <root> <k> <cmd> <trusted> <by> [seconds]")
+                 " | tree <root> [rev] | miss <root> <k> <cmd> | red <root> <session> <bound> | check <root> <k> <cmd> <trusted> <by> [seconds]"
+                 " | review <root> <start-tree> < SubagentStop payload | review-miss <root>")
