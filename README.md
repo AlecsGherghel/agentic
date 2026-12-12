@@ -311,6 +311,11 @@ shellcheck -S warning hooks/*.sh install.sh bin/agentic lib/*.sh
 
 A third job runs `bin/agentic test` on Ubuntu with jq removed from PATH.
 
+`bin/agentic test <area>` runs one area of the suite in its own throwaway HOME.
+An area is a group of sections that share a fixture. `bin/agentic test --list`
+prints the areas. Use an area while you fix a failure. Run the full suite
+before a commit, because only the full suite is the check.
+
 ## Versions
 
 - `agentic release v1.2.0` tags HEAD, moves the release folder

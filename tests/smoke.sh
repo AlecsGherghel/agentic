@@ -23,7 +23,32 @@ for t in bash sh cat grep sed awk git date head tail cut tr dirname basename ls 
 done
 # SMOKE_JQ names a jq that is off PATH: CI hides jq, and the checks that need jq without python3 still get it.
 p="${SMOKE_JQ:-$(type -P jq)}" && ln -s "$p" "$JQPATH/jq"
+# A version manager shim (pyenv) adds about 50 ms to each python3 start, and the suite starts python3 about 2000 times.
+p="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && mkdir -p "$SANDBOX/path-real" && ln -s "$p" "$SANDBOX/path-real/python3" && PATH="$SANDBOX/path-real:$PATH"
 
+# An area is a group of sections that share a fixture. With an area as $1, only the common blocks and that area run.
+area() { :; }
+if [ $# -gt 0 ]; then
+  AREAS="$(sed -n 's/^area //p' "${BASH_SOURCE[0]}" | grep -vx common | sort -u)"
+  [ "$1" != --list ] || { printf '%s\n' "$AREAS"; exit 0; }
+  grep -qxF -- "$1" <<<"$AREAS" || { printf 'usage: agentic test [<area>|--list]\nareas:\n%s\n' "$AREAS" >&2; exit 2; }
+  eval "$(awk -v want="$1" '/^area [a-z0-9-]+$/ { on = ($2 == want || $2 == "common"); next } on' "${BASH_SOURCE[0]}")"
+  exit
+fi
+
+area common
+mkdir -p "$SANDBOX/brokenpy"; printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/brokenpy/python3"; chmod +x "$SANDBOX/brokenpy/python3"
+JL="$SANDBOX/.agentic/skill-runs.jsonl"
+trusted_of() { printf '%s/.agentic/trusted/%s.yml' "$HOME" "$(cd "$1" && pwd -P | tr / %)"; }
+jlines() { grep -cs . "$JL"; }
+tev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$2" "$3"; }
+tstart() { tev "$1" "$2" SessionStart | bash "$REPO_ROOT/hooks/session-context.sh"; }
+tstop() { tev "$1" "$2" Stop | AGENTIC_STOP_CHECK_TIMEOUT="${TO:-120}" bash "$REPO_ROOT/hooks/on-stop.sh"; }
+ASKD='"permissionDecision":"ask"'; DENYD='"permissionDecision":"deny"'
+nop() { PATH="$JQPATH:$NOPY" bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
+installed() { [ -L "$SANDBOX/.claude/skills/create-pr" ] || bash "$REPO_ROOT/install.sh" >/dev/null 2>&1; }
+
+area install
 echo "== install"
 bash "$REPO_ROOT/install.sh" >"$SANDBOX/install.log" 2>&1 || { echo "  FAIL install exited $?"; cat "$SANDBOX/install.log"; exit 1; }
 ck "skills linked in .claude"            '[ -L "$SANDBOX/.claude/skills/create-pr" ]'
@@ -81,7 +106,6 @@ bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor1.log" 2>&1; d1rc=$?
 ck "doctor exits 0 on a clean install"   '[ "$d1rc" = 0 ]'
 PATH="$NOPY" bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor-nopy.log" 2>&1; dnrc=$?
 ck "doctor exits 1 with no python3"      '[ "$dnrc" = 1 ] && grep -q "MISS python3 is required" "$SANDBOX/doctor-nopy.log"'
-mkdir -p "$SANDBOX/brokenpy"; printf '#!/bin/sh\nexit 1\n' > "$SANDBOX/brokenpy/python3"; chmod +x "$SANDBOX/brokenpy/python3"
 PATH="$SANDBOX/brokenpy:$PATH" bash "$REPO_ROOT/install.sh" --doctor > "$SANDBOX/doctor-badpy.log" 2>&1; dbrc=$?
 ck "doctor exits 1 with a python3 that fails" '[ "$dbrc" = 1 ] && grep -q "MISS python3 is required" "$SANDBOX/doctor-badpy.log"'
 ck "doctor reports the CLI link"         'grep -q "ok   $AGENTIC_BIN_DIR/agentic" "$SANDBOX/doctor1.log"'
@@ -154,7 +178,9 @@ ln -sf "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv
 "$SANDBOX/rel/agentic" doctor > "$SANDBOX/doctor-rel.log" 2>&1 || true
 ck "CLI resolves a relative link"        'grep -q "repo: $REPO_ROOT," "$SANDBOX/doctor-rel.log"'
 
+area guard-outbound
 echo "== guard-outbound behaviour"
+area common
 # Fixtures as files: keeps JSON out of the eval used by ck().
 python3 - "$SANDBOX" <<'PYEOF'
 import json, sys, pathlib
@@ -211,6 +237,7 @@ for k, v in cases.items():
 (d / "cfg-allow").mkdir()
 (d / "cfg-allow/settings.json").write_text(json.dumps({"permissions": {"allow": ["mcp__cfgonly__start_deploy"]}}))
 PYEOF
+area guard-outbound
 # From the sandbox, so a fixture without cwd never reads this repo's .claude/.
 g() { ( cd "$SANDBOX" && bash "$REPO_ROOT/hooks/guard-outbound.sh" < "$SANDBOX/fix-$1.json" ); }
 ck "asks on gh pr comment"               '[ -n "$(g comment)" ]'
@@ -262,7 +289,9 @@ ck "silent when allowed in the settings.json of CLAUDE_CONFIG_DIR" '[ -n "$(g cf
 ck "a rule only in ~/.claude asks under another CLAUDE_CONFIG_DIR" '[ -n "$(CLAUDE_CONFIG_DIR="$SANDBOX/cfg-allow" g homerule)" ]'
 mv "$SANDBOX/user-settings.bak" "$SANDBOX/.claude/settings.json"
 
+area phase1
 echo "== phase 1 hooks"
+area common
 REPO="$SANDBOX/repo"
 git init -q -b main "$REPO"
 ( cd "$REPO" && printf 'x\n' > a.txt && git add a.txt \
@@ -336,6 +365,7 @@ PYEOF
 
 h() { bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/p1-$2.json"; }
 den() { h "$1" "$2" | grep -c '"permissionDecision":"deny"' || true; }
+area phase1
 
 ck "guard-git denies reset --hard"        '[ "$(den guard-git.sh reset)" = "1" ]'
 ck "guard-git denies clean -fd"           '[ "$(den guard-git.sh clean)" = "1" ]'
@@ -448,6 +478,7 @@ ck "newline-separated trailer is caught"  'sh_ guard-git.sh multiline | grep -q 
 ck "chained real reset is caught"         'sh_ guard-git.sh realreset | grep -q deny'
 ck "a reset before a 300 KB comment is caught" 'sh_ guard-git.sh bigreset | grep -q deny'
 
+area registry
 echo "== project registry (phase 2b)"
 P2="$SANDBOX/proj2"; mkdir -p "$P2"; git init -q "$P2"
 node "$REPO_ROOT/lib/projects.mjs" init "$P2" >/dev/null 2>&1
@@ -468,6 +499,7 @@ ck "doubled home path is explained"       '{ node "$REPO_ROOT/lib/projects.mjs" 
 ck "missing path says so"                 '{ node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/nope" 2>&1 || true; } | grep -q "no such directory"'
 ck "non-repo path says so"                'mkdir -p "$SANDBOX/plain"; { node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/plain" 2>&1 || true; } | grep -q "not a git repo"'
 
+area kb
 echo "== knowledge base index"
 kbctx() { printf '{"cwd":"%s","hook_event_name":"SessionStart"}' "$1" | bash "$REPO_ROOT/hooks/session-context.sh"; }
 KN="$SANDBOX/nokb"; git init -q -b main "$KN"
@@ -491,6 +523,7 @@ node "$REPO_ROOT/lib/projects.mjs" update "$KR" >/dev/null 2>&1
 node "$REPO_ROOT/lib/projects.mjs" remove "$KR" >/dev/null 2>&1
 ck "init, update and remove keep the kb"  'grep -qF "worker reads queue" "$KR/.agentic/kb/services.md" && [ -f "$KR/.agentic/kb/queries.md" ]'
 
+area phase1
 echo "== stop nudge is scoped to onboarded repos"
 BARE="$SANDBOX/bare-repo"; git init -q -b main "$BARE"
 ( cd "$BARE" && printf 'x\n' > f.txt && git add f.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -607,6 +640,7 @@ ck "debt ignores prose about markers"     '! printf "%s" "$DEBT" | grep -q READM
 ck "debt summarises the ledger"           'printf "%s" "$DEBT" | grep -q "^2 marker(s), 1 with no trigger.$"'
 ck "debt on a clean tree says so"         'bash "$REPO_ROOT/bin/agentic" debt "$BARE" | grep -q "No shortcut markers."'
 
+area ste
 echo "== ste scorer"
 S="$SANDBOX/ste"; mkdir -p "$S"
 ste() { bash "$REPO_ROOT/bin/agentic" ste "$@"; }
@@ -675,6 +709,7 @@ ck "ste: common -ing nouns and is done pass" 'ste "$S/nouns.md" | grep -q "^STE:
 ck "ste: a directory exits 2"             'ste "$S" 2>/dev/null; [ $? = 2 ]'
 ck "ste: no prose exits 0 through a pipe" 'ste "$S/empty.md" | cat | grep -q "^STE: no prose found$" && ste "$S/empty.md" >/dev/null'
 
+area phase1
 echo "== guards see every spelling (audit 2026-10-09)"
 decide() {
   python3 -c 'import json,sys; print(json.dumps({"session_id":"g5","cwd":sys.argv[2],"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$3" "$REPO" > "$SANDBOX/g5.json"
@@ -882,6 +917,7 @@ ck "worktree excludes are written"        'grep -q "^/.agentic/$" "$(git -C "$WT
 P5="$SANDBOX/proj5"; git init -q "$P5"; node "$REPO_ROOT/lib/projects.mjs" update "$P5" --only=exclude >/dev/null 2>&1
 ck "--only=exclude creates no .agentic/"  '[ ! -e "$P5/.agentic" ]'
 
+area session-end
 echo "== growth budget at session end"
 GR="$SANDBOX/grow"; git init -q -b main "$GR"; mkdir -p "$GR/.agentic" "$GR/.docs"
 ( cd "$GR" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -1134,6 +1170,7 @@ BD="$(git -C "$GD" rev-parse HEAD~1)"; printf 'more\n' >> "$GD/README.md"; print
 ck "tracked docs and lock files do not count either" '[ "$(python3 "$REPO_ROOT/hooks/_growth.py" "$GD" "$BD")" = "Growth: code +2 −0, tests +0 −0, docs +91 −0, in 1 files (0 new); budget 2/300" ]'
 ck "a change with no docs prints no docs part" '! python3 "$REPO_ROOT/hooks/_growth.py" "$GW" | grep -q docs'
 
+area flow-task
 echo "== /flow task state"
 FX="$SANDBOX/flow"; git init -q -b main "$FX"
 ( cd "$FX" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && git switch -q -c feat/g-step-1 ) >/dev/null 2>&1
@@ -1316,7 +1353,6 @@ rm -rf "$FX/.agentic"
 mv "$FX/.docs/g-step-1/TASK.md" "$SANDBOX/fl-step.md"
 ck "a goal or merged task never matches"  'fnoop check'
 mv "$SANDBOX/fl-step.md" "$FX/.docs/g-step-1/TASK.md"
-JL="$SANDBOX/.agentic/skill-runs.jsonl"
 ck "repo with no .docs is left alone"     'fquiet nodocs && [ ! -e "$ND/.docs" ]'
 ck "but the skill run is in the skill log" 'tail -1 "$JL" | grep -Eqx "\{\"ts\":\"[0-9T:-]+Z\",\"skill\":\"check\",\"outcome\":\"ok\"\}"'
 ck "a failed skill is logged as failed"   'fquiet skill-fail && tail -1 "$JL" | grep -qF "\"skill\":\"check\",\"outcome\":\"failed\""'
@@ -1504,6 +1540,7 @@ ck "a touched task takes over"            '[ "$(tfb)" = "$TB/.docs/t1/TASK.md" ]
 git -C "$TB" switch -q -c feat/other
 ck "no task on this branch prints nothing" 'out="$(tfb)" && [ -z "$out" ]'
 
+area conventions
 echo "== conventions size cap"
 CAP="$SANDBOX/capped"; mkdir -p "$CAP"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$CAP/"
 ck "current conventions fit the cap"      'node "$CAP/lib/build.mjs" >/dev/null 2>&1'
@@ -1551,6 +1588,7 @@ ck "no reference to the folded skills"    '! git -C "$REPO_ROOT" grep -qE "fix-c
 ck "journal and new-skill are gone"       '[ ! -e "$REPO_ROOT/skills/journal" ] && [ ! -e "$REPO_ROOT/skills/new-skill" ]'
 ck "no reference to journal or new-skill" '! git -C "$REPO_ROOT" grep -qiE "journal|new-skill" -- ":!tests/smoke.sh" ":!.docs"'
 
+area definitions
 echo "== definitions: map, duplicates, removed callers"
 DF="$SANDBOX/defs"; git init -q -b main "$DF"; mkdir -p "$DF/.agentic" "$DF/lib"
 printf 'import os\n\n\ndef format_price(cents):\n    return cents\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
@@ -1730,6 +1768,7 @@ git init -q "$SC/aaa_nested"; git init -q "$SC/né"; printf 'z = 1\n' > "$SC/zz.
 printf 'z = 2\n' >> "$SC/zz.py"; dh on-stop.sh scstop >/dev/null
 ck "a nested repo does not stop the signature" '[ "$(grep -c ran "$SANDBOX/quick.log")" -eq 6 ]'
 
+area lint
 echo "== never-cut lint, growth, bench metrics"
 NC="$SANDBOX/nevercut"; mkdir -p "$NC"; cp -R "$REPO_ROOT/lib" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$REPO_ROOT/context" "$NC/"
 sed -i.bak 's/grep every caller/grep each caller/' "$NC/context/AGENTS.md"
@@ -1749,6 +1788,7 @@ echo '{}' > "$BW.json"; echo 0 > "$BW.rc"
 python3 -I "$REPO_ROOT/bench/metrics.py" "$BW" cents with 1 > "$SANDBOX/bench.json"
 ck "bench metrics report gz, tests and needs_test" 'python3 -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"gz\"]>0 and r[\"test_lines\"]>0 and r[\"needs_test\"]==\"yes\"))" "$SANDBOX/bench.json"'
 
+area flow-eval
 echo "== flow eval runner (dry run)"
 ck "flow eval scripts are executable"    '[ -x "$REPO_ROOT/bench/flow/run.sh" ] && [ -x "$REPO_ROOT/bench/flow/fixture.sh" ]'
 bash "$REPO_ROOT/bench/flow/run.sh" --dry-run --out "$SANDBOX/fe" round-line-total > "$SANDBOX/fe.out" 2>&1; FERC=$?
@@ -1842,6 +1882,7 @@ python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM3" add-vat c 1 "$SANDBOX/fe/ar
 ck "flow metrics read a Log with hook stage lines" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"stage\"]==\"committed\" and r[\"tier\"]==\"standard\" and r[\"spawned\"]==3 and r[\"spawned_models\"]==[\"opus\",\"sonnet\"] and r[\"fix_rounds\"]==1 and r[\"ran_check\"] and r[\"ran_review\"] and r[\"report\"] and r[\"report_checks\"]==\"pass\"))" "$SANDBOX/fe/row3.json"'
 ck "flow analyze prints the task row"  'python3 -I "$REPO_ROOT/bench/flow/analyze.py" "$SANDBOX/fe/row.json" > "$SANDBOX/fe/an.out" && grep -q "^add-coupon .*1/1" "$SANDBOX/fe/an.out" && grep -q "tested where needed: 1/1" "$SANDBOX/fe/an.out" && grep -q "findings 3, blocking open 1" "$SANDBOX/fe/an.out"'
 
+area sessions
 echo "== session search"
 SS="$SANDBOX/ss"; FXS="$REPO_ROOT/tests/fixtures/sessions"
 A_ID=aaaa1111-0000-4000-8000-000000000001; B_ID=bbbb2222-0000-4000-8000-000000000002
@@ -2044,6 +2085,7 @@ OUT="$(scx lessons)"
 ck "lessons shows corrections from 2 projects" 'hasin "$OUT" "From session corrections" && hasin "$OUT" "(2 corrections, 2 projects: pa, pb)"'
 ck "corrections hold no prompt beyond 300 characters" 'python3 -I -c "import sqlite3,sys; sys.exit(any(len(t) > 300 for (t,) in sqlite3.connect(sys.argv[1]).execute(\"SELECT text FROM corrections\")))" "$SC/.agentic/sessions.db"'
 
+area kb
 echo "== kb tend nudge"
 KT="$SANDBOX/kbtend"; git init -q -b main "$KT"; mkdir -p "$KT/.agentic/kb"; printf '# Inbox\n' > "$KT/.agentic/kb/inbox.md"
 kbctx "$KT" > "$SANDBOX/kt.out"
@@ -2056,6 +2098,7 @@ ck "a kb tended today gives no nudge"     'grep -q "on branch" "$SANDBOX/kt.out"
 echo 2020-01-01 > "$KT/.agentic/kb/.tended"; kbctx "$KT" > "$SANDBOX/kt.out"
 ck "a kb tended over 7 days ago is nudged" 'grep -q "last tended 2020-01-01" "$SANDBOX/kt.out"'
 
+area lessons
 echo "== lessons"
 LH="$SANDBOX/lh"
 mkdir -p "$LH/.claude/projects/-tmp-p1/memory" "$LH/.claude-work/projects/-tmp-p2/memory" "$LH/.claude-work/projects/-tmp-p3/memory"
@@ -2092,14 +2135,14 @@ ck "lessons counts reviews, not lines"     '! grep -qi "name the flag" "$SANDBOX
 ck "lessons does not chain A~B~C findings" '! grep -qE "Quote the hook path in settings|Hash the cache key" "$SANDBOX/lessons.out"'
 ck "lessons edits nothing"                'cmp -s "$SANDBOX/lh.before" "$SANDBOX/lh.after"'
 
+area no-python
 echo "== python3 unavailable (jq on PATH)"
-nop() { PATH="$JQPATH:$NOPY" bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/$2"; }
 ck "outbound guard asks"                  '[[ "$(nop guard-outbound.sh fix-comment.json)" == *"\"permissionDecision\":\"ask\""* ]]'
 ck "git guard asks"                       '[[ "$(nop guard-git.sh p1-reset.json)" == *"\"permissionDecision\":\"ask\""* ]]'
 ck "git status asks without the parser"   '[[ "$(nop guard-git.sh p1-gitstatus.json)" == *"\"permissionDecision\":\"ask\""* ]]'
 
+area trust
 echo "== harness trust"
-trusted_of() { printf '%s/.agentic/trusted/%s.yml' "$HOME" "$(cd "$1" && pwd -P | tr / %)"; }
 TR="$SANDBOX/trustrepo"; mkdir -p "$TR/.agentic"; git init -q "$TR"
 printf 'schema: 1\nstop_check: false\n' > "$TR/.agentic/harness.yml"
 TC="$(trusted_of "$TR")"
@@ -2119,6 +2162,7 @@ ck "trust with no harness.yml fails"      '! node "$REPO_ROOT/lib/projects.mjs" 
 node "$REPO_ROOT/lib/projects.mjs" remove "$TR" >/dev/null 2>&1
 ck "unmanage removes the copy"            '[ ! -e "$TC" ]'
 
+area allow-rules
 echo "== allow rules from the trusted harness.yml"
 AL="$SANDBOX/allowrepo"; git init -q -b main "$AL"; mkdir -p "$AL/.agentic" "$AL/.claude"
 printf 'schema: 1\ncheck:\n  quick: npm run lint && npm test  # fast\n  full: "make all"\ntest:\n  one: pytest -q {path}\n' > "$AL/.agentic/harness.yml"
@@ -2224,6 +2268,7 @@ out="$(node "$REPO_ROOT/lib/projects.mjs" init "$AJ" 2>&1)"
 ck "an invalid settings.local.json is left byte-identical and says so" 'cmp -s "$AJ/.claude/settings.local.json" "$SANDBOX/badjson.keep" && [[ "$out" == *"settings.local.json is not valid JSON settings"* ]]'
 node "$REPO_ROOT/lib/projects.mjs" remove "$AJ" >/dev/null 2>&1
 
+area git-rules
 echo "== baseline git rules in guard-git"
 BG="$SANDBOX/basegit"; git init -q -b main "$BG"; printf 'x\n' > "$BG/a.txt"
 ( cd "$BG" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -2254,10 +2299,6 @@ printf 'stop_check: true\ncheck:\n  quick: touch %s\nprotected:\n  - migrations/
 node "$REPO_ROOT/lib/projects.mjs" trust "$HT" >/dev/null 2>&1
 tp() { printf '{"session_id":"tp","cwd":"%s","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$HT" "$1" "$2" | bash "$REPO_ROOT/hooks/protect-files.sh"; }
 tg() { python3 -c 'import json, sys; print(json.dumps({"session_id": "tg", "cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": sys.argv[2]}}))' "$HT" "$1" | PATH="${HOOK_PATH:-$PATH}" bash "$REPO_ROOT/hooks/guard-git.sh"; }
-tev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$2" "$3"; }
-tstart() { tev "$1" "$2" SessionStart | bash "$REPO_ROOT/hooks/session-context.sh"; }
-tstop() { tev "$1" "$2" Stop | AGENTIC_STOP_CHECK_TIMEOUT="${TO:-120}" bash "$REPO_ROOT/hooks/on-stop.sh"; }
-ASKD='"permissionDecision":"ask"'; DENYD='"permissionDecision":"deny"'
 out="$(tp Edit "$HT/.agentic/harness.yml")"
 ck "an Edit of an existing harness.yml asks" '[[ "$out" == *"$ASKD"* ]]'
 out="$(tp Write "$HT/.agentic/review.md")"
@@ -2326,6 +2367,7 @@ printf 'protected:\n  - .agentic/review.md\n' > "$HQ/.agentic/harness.yml"; : > 
 out="$(printf '{"session_id":"tq","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$HQ" "$HQ/.agentic/review.md" | bash "$REPO_ROOT/hooks/protect-files.sh")"
 ck "a protected review.md is denied, not asked" '[[ "$out" == *"$DENYD"* ]]'
 
+area gates
 echo "== gate modes"
 # The guard only judges a command; nothing here runs one, and the remote is a bare repo in the sandbox.
 GM="$SANDBOX/gates"; git init -q --bare "$SANDBOX/gates-remote.git"; git init -q -b main "$GM"
@@ -2483,7 +2525,9 @@ ck "the same repo passes with the mark gone" '[ "$(gdec "$(gcmd push)")" = allow
 node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1
 GM="$GM0"
 
+area ask-status
 echo "== ask status"
+installed
 # Every run sets AGENTIC_ASK_TTY, so the suite never writes to a real terminal.
 AQ="$SANDBOX/ask"; AO="$SANDBOX/ask.out"; mkdir -p "$AQ"
 ask_reg() { python3 - "$1" <<'PYEOF'
@@ -2544,7 +2588,9 @@ ask_run rex off.json
 ck "ask-status can be disabled"                 '[ ! -s "$AO" ]'
 ck "ask-status always exits 0 with empty stdout" '[ "$(wc -l < "$AQ/runs")" -eq 9 ] && ! grep -qv " 0 quiet$" "$AQ/runs"'
 
+area permission-mode
 echo "== permission mode"
+installed
 PM="$SANDBOX/pm"; mkdir -p "$PM"
 ck "permission-mode registered on UserPromptSubmit" 'grep -q "hooks/permission-mode.sh" "$SANDBOX/.claude/settings.json" && grep -q "hooks/permission-mode.sh" "$SANDBOX/.claude-work/settings.json"'
 pm_run() { python3 -c 'import json, sys; print(json.dumps(dict(a.split("=", 1) for a in sys.argv[1:])))' hook_event_name=UserPromptSubmit "$@" | bash "$REPO_ROOT/hooks/permission-mode.sh"; }
@@ -2564,6 +2610,7 @@ printf 'hooks:\n  disable: [permission-mode]\n' > "$PR/.agentic/harness.yml"
 out="$(pm_run permission_mode=auto cwd="$PR")"
 ck "permission-mode can be disabled"             '[ -z "$out" ]'
 
+area release
 echo "== release"
 # A copy, so the suite never releases the real repo; its smoke.sh is a stub
 # because release runs the suite.
@@ -2637,6 +2684,7 @@ bash "$REL/install.sh" --uninstall --purge > "$SANDBOX/rel-purge.log" 2>&1; rc=$
 wt="$(git -C "$SRC" worktree list --porcelain)"
 ck "purge from the release removes it"    '[ "$rc" = 0 ] && [ ! -e "$REL" ] && ! grep -q "/.agentic/release$" <<<"$wt" && ! in_rel "$SANDBOX/.claude/skills/review" && ! in_rel "$SANDBOX/.claude-work/skills/review"'
 
+area git-rules
 echo "== hardening (#8)"
 SPC="$SANDBOX/cfg dir"; GLB="$SANDBOX/cfg*x"; DECOY="$SANDBOX/cfgAx"; mkdir -p "$SPC" "$GLB" "$DECOY"
 # From the sandbox: a list that splits wrongly gives relative folders, and they must not land in the repo.
@@ -2713,7 +2761,6 @@ lastask() { tail -1 "$JL" | python3 -c 'import json, sys
 o = json.loads(sys.stdin.read())
 sys.exit(not (set(o) == {"ts", "hook", "project", "ask"} and o["ts"].endswith("Z") and o["hook"] == sys.argv[1]
               and sys.argv[2] in ("-", o["project"]) and o["ask"].startswith(sys.argv[3])))' "$@"; }
-jlines() { grep -cs . "$JL"; }
 n0="$(jlines)"; out="$(bg guard-git.sh "git fetch -f")"
 ck "an ask writes one JSON line with hook, project and reason" '[ "$(jlines)" = $((n0 + 1)) ] && lastask guard-git basegit "This fetch is not a plain" && [ "$(printf "%s\n" "$out" | grep -c .)" = 1 ]'
 n0="$(jlines)"; bg guard-git.sh "git status" >/dev/null; bg guard-outbound.sh "git status" >/dev/null
@@ -2730,7 +2777,9 @@ mv "$JL" "$JL.keep"; mkdir "$JL"
 out="$(bg guard-git.sh "git fetch -f")"; rc=$?
 rmdir "$JL"; mv "$JL.keep" "$JL"
 ck "a failed log write leaves the decision and exit code alone" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | grep -c .)" = 1 ] && [[ "$out" == *"\"permissionDecision\":\"ask\""* ]]'
+area check-records
 echo "== check records"
+: "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 CR="$SANDBOX/checkrec"; git init -q -b main "$CR"; mkdir -p "$CR/.agentic" "$CR/.docs/c" "$CR/sub"
 printf 'x\n' > "$CR/a.txt"; printf 'exit "$(cat "%s")"\n' "$SANDBOX/cr-exit" > "$CR/full.sh"; printf 'date >> grow.txt\n' > "$CR/q.sh"
 ( cd "$CR" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -2892,7 +2941,9 @@ echo 0 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/b.txt"; crstop sr2 false "$SR" 
 ck "a green stop_check writes a green record" '[ "$(srruns)" = 2 ] && tail -1 "$SRREC" | grep -q "\"exit\": 0"'
 crstop sr2 false "$SR" >/dev/null
 ck "and it does not run again for the same tree" '[ "$(srruns)" = 2 ]'
+area review-records
 echo "== review records"
+: "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 RV="$SANDBOX/revrec"; git init -q -b main "$RV"; mkdir -p "$RV/.docs/r"
 printf 'x\n' > "$RV/a.js"; printf 'doc\n' > "$RV/NOTES.md"
 ( cd "$RV" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -2972,7 +3023,9 @@ rvreply "re-review of round 2: focus NOTES.md" "Approve — blocking 0 · should
 ck "a clean area of a re-review round does not hide a blocking one" '[ "$(rvlast re)" = 2 ] && [[ "$(rvgit)" == *"$DENYD"* ]]'
 rvreply "re-review of round 3: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. blocking · declined · `a.js:2` — x (declined: the user)\n'; rvrun c3
 ck "the next round replaces it, and a declined finding passes the commit" '[ "$(rvlast declined)" = 1 ] && [ -z "$(rvgit)" ]'
+area measures
 echo "== measures at the commit gate"
+: "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 MG="$SANDBOX/measures"; git init -q -b main "$MG"; mkdir -p "$MG/.docs/m" "$MG/lib" "$MG/tests"
 mgc() { ( cd "$MG" && { git add -A -- . ':!.docs' || git add -A; } && git -c user.email=t@t -c user.name=t commit -qm "${1:-x}" ) >/dev/null 2>&1; }
 printf 'def format_price(cents):\n    return cents\n\n\ndef tax_rate():\n    return 0\n' > "$MG/lib/money.py"
@@ -3069,6 +3122,15 @@ sed -i.bak 's/^branch: main$/branch: lost/' "$MG/.docs/m/TASK.md"
 ck "in observe an unknown base passes and goes to the log" '[ -z "$(mggit)" ] && [ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"would_deny\":\"Measure base"'
 mgmode enforce; out="$(mggit)"
 ck "in enforce an unknown base asks the user" '[[ "$out" == *"$ASKD"* && "$out" == *"Confirm this commit yourself."* ]]'
+area areas
+echo "== area runner"
+ck "each section is in a named area"      'awk "/^area /{a=\$2} /^echo \"== /&&(a==\"\"||a==\"common\"){b=1} END{exit b}" "$REPO_ROOT/tests/smoke.sh"'
+AOUT="$(bash "$REPO_ROOT/bin/agentic" test lessons 2>&1)"; ARC=$?
+ck "one area runs alone and passes"       '[ "$ARC" = 0 ] && [ "$(grep -c "^== " <<<"$AOUT")" = 1 ] && grep -qx "== lessons" <<<"$AOUT" && [ "$(grep -c "^  pass" <<<"$AOUT")" -ge 12 ] && grep -qx "smoke: all checks passed" <<<"$AOUT"'
+AOUT="$(bash "$REPO_ROOT/bin/agentic" test no-such-area 2>&1)"; ARC=$?
+ck "an unknown area exits 2 and lists the areas" '[ "$ARC" = 2 ] && grep -qx "lessons" <<<"$AOUT" && ! grep -q "^  pass\|^common$" <<<"$AOUT"'
+ck "test --list prints each area once"    '[ "$(bash "$REPO_ROOT/bin/agentic" test --list)" = "$(sed -n "s/^area //p" "$REPO_ROOT/tests/smoke.sh" | grep -vx common | sort -u)" ]'
+area common
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
 ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'
 

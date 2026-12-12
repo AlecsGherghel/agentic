@@ -14,7 +14,7 @@ case "${1:-help}" in
   install)   bash "$REPO_ROOT/install.sh" "${@:2}" ;;
   uninstall) bash "$REPO_ROOT/install.sh" --uninstall "${@:2}" ;;
   doctor)    bash "$REPO_ROOT/install.sh" --doctor "${@:2}" ;;
-  test)      bash "$REPO_ROOT/tests/smoke.sh" ;;
+  test)      bash "$REPO_ROOT/tests/smoke.sh" "${@:2}" ;;
   check)     bash "$REPO_ROOT/lib/check.sh" "${@:2}" ;;
   release|rollback|version) bash "$REPO_ROOT/lib/release.sh" "$@" ;;
   init)      node "$REPO_ROOT/lib/projects.mjs" init "${@:2}" ;;
@@ -46,7 +46,7 @@ usage: agentic <command>
   uninstall [--purge]  take back exactly what install added
   doctor [--projects]  verify the install, and optionally every project
   build                lint the skills and regenerate Gemini artifacts
-  test                 run the sandbox smoke suite
+  test [<area>|--list] run the sandbox smoke suite, or one area of it; --list prints the areas
   release <version>    tag HEAD, move ~/.agentic/release to it and install from there
   rollback [version]   move ~/.agentic/release to the version before, or the named one
   version              print the live version, or dev (<path>) for a work tree install
