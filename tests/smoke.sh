@@ -2167,6 +2167,51 @@ ck "lessons counts reviews, not lines"     '! grep -qi "name the flag" "$SANDBOX
 ck "lessons does not chain A~B~C findings" '! grep -qE "Quote the hook path in settings|Hash the cache key" "$SANDBOX/lessons.out"'
 ck "lessons edits nothing"                'cmp -s "$SANDBOX/lh.before" "$SANDBOX/lh.after"'
 
+area status
+echo "== status"
+ST="$SANDBOX/st"; mkdir -p "$ST/work/p1" "$ST/work/p2" "$ST/.agentic/records"
+stx() { HOME="$ST" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+stin() { grep -qF -- "$2" <<<"$1"; }
+OUT="$(stx status)"; RC=$?
+ck "status with no registry and no index prints a plain line and exits 0" '[ $RC = 0 ] && stin "$OUT" "No open task" && [ ! -e "$ST/.agentic/sessions.db" ]'
+S1=5555aaaa-0000-4000-8000-000000000001; S2=6666bbbb-0000-4000-8000-000000000002; S3=7777cccc-0000-4000-8000-000000000003
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+sttask() { mkdir -p "$1/.docs/$2"; printf -- '---\nkey: %s\ntier: standard\nstage: %s\npr: %s\nupdated_at: %s\n---\n## Log\n%s\n' "$2" "$3" "$4" "${5:-$NOW}" "${6:-}" > "$1/.docs/$2/TASK.md"; }
+sttask "$ST/work/p1" T-1 planned null
+sttask "$ST/work/p1" T-2 implementing null "" "- $NOW go (session $S1)"
+sttask "$ST/work/p1" T-3 committed null
+sttask "$ST/work/p1" T-4 in-pr 12
+sttask "$ST/work/p1" T-5 merged 11
+sttask "$ST/work/p1" T-6 planned null 2020-01-01T00:00:00Z
+sttask "$ST/work/p2" U-1 implementing null
+printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"},{"root":"%s"}]}\n' "$ST/work/p1" "$ST/work/p2" "$ST/work/gone" > "$ST/.agentic/projects.json"
+printf '{"kind":"check","k":"full","exit":0}\nnot json\n{"kind":"check","k":"full","exit":1}\n{"kind":"review","verdict":"Approve"}\n' > "$ST/.agentic/records/$(cd "$ST/work/p2" && pwd -P | tr / %).jsonl"
+sttr() { mkdir -p "$ST/.claude/projects/-st-$1"; printf '{"type":"user","message":{"role":"user","content":"promptmarkerword %s"},"cwd":"%s","gitBranch":"%s","sessionId":"%s","timestamp":"%s"}\n{"type":"ai-title","aiTitle":"titlemarkerword","sessionId":"%s"}\n{"type":"cost-state","sessionId":"%s","totalCostUSD":%s}\n' "$1" "$2" "$3" "$1" "$4" "$1" "$1" "$5" > "$ST/.claude/projects/-st-$1/$1.jsonl"; }
+sttr "$S1" "$ST/work/p1" main "$NOW" 2.5
+sttr "$S2" "$ST/work/p1/.claude/worktrees/wt" feat/loose "$NOW" 1.25
+sttr "$S3" "$ST/work/p2" feat/old 2020-01-01T00:00:00.000Z 9.75
+OUT="$(stx status)"
+ck "status with no index prints the tasks with no cost" 'grep -Eq "^p1 +T-2 +implementing +[0-9]+m +- +the work$" <<<"$OUT"'
+stx sessions index >/dev/null
+OUT="$(stx status)"; RC=$?
+ck "status prints the stage and what each open task waits for" '[ $RC = 0 ] && grep -Eq "^p1 +T-1 +planned +[0-9]+m +- +the go$" <<<"$OUT" && grep -Eq "^p1 +T-3 +committed .* a yes for the push or the PR$" <<<"$OUT" && grep -Eq "^p1 +T-4 +in-pr .* CI or review \(PR 12\)$" <<<"$OUT"'
+ck "status sums the cost of the sessions of a task" 'grep -Eq "^p1 +T-2 +implementing +[0-9]+m +\\\$2\.50 +the work$" <<<"$OUT"'
+ck "a red newest check record makes the task wait for a green check" 'grep -Eq "^p2 +U-1 +implementing .* a green check$" <<<"$OUT"'
+ck "status prints no merged task, and no old task without --all" '! stin "$OUT" "T-5" && ! stin "$OUT" "T-6"'
+ck "status says that the cost is an estimate" 'stin "$OUT" "cost: an estimate at list price"'
+ck "status lists a session of the last 24 hours with no task" 'grep -A3 "^Sessions with no task (24 hours)" <<<"$OUT" | grep -Eq "^p1 +feat/loose +6666bbbb +[0-9]+m +\\\$1\.25$"'
+ck "a session with a task, and an old session, are not in that table" '! stin "$OUT" "5555aaaa" && ! stin "$OUT" "7777cccc"'
+ck "status prints no title and no prompt text" '! stin "$OUT" markerword'
+OUT="$(stx status --all)"
+ck "status --all prints the old task" 'grep -Eq "^p1 +T-6 +planned +[0-9]+d +- +the go$" <<<"$OUT" && ! stin "$OUT" "T-5"'
+OUT="$(stx status --project work/p2)"
+ck "status --project keeps one project" 'stin "$OUT" "U-1" && ! stin "$OUT" "T-1" && ! stin "$OUT" "Sessions with no task"'
+OUT="$(stx status --bogus)"; RC=$?
+ck "status with an unknown option prints the usage and exits 1" '[ $RC = 1 ] && stin "$OUT" "usage: agentic status"'
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE schema_version SET version = 6"); c.commit()' "$ST/.agentic/sessions.db"
+OUT="$(stx status)"; RC=$?
+ck "status with an index of the schema before prints the tasks with no cost" '[ $RC = 0 ] && grep -Eq "^p1 +T-2 +implementing +[0-9]+m +- +the work$" <<<"$OUT"'
+
 area no-python
 echo "== python3 unavailable (jq on PATH)"
 ck "outbound guard asks"                  '[[ "$(nop guard-outbound.sh fix-comment.json)" == *"\"permissionDecision\":\"ask\""* ]]'
