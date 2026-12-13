@@ -5,6 +5,29 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v4.0.0
+- `guard-git` tests each commit of a `/flow` task against records for the exact tree: a passed check, a clean review and the clean-code measures.
+- These tests start in `observe` mode: they log `would_deny` and stop nothing. Set `check:`, `review:` or `measures:` under `evidence:` to `enforce` in `harness.yml`.
+- `guard-outbound` lets a push or a PR pass with no yes only with a `gates:` mode of `task` or `off`, all three `evidence:` keys at `enforce`, and six evidence items for the tree.
+- A changed risk path always asks at the push. A pass writes a `gate` record and two Log lines, and sends a desktop notice.
+- A comment always asks. The `comment` gate mode is gone.
+- The go of a `/flow` task freezes its scope, budget, deps and waive terms. Wider terms need a new task key.
+- Growth and the other Stop measures count from the task base, not from the session start.
+- `/flow` is a shorter contract. The hooks write the stage Log.
+- Add `agentic check [quick|full]`: it runs the trusted check command and writes the check record.
+- The `reviewer` agent writes a review record through two new hook entries, `SubagentStart` and `SubagentStop`.
+- Add `agentic gate`: it prints each evidence item for the tree and writes nothing.
+- Add `agentic status`: the open tasks of each project, their cost and what each waits for.
+- Add `agentic faults`: hook failures, `fault` lines, fail-closed asks and stale config.
+- Add `agentic retro`: proposals from repeated findings, refusals, asks, faults and red checks. It changes no file.
+- `agentic stats` and `agentic history` print the cost of each session. The cost is an estimate at list price, not a bill.
+- `agentic stats` prints the typed commands, the hook failures and an "Evidence gate" table.
+- Each guard deny writes a `block` line with a rule tag. A hook helper that fails writes a `fault` line.
+- `guard-git` asks on a linked `.agentic`, on `--output`, on a forced branch move and on a default push.
+- `agentic test <area>` runs one area of the suite, and `--list` prints the areas. The suite puts the real `python3` first on `PATH`.
+- `jstr` writes the same JSON bytes with and without `jq`.
+- The `/flow` bench has a standard-tier VAT task.
+
 ## v3.1.0
 - The implementer runs `test.one`, `check.quick` and `check.full` on its own work. The check stage of `/flow` still runs after it.
 - A scout and an implementer are a choice in `/flow`. The separate reviewer stays mandatory.
