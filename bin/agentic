@@ -74,10 +74,10 @@ usage: agentic <command>
   find <query>         search indexed sessions; prints the command that resumes each one
   find --kb <query>    search the facts in every project kb (and parent kb) in the index
   stats [--since <date>] [--project <substr>]
-                       model, token, tool, skill and Stop hook counts per project
+                       model, token, tool, skill, Stop hook and cost counts per project
   corrections [--since <date>] [--project <substr>]
                        group the corrections users typed, by count and project count
-  history <key|PR URL|task> list the sessions and PRs for a ticket, PR or /flow task, with token totals
+  history <key|PR URL|task> list the sessions and PRs for a ticket, PR or /flow task, with token and cost totals
   lessons              propose lessons shared by 2+ projects and review findings seen 3+ times
 USAGE
     ;;

@@ -288,8 +288,8 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | Command | Prints |
 |---|---|
 | `agentic gate` | Prints the gate modes, the evidence modes and each item of the evidence gate for the tree of the open task. Exit 1 on a miss. It writes nothing. |
-| `agentic stats` | Counts for each project: model messages, tokens, tools, skills, subagents, Stop hook messages by type and "check again" prompts. Then the top five improvement areas, as a rate per 100 sessions, the top hook asks by hook and reason, and the commits that the evidence gate refused or would refuse, by reason. Numbers only, never prompt text or tool output. |
-| `agentic history <key\|PR URL\|task>` | Each indexed session for a ticket key, a PR URL or a `/flow` task, oldest first, with the resume command, the PRs and the token totals. |
+| `agentic stats` | Counts for each project: model messages, tokens, tools, skills, subagents, Stop hook messages by type and "check again" prompts. Then the typed commands, the hook failures by hook and exit code, and the cost for each project with the count of sessions that have no cost value. The cost is an estimate that Claude Code computes at list price; it is not a bill, and its transcript entry is not documented. Then the top five improvement areas, as a rate per 100 sessions, the top hook asks by hook and reason, and the commits that the evidence gate refused or would refuse, by reason. Numbers only, never prompt text or tool output. |
+| `agentic history <key\|PR URL\|task>` | Each indexed session for a ticket key, a PR URL or a `/flow` task, oldest first, with the resume command, the PRs, and the token and cost totals. |
 | `agentic corrections` | The typed prompts that look like corrections, cut to 300 characters and grouped by count and project count. |
 | `agentic lessons` | Proposals: lessons that 2 or more projects share, and review findings seen 3 or more times. |
 | `agentic find <query>` | The indexed sessions that match, each with its resume command. |

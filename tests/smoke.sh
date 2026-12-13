@@ -2090,6 +2090,33 @@ OUT="$(scx lessons)"
 ck "lessons shows corrections from 2 projects" 'hasin "$OUT" "From session corrections" && hasin "$OUT" "(2 corrections, 2 projects: pa, pb)"'
 ck "corrections hold no prompt beyond 300 characters" 'python3 -I -c "import sqlite3,sys; sys.exit(any(len(t) > 300 for (t,) in sqlite3.connect(sys.argv[1]).execute(\"SELECT text FROM corrections\")))" "$SC/.agentic/sessions.db"'
 
+echo "== session cost"
+SE="$SANDBOX/ss-cost"; E_ID=1111eeee-0000-4000-8000-00000000000e
+mkdir -p "$SE/.claude/projects/-tmp-eps" "$SE/.claude-work/projects/-tmp-eps" "$SE/.claude/projects/-tmp-alpha"
+cp "$FXS/epsilon.jsonl" "$SE/.claude/projects/-tmp-eps/$E_ID.jsonl"; cp "$FXS/epsilon.jsonl" "$SE/.claude-work/projects/-tmp-eps/$E_ID.jsonl"
+cp "$FXS/alpha.jsonl" "$SE/.claude/projects/-tmp-alpha/$A_ID.jsonl"
+sex() { HOME="$SE" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+OUT="$(sex sessions index)"; ck "cost fixtures index" 'hasin "$OUT" "indexed 2 of 2"'
+OUT="$(sex stats)"
+ck "stats takes the highest cost entry, once for two copies" 'grep -Eq "^eps +\\\$3\.50 +0$" <<<"$OUT"'
+ck "stats prints - for a project with no cost value and counts its sessions" 'grep -Eq "^alpha +- +1$" <<<"$OUT" && grep -Eq "^TOTAL +\\\$3\.50 +1$" <<<"$OUT"'
+ck "stats says that the cost is an estimate" 'hasin "$OUT" "Cost (an estimate at list price, not a bill)"'
+ck "stats counts a typed command by name"  'grep -A3 "^Typed commands" <<<"$OUT" | grep -Eq "^flow +2$" && grep -Eq "^handoff +1$" <<<"$OUT"'
+ck "a command name in a tool result or inside a prompt is not a typed command" '! grep -Eq "^(quoted|inprompt) " <<<"$OUT"'
+ck "stats counts a failure of a harness hook by name and exit code, once for two copies" 'grep -Eq "^guard-git:1 +2$" <<<"$OUT"'
+ck "a failure of another hook counts under other" 'grep -Eq "^other:2 +1$" <<<"$OUT" && grep -Eq "^other:\? +1$" <<<"$OUT" && ! hasin "$OUT" "on-stop"'
+ck "the index holds no hook output, command text or command argument" 'python3 -I -c "import sqlite3,sys; d=chr(10).join(sqlite3.connect(sys.argv[1]).iterdump()); sys.exit(any(w in d for w in sys.argv[2:]))" "$SE/.agentic/sessions.db" stderrmarkerword stdoutmarkerword cmdmarkerword argmarkerword othermarkerhook quoted'
+OUT="$(sex history ABC-77)"
+ck "history prints the cost of a session and the total" 'hasin "$OUT" "cache, \$3.50)" && hasin "$OUT" "Cost \$3.50: an estimate at list price, not a bill. 0 session(s) with no cost value."'
+OUT="$(sex history ABC-42)"
+ck "history prints - for a session with no cost value" 'hasin "$OUT" "cache, -)" && hasin "$OUT" "Cost -: an estimate at list price, not a bill. 1 session(s) with no cost value."'
+OUT="$(smx stats)"
+ck "stats prints no cost or failure table with no such data" '! hasin "$OUT" "Cost (" && ! hasin "$OUT" "Hook failures"'
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE schema_version SET version = 6"); c.commit()' "$SE/.agentic/sessions.db"
+OUT="$(sex sessions index)"
+ck "an index of the schema before says that the format changed and fills again" 'hasin "$OUT" "format changed" && hasin "$OUT" "indexed 2 of 2"'
+OUT="$(sex stats)"; ck "the cost is there after the fill" 'grep -Eq "^TOTAL +\\\$3\.50 +1$" <<<"$OUT"'
+
 area kb
 echo "== kb tend nudge"
 KT="$SANDBOX/kbtend"; git init -q -b main "$KT"; mkdir -p "$KT/.agentic/kb"; printf '# Inbox\n' > "$KT/.agentic/kb/inbox.md"
