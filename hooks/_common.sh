@@ -21,6 +21,8 @@ log_ask() {
       >> "$HOME/.agentic/skill-runs.jsonl"
   ) >/dev/null 2>&1
 }
+# The text is a fixed string of the hook. It must never hold the output of a command.
+fault() { log_ask "\"$1\"" fault; }
 
 # The reason is a fixed string, so plain printf gives valid JSON with no parser on the machine.
 fail_closed() {
@@ -223,7 +225,7 @@ evidence_mode() {
 # In observe the commit passes by the older rule, and the log holds what enforce would refuse.
 evidence_deny() {
   log_ask "$(jstr "${2:0:160}" 2>/dev/null)" "$([ "$1" = enforce ] && echo deny || echo would_deny)"
-  [ "$1" != enforce ] || deny "$2"
+  [ "$1" != enforce ] || deny "$2" -
 }
 
 # The two guards cannot be switched off from a repo: harness.yml can be
@@ -238,7 +240,9 @@ disabled() {
 }
 
 allow() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }
-deny()  { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }
+# $2 is a fixed tag of the rule for the block line. The reason stays out of the log: it can hold a file name,
+# a path or text of a review. The tag - writes no block line: the evidence gate logs its own deny line.
+deny()  { [ "${2:-deny}" = - ] || log_ask "\"${2:-deny}\"" block; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }
 ask()   { log_ask "$(jstr "${1:0:160}" 2>/dev/null)"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n'  "$(jstr "$1")"; exit 0; }
 context(){ printf '{"hookSpecificOutput":{"hookEventName":%s,"additionalContext":%s}}\n' "$(jstr "$2")" "$(jstr "$1")"; exit 0; }
 block() { printf '{"decision":"block","reason":%s}\n' "$(jstr "$1")"; exit 0; }

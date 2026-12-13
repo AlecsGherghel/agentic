@@ -40,37 +40,37 @@ if seg '^git push( |$)'; then
   if [ -n "$DEFAULT" ]; then
     TARGET="( |:)(refs/heads/)?$DEFAULT( |$)"
     seg "^git push( .*)?$FORCE" && seg "^git push .*$TARGET" \
-      && deny "Force-pushing $DEFAULT rewrites history other people have. Push a feature branch, or use --force-with-lease on a branch only you use."
+      && deny "Force-pushing $DEFAULT rewrites history other people have. Push a feature branch, or use --force-with-lease on a branch only you use." force-push-default
     seg "^git push( .*)?$FORCE" && [ "$BRANCH" = "$DEFAULT" ] \
-      && deny "You are on $DEFAULT and this force-pushes it, rewriting shared history. Switch to a feature branch first."
+      && deny "You are on $DEFAULT and this force-pushes it, rewriting shared history. Switch to a feature branch first." force-push-default
     seg "^git push .* \+([^ ]*:)?(refs/heads/)?$DEFAULT( |$)" \
-      && deny "A leading + force-pushes $DEFAULT, rewriting history other people have. Push a feature branch instead."
+      && deny "A leading + force-pushes $DEFAULT, rewriting history other people have. Push a feature branch instead." force-push-default
   fi
-  seg '^git push( .*)? --mirror( |$)' && deny "A mirror push can delete remote refs. Push the specific branch instead."
+  seg '^git push( .*)? --mirror( |$)' && deny "A mirror push can delete remote refs. Push the specific branch instead." mirror-push
   seg '^git push( .*)? (--delete|-d)( |$)|^git push .* :[^ ]+( |$)' && ask "This deletes a branch on the remote. Confirm the name first."
 fi
 
 seg '^git reset( .*)? --hard( |$)' \
-  && deny "That discards uncommitted work irreversibly. Use 'git stash' to set it aside, or reset without the hard flag."
+  && deny "That discards uncommitted work irreversibly. Use 'git stash' to set it aside, or reset without the hard flag." reset-hard
 seg '^git stash clear( |$)' \
-  && deny "That deletes every stash for good. Drop the specific one you no longer need with 'git stash drop'."
+  && deny "That deletes every stash for good. Drop the specific one you no longer need with 'git stash drop'." stash-clear
 
 while IFS= read -r line; do
   case "$line" in
     "git clean "*)
       has "$line" "$FORCE" && ! has "$line" ' (--dry-run|-[a-zA-Z]*n[a-zA-Z]*)( |$)' \
-        && deny "That deletes untracked files for good. List them with the dry-run flag first, then remove only what you mean to." ;;
+        && deny "That deletes untracked files for good. List them with the dry-run flag first, then remove only what you mean to." clean ;;
     "git branch "*)
       { has "$line" ' -[a-zA-Z]*D'; } || { has "$line" ' (--d[elt]*|-[a-zA-Z]*d[a-zA-Z]*)( |$)' && has "$line" "$BFORCE"; } \
-        && deny "Deleting an unmerged branch loses its commits. Use the lowercase -d alone, which refuses when the branch is unmerged." ;;
+        && deny "Deleting an unmerged branch loses its commits. Use the lowercase -d alone, which refuses when the branch is unmerged." branch-delete ;;
     "git checkout "*)
-      { has "$line" ' (-f|--force)( |$)' || has "$line" ' (\.|:/)( |$)'; } && dirty && deny "$DISCARD" ;;
+      { has "$line" ' (-f|--force)( |$)' || has "$line" ' (\.|:/)( |$)'; } && dirty && deny "$DISCARD" discard ;;
     "git switch "*)
-      has "$line" ' (-[a-zA-Z]*f[a-zA-Z]*|--force|--di[a-z-]*)( |=|$)' && dirty && deny "$DISCARD" ;;
+      has "$line" ' (-[a-zA-Z]*f[a-zA-Z]*|--force|--di[a-z-]*)( |=|$)' && dirty && deny "$DISCARD" discard ;;
     "git restore "*)
       has "$line" ' (\.|:/)( |$)' || continue
       has "$line" ' (--staged|-S)( |$)' && ! has "$line" ' (--worktree|-W)( |$)' && continue
-      dirty && deny "$DISCARD" ;;
+      dirty && deny "$DISCARD" discard ;;
   esac
 done <<< "$SEGS"
 
@@ -79,7 +79,7 @@ done <<< "$SEGS"
 # start of a line or a -m value, so a subject that mentions trailers passes.
 if seg '^git commit( |$)' \
    && grep -Eiq "(^|-m[[:space:]]*[\"']?|--message[= ][\"']?)[^[:alnum:]]*(co-authored-by:|generated with|claude-session:|(https?://)?claude\.ai/[^[:space:]]*session)" <<<"$CMD"; then
-  deny "This machine's conventions forbid attribution trailers: co-author, 'Generated with', and session or transcript links. Write the message without them."
+  deny "This machine's conventions forbid attribution trailers: co-author, 'Generated with', and session or transcript links. Write the message without them." attribution
 fi
 
 # Read from the raw command: segments() flattens newlines and drops $( )
@@ -259,7 +259,7 @@ HOOKSPATH='[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]'
 if seg '^git commit( |$)' || mentions "$CMD" "$HOOKSPATH|git.*commit"; then
   WHY="$(git_problem 2>/dev/null)" \
     || fail_closed "guard-git could not parse this git command, or python3 is missing. Confirm this command yourself."
-  [ -n "$WHY" ] && deny "$WHY"
+  [ -n "$WHY" ] && deny "$WHY" commit-message
 fi
 
 # The gate reads the task of the repo being committed to (a -C or cd target, else the cwd),
@@ -278,9 +278,9 @@ if seg '^git commit( |$)'; then
       RMODE="$(evidence_mode "$GROOT" review)"
       green_evidence "$GROOT" "$TASK" "$RMODE"
       case $? in
-        1) deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)." ;;
+        1) deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)." no-check-or-review ;;
         2) N="$(printf '%s\n' "$GREEN_OPEN" | grep -c .)"; FIRST="$(printf '%s\n' "$GREEN_OPEN" | head -1)"
-           deny "REVIEW.md for task $(tfield key "$TASK") holds $N open Blocking finding(s); first: ${FIRST:0:120}. Fix and run /review again, or mark it resolved or declined with the reason." ;;
+           deny "REVIEW.md for task $(tfield key "$TASK") holds $N open Blocking finding(s); first: ${FIRST:0:120}. Fix and run /review again, or mark it resolved or declined with the reason." open-blocking ;;
       esac
       # The record names the work tree, not the index, so a commit of one track at a time passes.
       # A project with no check command, or with no check stage, needs no record.
@@ -309,7 +309,7 @@ if seg '^git commit( |$)'; then
             log_ask "$(jstr "${line:0:160}" 2>/dev/null)" "$([ "$MMODE" = enforce ] && echo deny || echo would_deny)"
           done <<<"$MISS"
           [ "$MMODE" != enforce ] || deny "$MISS
-Bring each measure inside its limit. If you cannot, stop and report with ASK: the user can commit by hand, or give a new go with new terms."
+Bring each measure inside its limit. If you cannot, stop and report with ASK: the user can commit by hand, or give a new go with new terms." -
         fi
       fi ;;
   esac

@@ -43,7 +43,7 @@ case "${1:-help}" in
   stats)     node "$REPO_ROOT/lib/sessions.mjs" stats "${@:2}" ;;
   history)    node "$REPO_ROOT/lib/sessions.mjs" history "${@:2}" ;;
   corrections) node "$REPO_ROOT/lib/sessions.mjs" corrections "${@:2}" ;;
-  status)    node "$REPO_ROOT/lib/status.mjs" "${@:2}" ;;
+  status|faults) node "$REPO_ROOT/lib/status.mjs" "$@" ;;
   lessons)   . "$REPO_ROOT/lib/claude-dirs.sh"
              dirs=(); while IFS= read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
              node "$REPO_ROOT/lib/lessons.mjs" ${dirs[@]+"${dirs[@]}"} ;;
@@ -82,6 +82,9 @@ usage: agentic <command>
   status [--all] [--project <substr>]
                        open /flow tasks of each registered project: stage, age, cost and what each waits for;
                        then the sessions of the last 24 hours with no task
+  faults [--since <date>] [--project <substr>]
+                       hook failures in sessions, faults that a hook logged, asks because a hook could
+                       not read its input, and projects with a missing root or a changed harness.yml
   lessons              propose lessons shared by 2+ projects and review findings seen 3+ times
 USAGE
     ;;

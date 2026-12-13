@@ -36,7 +36,7 @@ bset() { python3 -I -c 'import json,sys
 sys.dont_write_bytecode=True; sys.path.insert(0, sys.argv[1])
 from _atomic import write_json
 p=sys.argv[2]
-d=json.load(open(p, encoding="utf-8")); d[sys.argv[3]]=sys.argv[4]; write_json(p,d,ensure_ascii=False)' "$HOOK_DIR" "$BASE" "$1" "$2" 2>/dev/null || true; }
+d=json.load(open(p, encoding="utf-8")); d[sys.argv[3]]=sys.argv[4]; write_json(p,d,ensure_ascii=False)' "$HOOK_DIR" "$BASE" "$1" "$2" 2>/dev/null || fault "the stop state was not written"; }
 bseen() { grep -qF "\"$1\": " "$BASE" 2>/dev/null; }
 
 # The runner uses no shell, so a harness.yml edit cannot chain a command onto the check. It
@@ -74,7 +74,7 @@ fi
 # A red record for this tree blocks 3 times, also when stop_hook_active is true: the stop directly
 # after a block would pass otherwise. Claude Code ends a block chain after 8 in a row.
 BOUND="$([ -n "$ROOT" ] && task_for_session "$ROOT" "$HOOK_SESSION")"
-RED="$([ -n "$ROOT" ] && python3 "$HOOK_DIR/_records.py" red "$ROOT" "$HOOK_SESSION" "$([ -n "$BOUND" ] && echo 1 || echo 0)" 2>/dev/null)"
+RED="$([ -n "$ROOT" ] && python3 "$HOOK_DIR/_records.py" red "$ROOT" "$HOOK_SESSION" "$([ -n "$BOUND" ] && echo 1 || echo 0)" 2>/dev/null)" || [ -z "$ROOT" ] || fault "the red check record was not read"
 if [ -n "$RED" ]; then
   read -r RT RK RX <<<"$RED"
   RN="$(sed -n "s/.*\"red_blocks\": \"$RT \([0-9]*\)\".*/\1/p" "$BASE" | head -1)"; RN="${RN:-0}"
@@ -276,7 +276,7 @@ if not (midrun and advanced) and not (os.path.exists(note) and os.path.getmtime(
 if save: _atomic.write_json(p, b, ensure_ascii=False)
 print("\n\n".join(parts))
 PY
-)"
+)" || fault "the stop review did not run"
 [ -n "$NOTICE" ] && REASON="$NOTICE${REASON:+
 
 $REASON}"

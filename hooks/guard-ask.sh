@@ -15,4 +15,4 @@ BASE="$HOME/.agentic/sessions/$HOOK_SESSION.json"; [ -f "$BASE" ] || exit 0
 STARTED="$(sed -nE 's/.*"started": *([0-9]+).*/\1/p' "$BASE")"; [ -n "$STARTED" ] || exit 0
 SINCE="$(date -u -r "$STARTED" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$STARTED" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
 [ "$(tfield updated_at "$TASK")" \< "$SINCE" ] && exit 0
-deny "Task $(tfield key "$TASK") is mid-run (stage $STAGE): /flow asks nothing between the brief and the report. Take the plan's default, or record an Open item for REPORT.md. Outside a run, resume the task with /flow or set its stage to abandoned."
+deny "Task $(tfield key "$TASK") is mid-run (stage $STAGE): /flow asks nothing between the brief and the report. Take the plan's default, or record an Open item for REPORT.md. Outside a run, resume the task with /flow or set its stage to abandoned." mid-run

@@ -2174,7 +2174,7 @@ stx() { HOME="$ST" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
 stin() { grep -qF -- "$2" <<<"$1"; }
 OUT="$(stx status)"; RC=$?
 ck "status with no registry and no index prints a plain line and exits 0" '[ $RC = 0 ] && stin "$OUT" "No open task" && [ ! -e "$ST/.agentic/sessions.db" ]'
-S1=5555aaaa-0000-4000-8000-000000000001; S2=6666bbbb-0000-4000-8000-000000000002; S3=7777cccc-0000-4000-8000-000000000003
+S1=5555aaaa-0000-4000-8000-000000000001; S2=6666bbbb-0000-4000-8000-000000000002; S3=7777cccc-0000-4000-8000-000000000003; S4=8888dddd-0000-4000-8000-000000000004
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sttask() { mkdir -p "$1/.docs/$2"; printf -- '---\nkey: %s\ntier: standard\nstage: %s\npr: %s\nupdated_at: %s\n---\n## Log\n%s\n' "$2" "$3" "$4" "${5:-$NOW}" "${6:-}" > "$1/.docs/$2/TASK.md"; }
 sttask "$ST/work/p1" T-1 planned null
@@ -2183,9 +2183,10 @@ sttask "$ST/work/p1" T-3 committed null
 sttask "$ST/work/p1" T-4 in-pr 12
 sttask "$ST/work/p1" T-5 merged 11
 sttask "$ST/work/p1" T-6 planned null 2020-01-01T00:00:00Z
-sttask "$ST/work/p2" U-1 implementing null
+sttask "$ST/work/p2" U-1 implementing null "" "- $NOW go (session $S4)"
+sttask "$ST/work/p2" U-2 implementing null
 printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"},{"root":"%s"}]}\n' "$ST/work/p1" "$ST/work/p2" "$ST/work/gone" > "$ST/.agentic/projects.json"
-printf '{"kind":"check","k":"full","exit":0}\nnot json\n{"kind":"check","k":"full","exit":1}\n{"kind":"review","verdict":"Approve"}\n' > "$ST/.agentic/records/$(cd "$ST/work/p2" && pwd -P | tr / %).jsonl"
+printf '{"kind":"check","k":"full","exit":0,"session":"%s"}\nnot json\n{"kind":"check","k":"full","exit":1,"session":"%s"}\n{"kind":"review","verdict":"Approve"}\n{"kind":"check","k":"full","exit":0,"session":"other"}\n' "$S4" "$S4" > "$ST/.agentic/records/$(cd "$ST/work/p2" && pwd -P | tr / %).jsonl"
 sttr() { mkdir -p "$ST/.claude/projects/-st-$1"; printf '{"type":"user","message":{"role":"user","content":"promptmarkerword %s"},"cwd":"%s","gitBranch":"%s","sessionId":"%s","timestamp":"%s"}\n{"type":"ai-title","aiTitle":"titlemarkerword","sessionId":"%s"}\n{"type":"cost-state","sessionId":"%s","totalCostUSD":%s}\n' "$1" "$2" "$3" "$1" "$4" "$1" "$1" "$5" > "$ST/.claude/projects/-st-$1/$1.jsonl"; }
 sttr "$S1" "$ST/work/p1" main "$NOW" 2.5
 sttr "$S2" "$ST/work/p1/.claude/worktrees/wt" feat/loose "$NOW" 1.25
@@ -2197,6 +2198,8 @@ OUT="$(stx status)"; RC=$?
 ck "status prints the stage and what each open task waits for" '[ $RC = 0 ] && grep -Eq "^p1 +T-1 +planned +[0-9]+m +- +the go$" <<<"$OUT" && grep -Eq "^p1 +T-3 +committed .* a yes for the push or the PR$" <<<"$OUT" && grep -Eq "^p1 +T-4 +in-pr .* CI or review \(PR 12\)$" <<<"$OUT"'
 ck "status sums the cost of the sessions of a task" 'grep -Eq "^p1 +T-2 +implementing +[0-9]+m +\\\$2\.50 +the work$" <<<"$OUT"'
 ck "a red newest check record makes the task wait for a green check" 'grep -Eq "^p2 +U-1 +implementing .* a green check$" <<<"$OUT"'
+ck "the red check is by task: a task with no session in the record waits for the work" 'grep -Eq "^p2 +U-2 +implementing .* the work$" <<<"$OUT"'
+ck "status prints no fault line with no fault" '! stin "$OUT" "Faults ("'
 ck "status prints no merged task, and no old task without --all" '! stin "$OUT" "T-5" && ! stin "$OUT" "T-6"'
 ck "status says that the cost is an estimate" 'stin "$OUT" "cost: an estimate at list price"'
 ck "status lists a session of the last 24 hours with no task" 'grep -A3 "^Sessions with no task (24 hours)" <<<"$OUT" | grep -Eq "^p1 +feat/loose +6666bbbb +[0-9]+m +\\\$1\.25$"'
@@ -2211,6 +2214,31 @@ ck "status with an unknown option prints the usage and exits 1" '[ $RC = 1 ] && 
 python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE schema_version SET version = 6"); c.commit()' "$ST/.agentic/sessions.db"
 OUT="$(stx status)"; RC=$?
 ck "status with an index of the schema before prints the tasks with no cost" '[ $RC = 0 ] && grep -Eq "^p1 +T-2 +implementing +[0-9]+m +- +the work$" <<<"$OUT"'
+echo "== faults"
+OUT="$(stx faults)"; RC=$?
+ck "faults lists a missing root and no other fault" '[ $RC = 0 ] && grep -Eq "^$ST/work/gone +the root is missing$" <<<"$OUT" && ! stin "$OUT" "Hook failures" && ! stin "$OUT" "harness.yml"'
+ck "faults with nothing to list says so" '[ "$(stx faults --project nomatch)" = "No fault." ]'
+mkdir -p "$ST/work/p1/.agentic" "$ST/work/p2/.agentic" "$ST/.agentic/trusted" "$ST/.claude/projects/-st-eps"
+printf 'schema: 1\n' > "$ST/work/p1/.agentic/harness.yml"; printf 'schema: 1\n' > "$ST/work/p2/.agentic/harness.yml"
+git init -q -b main "$ST/work/p2"; HOME="$ST" node "$REPO_ROOT/lib/projects.mjs" trust "$ST/work/p2" >/dev/null 2>&1
+cp "$REPO_ROOT/tests/fixtures/sessions/epsilon.jsonl" "$ST/.claude/projects/-st-eps/1111eeee-0000-4000-8000-00000000000e.jsonl"
+printf '{"ts":"%s","hook":"on-stop","project":"p1","fault":"the stop state was not written"}\n{"ts":"2020-01-01T00:00:00Z","hook":"skill-run","project":"p2","fault":"the go record was not written"}\n{"ts":"%s","hook":"guard-git","project":"p1","ask":"guard-git could not read its input: jq and python3 are missing"}\n{"ts":"%s","hook":"guard-git","project":"p1","ask":"plainaskword on main"}\n{"ts":"%s","hook":"guard-git","project":"p1","block":"deny","note":"blockword"}\n{"ts":"%s","hook":"guard-git","project":"p1","deny":"Measure growth: 400 weighted lines"}\n' "$NOW" "$NOW" "$NOW" "$NOW" "$NOW" > "$ST/.agentic/skill-runs.jsonl"
+stx sessions index >/dev/null
+OUT="$(stx faults)"
+ck "faults lists a hook failure from the index with its project count" 'grep -A3 "^Hook failures in sessions" <<<"$OUT" | grep -Eq "^guard-git:1 +2 +1$"'
+ck "faults lists the fault lines by hook and text" 'grep -Eq "^on-stop: the stop state was not written +1$" <<<"$OUT" && grep -Eq "^skill-run: the go record was not written +1$" <<<"$OUT"'
+ck "faults counts an ask of a hook that could not read its input, and no other ask or block" 'grep -A2 "^Asks because a hook could not read its input" <<<"$OUT" | grep -Eq "^guard-git +1$" && ! stin "$OUT" plainaskword && ! stin "$OUT" blockword'
+ck "faults lists a harness.yml with no trusted copy, and none that is equal to its copy" 'grep -Eq "^$ST/work/p1 +harness.yml has no trusted copy$" <<<"$OUT" && ! grep -q "^$ST/work/p2 " <<<"$OUT"'
+printf 'schema: 1\nbudget:\n  lines: 9\n' > "$ST/work/p2/.agentic/harness.yml"
+ck "faults lists a harness.yml that differs from the trusted copy" 'stx faults | grep -Eq "^$ST/work/p2 +harness.yml differs from the trusted copy$"'
+OUT="$(stx faults --since "$(date -u +%Y-%m-%d)" --project p1)"
+ck "faults --since and --project keep the new lines of one project" 'stin "$OUT" "on-stop: the stop state" && ! stin "$OUT" "skill-run:" && ! stin "$OUT" "work/p2" && ! stin "$OUT" "guard-git:1"'
+OUT="$(stx faults --bogus x)"; RC=$?
+ck "faults with an unknown option prints the usage and exits 1" '[ $RC = 1 ] && stin "$OUT" "agentic faults [--since"'
+OUT="$(stx status)"
+ck "status counts the fault lines of the last 7 days" '[ "$(tail -1 <<<"$OUT")" = "Faults (7 days): 1. Run: agentic faults" ]'
+OUT="$(stx stats)"
+ck "a block line changes no evidence gate count and is no hook ask" 'grep -Eq "^Measure growth +0 +1$" <<<"$OUT" && ! stin "$OUT" blockword'
 
 area no-python
 echo "== python3 unavailable (jq on PATH)"
@@ -2443,6 +2471,25 @@ ck "with no trusted copy the live file rules as before" '[[ "$out" == *"$DENYD"*
 printf 'protected:\n  - .agentic/review.md\n' > "$HQ/.agentic/harness.yml"; : > "$HQ/.agentic/review.md"
 out="$(printf '{"session_id":"tq","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$HQ" "$HQ/.agentic/review.md" | bash "$REPO_ROOT/hooks/protect-files.sh")"
 ck "a protected review.md is denied, not asked" '[[ "$out" == *"$DENYD"* ]]'
+
+echo "== block and fault lines"
+BK="$SANDBOX/blk"; mkdir -p "$BK/a" "$BK/b/.agentic" "$BK/c" "$BK/d"
+bkc() { HOME="$1" bash -c '. "$1/hooks/_common.sh" </dev/null; "${@:2}"' _ "$REPO_ROOT" "${@:2}"; }
+ck "a guard deny writes exactly one block line" '[ "$(HOME="$BK/a" bgd guard-git.sh "git reset --hard")" = deny ] && [ "$(wc -l < "$BK/a/.agentic/skill-runs.jsonl")" -eq 1 ] && grep -q "\"hook\":\"guard-git\",\"project\":\"basegit\",\"block\":\"reset-hard\"}$" "$BK/a/.agentic/skill-runs.jsonl"'
+ck "a block line is valid JSON with no ask key, no deny key and no reason text" 'python3 -I -c "import json,sys; o=json.loads(open(sys.argv[1]).read()); sys.exit(not (set(o)=={\"ts\",\"hook\",\"project\",\"block\"}))" "$BK/a/.agentic/skill-runs.jsonl" && ! grep -q "discards" "$BK/a/.agentic/skill-runs.jsonl"'
+chmod 555 "$BK/b/.agentic"
+ck "a log folder that is read-only changes no deny" '[ "$(HOME="$BK/b" bgd guard-git.sh "git reset --hard")" = deny ] && [ "$(HOME="$BK/b" bg guard-git.sh "git reset --hard")" = "$(HOME="$BK/a" bg guard-git.sh "git reset --hard")" ]'
+chmod 755 "$BK/b/.agentic"
+OUT="$(bkc "$BK/c" evidence_deny enforce "No passed check.full for this tree (abc)")"
+ck "an evidence deny writes its deny line and no block line" '[[ "$OUT" == *"\"permissionDecision\":\"deny\""* ]] && [ "$(wc -l < "$BK/c/.agentic/skill-runs.jsonl")" -eq 1 ] && grep -q "\"deny\":\"No passed" "$BK/c/.agentic/skill-runs.jsonl" && ! grep -q "\"block\"" "$BK/c/.agentic/skill-runs.jsonl"'
+bkc "$BK/d" fault "the go record was not written"
+ck "fault writes one line with the fixed text" '[ "$(wc -l < "$BK/d/.agentic/skill-runs.jsonl")" -eq 1 ] && grep -q "\"fault\":\"the go record was not written\"}$" "$BK/d/.agentic/skill-runs.jsonl"'
+git init -q -b main "$BK/r"; mkdir -p "$BK/r/.docs/k" "$BK/e/.agentic"; : > "$BK/e/.agentic/records"
+printf -- '---\nkey: k\ntier: quick\nstage: implementing\nbranch: main\n---\n## Log\n' > "$BK/r/.docs/k/TASK.md"
+OUT="$(printf '{"session_id":"bk","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$BK/r" "$BK/r/.docs/k/TASK.md" | HOME="$BK/e" bash "$REPO_ROOT/hooks/skill-run.sh")"; RC=$?
+ck "a go record that cannot be written gives one fault line and the same hook output" '[ $RC = 0 ] && [ -z "$OUT" ] && grep -q "implementing" "$BK/r/.docs/k/TASK.md" && [ "$(grep -c "\"hook\":\"skill-run\",\"project\":\"r\",\"fault\":\"the go record was not written\"}$" "$BK/e/.agentic/skill-runs.jsonl")" -eq 1 ]'
+ck "each deny call of a guard names a fixed tag for its block line" '! grep -hE "(^|[ &)]) *deny \"" "$REPO_ROOT"/hooks/guard-*.sh "$REPO_ROOT"/hooks/protect-files.sh | grep -E "\"( ;;( esac)?)?$"'
+ck "each fault text in a hook is a fixed string" '! grep -hoE "fault \"[^\"]*\"" "$REPO_ROOT"/hooks/*.sh | grep -q "[\$\`\\\\]" && [ "$(grep -hoE "\|\| fault \"[^\"]+\"" "$REPO_ROOT"/hooks/*.sh | wc -l)" -eq 6 ]'
 
 area gates
 echo "== gate modes"

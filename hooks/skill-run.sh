@@ -24,7 +24,7 @@ case "$TOOL" in Edit|Write|MultiEdit)
     if [ "$STAGE" = implementing ]; then
       python3 "$HOOK_DIR/_records.py" go "${F%/.docs/*}" "$(tfield key "$F")" "$HOOK_SESSION" "$(tfield branch "$F")" \
         "$(tfield scope "$F")" "$(tfield deps "$F")" "$(tfield budget "$F")" "$(tfield waive "$F")" "$(tfield go "$F")" \
-        "$(tfield risk "$F")" >/dev/null 2>&1 || true
+        "$(tfield risk "$F")" >/dev/null 2>&1 || fault "the go record was not written"
     fi
   elif [ -n "$HOOK_SESSION" ] && ! session_in_log "$F" "$HOOK_SESSION"; then
     append "$F" "- $NOW resumed (session $HOOK_SESSION)"
@@ -45,9 +45,10 @@ case "$EVENT" in SubagentStart|SubagentStop)
   TARGET="$(task_for_branch "$ROOT")"; [ -n "$TARGET" ] || exit 0
   REV="$HOME/.agentic/sessions/$HOOK_SESSION.rev"
   if [ "$EVENT" = SubagentStart ]; then
-    mkdir -p "${REV%/*}" && printf '%s %s\n' "$AID" "$(python3 "$HOOK_DIR/_records.py" tree "$ROOT" 2>/dev/null)" >> "$REV"
+    T="$(python3 "$HOOK_DIR/_records.py" tree "$ROOT" 2>/dev/null)"; [ -n "$T" ] || fault "the tree at the start of a review was not read"
+    mkdir -p "${REV%/*}" && printf '%s %s\n' "$AID" "$T" >> "$REV"
   else
-    LINE="$(printf '%s' "$HOOK_INPUT" | python3 "$HOOK_DIR/_records.py" review "$ROOT" "$(sed -n "s/^$AID //p" "$REV" 2>/dev/null | tail -1)" 2>/dev/null)"
+    LINE="$(printf '%s' "$HOOK_INPUT" | python3 "$HOOK_DIR/_records.py" review "$ROOT" "$(sed -n "s/^$AID //p" "$REV" 2>/dev/null | tail -1)" 2>/dev/null)" || fault "the review record was not written"
     [ -z "$LINE" ] || append "$TARGET" "- $NOW $LINE"
   fi
   exit 0 ;;
