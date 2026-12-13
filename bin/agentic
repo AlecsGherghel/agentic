@@ -22,6 +22,7 @@ case "${1:-help}" in
   projects)  node "$REPO_ROOT/lib/projects.mjs" list ;;
   unmanage)  node "$REPO_ROOT/lib/projects.mjs" remove "${@:2}" ;;
   trust)     node "$REPO_ROOT/lib/projects.mjs" trust "${@:2}" ;;
+  config)    node "$REPO_ROOT/lib/projects.mjs" config "${@:2}" ;;
   gate)      set +e; . "$REPO_ROOT/hooks/_common.sh" </dev/null
              root="$(repo_root)"; task="$([ -n "$root" ] && task_for_branch "$root")"
              [ -n "$task" ] || { echo "agentic gate: no open /flow task on this branch" >&2; exit 2; }
@@ -69,6 +70,10 @@ usage: agentic <command>
   projects             list registered projects
   unmanage <path>      stop managing a project, leaving its files in place
   trust [path]         show the harness.yml diff, then make it the copy the hooks read
+  config               one table: the level, gate and evidence modes, and check commands of each project
+  config <project> level=<1-4>
+                       write the gates: and evidence: keys of that harness.yml; single keys work too
+                       (push=task); it prints the agentic trust command and never runs it
   check [quick|full]   run the check command of harness.yml and record its exit code for this tree
   gate                 print the evidence gate items for the tree of this task; exit 1 on a miss; writes nothing
   growth [base]        code and test lines added since base (merge base by default); exit 2 over budget.lines

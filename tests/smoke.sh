@@ -3443,6 +3443,71 @@ sed -i.bak 's/^branch: main$/branch: lost/' "$MG/.docs/m/TASK.md"
 ck "in observe an unknown base passes and goes to the log" '[ -z "$(mggit)" ] && [ "$(jlines)" = $((JN + 1)) ] && tail -1 "$JL" | grep -q "\"would_deny\":\"Measure base"'
 mgmode enforce; out="$(mggit)"
 ck "in enforce an unknown base asks the user" '[[ "$out" == *"$ASKD"* && "$out" == *"Confirm this commit yourself."* ]]'
+area config
+echo "== agentic config"
+CF="$SANDBOX/cfgwork/shop-api"; mkdir -p "$CF/.agentic"; git init -q -b main "$CF"
+( cd "$CF" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && git switch -q -c feat/c ) >/dev/null 2>&1
+CF="$(cd -P "$CF" && pwd)"; CFH="$CF/.agentic/harness.yml"; CFT="$(trusted_of "$CF")"
+CF0='schema: 1\ncheck:\n  quick: npm run lint   # fast\n  full: cd app && npm test\nhooks:\n  disable: [format-on-edit, guard-git]\nbudget:\n  lines: 120\n'
+printf "$CF0" > "$CFH"; node "$REPO_ROOT/lib/projects.mjs" init "$CF" >/dev/null 2>&1
+cfg() { bash "$REPO_ROOT/bin/agentic" config "$@" 2>&1; }
+cfrow() { cfg "${1:-shop-api}" | sed -n 2p | tr -s ' '; }
+cfmode() { bash -c '. "$1/hooks/_common.sh" </dev/null; gate_mode "$2" push; evidence_mode "$2" check' _ "$REPO_ROOT" "$CF" | tr '\n' ' '; }
+cfsum() { { ls "$SANDBOX/.agentic/trusted"; cat "$SANDBOX/.agentic/trusted"/*; find "$CF" "$SANDBOX"/.claude* -name 'settings*.json' -exec cksum {} + 2>/dev/null; } | cksum; }
+out="$(cfg)"
+ck "the table gives the modes, the check states, the hooks and the budget" '[ "$(grep "^shop-api " <<<"$out" | tr -s " ")" = "shop-api 1 ask ask observe observe observe ok refused format-on-edit 120 -" ]'
+ck "the table explains each level in owner words" '[[ "$out" == *"1  Ask me for everything, and only log quality faults."* && "$out" == *"4  Send any task work with no yes when the evidence is clean."* ]]'
+ck "the refuse rule is the rule of the runner" '[ "$(python3 "$REPO_ROOT/hooks/_records.py" refuse "cd a && b" "a && b" "A=1 b" | tr "\n" " ")" = "refused ok refused " ] && ( cd "$CF" && ! bash "$REPO_ROOT/bin/agentic" check full >/dev/null 2>&1 )'
+ck "with no python3 the check states print ?" '[[ "$(PATH="$JQPATH:$NOPY" cfg | grep "^shop-api " | tr -s " ")" == "shop-api 1 ask ask observe observe observe ? ? "* ]]'
+SUM0="$(cfsum)"
+out="$(cfg shop-api level=3)"
+ck "level=3 adds the two blocks and keeps each other line" '[ "$(cat "$CFH")" = "$(printf "${CF0}gates:\n  push: task\n  pr: task\nevidence:\n  check: enforce\n  review: enforce\n  measures: enforce\n")" ]'
+ck "the write ends with the exact trust command" '[ "$(tail -1 <<<"$out")" = "agentic trust $CF" ] && [[ "$out" == *"level 3: Send approved work with no yes when the evidence is clean."* ]]'
+ck "level 3 with a refused check.full gives a warning" '[[ "$out" == *"warning   shop-api: "*"check.full is refused"* ]]'
+ck "config runs no trust: the hooks still read ask and observe" '[ "$(cfmode)" = "ask observe " ]'
+ck "config writes nothing under trusted/ and no settings file" '[ "$(cfsum)" = "$SUM0" ]'
+ck "the table shows the level in force and the pending one" '[[ "$(cfrow)" == "shop-api 1 ask ask observe "*" level 3" ]]'
+node "$REPO_ROOT/lib/projects.mjs" trust "$CF" >/dev/null 2>&1
+ck "after the user's trust the level is in force" '[[ "$(cfrow)" == "shop-api 3 task task enforce enforce enforce "*" -" ]] && [ "$(cfmode)" = "task enforce " ]'
+ck "a write that changes nothing says so"  '[[ "$(cfg "$CF" level=3)" == *"no change in"*"This is in force"* ]]'
+sed -i.bak 's/^  push: task$/  push: task   # mine/' "$CFH"
+out="$(cfg shop-api push=off review=observe)"
+ck "a single key keeps the comment of its line" 'grep -qx "  push: off   # mine" "$CFH" && grep -qx "  pr: task" "$CFH" && grep -qx "  review: observe" "$CFH"'
+ck "a mix that fits no level prints as custom" '[[ "$out" == *"  custom"* ]] && [[ "$(cfrow)" == *" custom" ]]'
+git -C "$CF" switch -q main
+ck "a gate on the default branch gives a warning" '[[ "$(cfg shop-api level=4)" == *"the current branch is the default branch"* ]]'
+git -C "$CF" switch -q feat/c; cp "$CFH" "$SANDBOX/cf-before"
+for bad in level=5 level=0 push=enforce check=task speed=fast level; do
+  ck "config refuses $bad and writes nothing" '! cfg shop-api "$bad" level=1 >/dev/null && cmp -s "$CFH" "$SANDBOX/cf-before"'
+done
+ck "config refuses a project that is not registered" '! cfg no-such-project level=2 >/dev/null'
+CF2="$SANDBOX/cfgwork2/shop-api"; mkdir -p "$CF2/.agentic"; git init -q -b main "$CF2"
+printf 'schema: 1\ncheck:\n  quick: >-\n    npm run lint\n  full: pytest -k "a or b"\n' > "$CF2/.agentic/harness.yml"
+node "$REPO_ROOT/lib/projects.mjs" init "$CF2" >/dev/null 2>&1
+out="$(cfg shop-api level=2)"
+ck "a name of two projects is refused, with the paths" '[ $? != 0 ] && [[ "$out" == *"2 projects have the name shop-api"*"cfgwork2/shop-api"* ]]' 
+ck "a path selects one of them"            '[[ "$(cfg "$CF2" level=2 | tail -1)" == "agentic trust "*"cfgwork2/shop-api" ]]'
+cfcmd() { bash -c '. "$1/hooks/_common.sh" </dev/null; harness_cmd "$2" "$3"' _ "$REPO_ROOT" "$@"; }
+ck "harness_cmd keeps a quote at the end of a command" '[ "$(cfcmd "$CF2" full)" = "pytest -k \"a or b\"" ]'
+ck "the allow rule keeps that quote too" 'grep -qF "Bash(pytest -k \\\"a or b\\\")" "$CF2/.claude/settings.local.json"'
+ck "a block scalar reads as refused in the table" '[[ "$(cfrow "$CF2")" == "shop-api 1 ask ask observe observe observe refused ok "* ]]'
+out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
+ck "doctor flags a block scalar and a refused check command" '[[ "$out" == *"todo      check.quick"*"is a block scalar"* && "$out" == *"todo      check.full"*"put the command in a script"* ]]'
+CF3="$SANDBOX/cfgwork/docs-site"; mkdir -p "$CF3/.agentic"; git init -q -b main "$CF3"
+printf 'schema: 1\ncheck:\n  quick: "npm run lint"\n' > "$CF3/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" init "$CF3" >/dev/null 2>&1
+ck "enforce with no check.full gives a warning" '[[ "$(cfg docs-site level=2)" == *"no check.full is there to run"* ]]'
+ck "a matched pair of quotes still comes off" '[ "$(cfcmd "$CF3" quick)" = "npm run lint" ] && grep -qF "Bash(npm run lint)" "$CF3/.claude/settings.local.json" && [[ "$(cfrow docs-site)" == "docs-site 1 ask ask observe observe observe ok none "* ]]'
+mkdir -p "$SANDBOX/cf-nested/.agentic"; printf "schema: 1\ncheck:\n  quick: \"'npm run lint'\"\n" > "$SANDBOX/cf-nested/.agentic/harness.yml"
+ck "only one pair of quotes comes off" '[ "$(cfcmd "$SANDBOX/cf-nested" quick)" = "'"'"'npm run lint'"'"'" ]'
+( cd "$CF3" && git add -f .agentic && git -c user.email=t@t -c user.name=t commit -qm share ) >/dev/null 2>&1; cp "$CF3/.agentic/harness.yml" "$SANDBOX/cf-before"
+ck "config refuses a harness.yml that git tracks" '! cfg docs-site level=1 >/dev/null && cmp -s "$CF3/.agentic/harness.yml" "$SANDBOX/cf-before"'
+( cd "$CF3" && git rm -rq --cached .agentic && git -c user.email=t@t -c user.name=t commit -qm unshare ) >/dev/null 2>&1
+cp "$CF3/.agentic/harness.yml" "$(trusted_of "$CF3")"; : > "$(trusted_of "$CF3").shared"
+ck "a copy that came from git is not in force" '[[ "$(cfg docs-site level=2 | tail -1)" == "agentic trust "*"/docs-site" ]]'
+HS="$REPO_ROOT/skills/harness/SKILL.md"
+ck "the harness skill grants only agentic config" '[ "$(sed -n "s/^allowed-tools: //p" "$HS")" = "Bash(agentic config:*), Bash(bin/agentic config:*), AskUserQuestion" ]'
+ck "the harness skill never runs trust and offers the four levels" 'grep -qF "Never run \`agentic trust\`" "$HS" && [ "$(grep -cE "^[1-4]\. (Ask me for everything|Send (approved|any task) work)" "$HS")" = 4 ]'
+
 area areas
 echo "== area runner"
 ck "each section is in a named area"      'awk "/^area /{a=\$2} /^echo \"== /&&(a==\"\"||a==\"common\"){b=1} END{exit b}" "$REPO_ROOT/tests/smoke.sh"'

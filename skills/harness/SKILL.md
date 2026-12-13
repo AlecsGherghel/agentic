@@ -1,0 +1,56 @@
+---
+name: harness
+description: Show the gate and evidence settings of each registered project in one table, ask the owner what to change in plain words, write the change with agentic config, and print the agentic trust command that puts it in force. Use when the user asks how autonomous the agent is in a project, wants the agent to ask less or more before a push or a PR, wants a failed check or review to stop a commit, or asks to see or change harness.yml gates, evidence or levels.
+allowed-tools: Bash(agentic config:*), Bash(bin/agentic config:*), AskUserQuestion
+---
+
+# harness
+
+Show the settings that decide when the agent asks and what stops a commit. Change them only
+through `agentic config`. The user puts a change in force with `agentic trust`.
+
+Two settings exist in each `.agentic/harness.yml`:
+- `gates:` answers "must the agent get my yes before it sends work out". It covers a push and a PR.
+- `evidence:` answers "does a failed quality test stop the agent or only write a log line".
+
+## 1. Show the table
+
+Run `agentic config`. Use `bin/agentic config` when the repo root has it. Show the table as it
+is. Then say in one line which projects have a warning or a `pending` value.
+
+The `level` column is what the hooks obey now. It comes from the trusted copy.
+
+## 2. Ask what to change
+
+Ask with AskUserQuestion which project to change. Then ask for the level, with these choices
+in these words:
+
+1. Ask me for everything, and only log quality faults.
+2. Ask me for everything, and stop bad commits.
+3. Send approved work with no yes when the evidence is clean.
+4. Send any task work with no yes when the evidence is clean.
+
+- At level 3, the agent sends a push or a PR only when the brief that the user approved names it.
+- At level 4, the agent sends a push or a PR of each `/flow` task.
+- At levels 3 and 4, one miss of the evidence gives the ask again. A merge and a message always ask.
+- Before level 3 or 4, tell the user each warning of that project from the table. A refused
+  or absent `check.full` makes the level do nothing: each push still asks.
+- Offer a single key only when the user asks for a mix: `push=`, `pr=` (`ask|task|off`),
+  `check=`, `review=`, `measures=` (`observe|enforce`).
+
+## 3. Write the change
+
+Run `agentic config <project> level=<n>`, alone. Use the path of the project when two projects
+share a name. Show the output. Repeat steps 2 and 3 for each more project.
+
+## 4. End with the trust command
+
+Print the `agentic trust <path>` line of each write, each in its own code block. Say that
+nothing changed until the user runs it, and that it shows the diff first.
+
+## Never
+
+- Never run `agentic trust`. The user's own run is the approval.
+- Never write or edit a file under `~/.agentic/trusted/`.
+- Never edit `harness.yml` or a `.claude/settings*.json` yourself. `agentic config` is the one writer here.
+- Never raise a level that the user did not select.

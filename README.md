@@ -136,7 +136,7 @@ same rules, and each outbound action waits for the report.
 | Drive a change | `flow`, `workon`, `implement` |
 | Prove it | `check`, `test`, `review` |
 | Send it | `commit`, `sync-branch`, `create-pr`, `watch` |
-| Keep the context | `init-context`, `handoff`, `kb-tend` |
+| Keep the context | `init-context`, `harness`, `handoff`, `kb-tend` |
 
 **Subagents.** All three default to `sonnet`. `/flow` selects a stronger model
 for a high-complexity track or a risk area. A subagent is optional, but the
@@ -207,6 +207,38 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
 - `stop_check` runs `check.quick` without a shell. Put a command with pipes,
   a `cd` or an env prefix in a script.
 
+## Levels
+
+Two settings in `harness.yml` decide how much the agent does with no yes:
+
+- `gates:` answers "must the agent get my yes before it sends work out". It covers a push and a PR.
+- `evidence:` answers "does a failed quality test stop the agent or only write a log line".
+
+A level sets both. `agentic config` prints the level of each registered project:
+
+| Level | In your words | `gates:` | `evidence:` |
+|---|---|---|---|
+| 1 | Ask me for everything, and only log quality faults. This is the default. | `ask` | `observe` |
+| 2 | Ask me for everything, and stop bad commits. | `ask` | `enforce` |
+| 3 | Send approved work with no yes when the evidence is clean. | `task` | `enforce` |
+| 4 | Send any task work with no yes when the evidence is clean. | `off` | `enforce` |
+
+```
+agentic config                      # one table for all projects
+agentic config shop-api level=3     # write the keys in that harness.yml
+agentic trust ~/work/shop-api       # you put the change in force
+```
+
+- The table shows what is in force, from the trusted copy. Another mix of modes prints as `custom`.
+- `quick` and `full` show if the check runner can start each check command: `ok`, `refused` or `none`.
+- `pending` shows that `harness.yml` differs from the trusted copy.
+- A write changes only the `gates:` and `evidence:` keys. Each other line and comment stays.
+- A single key works too: `agentic config shop-api push=task review=enforce`.
+- The command prints the `agentic trust` line and never runs it. It writes no trusted copy and no settings file.
+- It warns when a level cannot work: `check.full` is refused or absent, or the current branch
+  is the default branch. The warning does not stop the write.
+- `/harness` shows the table and asks you for the level in these words.
+
 ## Gate modes
 
 A `gates:` block in `harness.yml` sets a mode for each outbound action of a
@@ -261,7 +293,8 @@ These rules are fixed:
 - A mode change counts only after `agentic trust`.
 - Only Claude has the hooks. In other tools, every mode is `ask`.
 
-`agentic doctor --projects` prints the modes of each project.
+`agentic doctor --projects` prints the modes of each project. It also flags a check command
+that the runner refuses, and a `>-` or `|` block scalar under `check:`, which reads as its marker.
 
 ## Guardrails
 
@@ -317,6 +350,7 @@ Two benchmarks spend money:
 agentic install [--dev] | uninstall [--purge] | doctor [--projects] | build | test
 agentic release <version> | rollback [version] | version
 agentic init [path] | update [path...] | projects | unmanage <path> | trust [path]
+agentic config [<project> [level=<1-4>] [<key>=<mode>...]]
 agentic check [quick|full] | growth [base] | debt [path]
 agentic sessions index [--rebuild] | find [--kb] <query> | stats [--since <date>] [--project <substr>]
 agentic corrections [--since <date>] [--project <substr>]

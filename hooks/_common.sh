@@ -128,7 +128,7 @@ harness_changed() {
 harness_cmd() {
   local f v; f="$(harness_file "$1")"; [ -f "$f" ] || return 0
   v="$(sed -n '/^check:/,/^[A-Za-z]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
-    | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//")"
+    | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^\"(.*)\"$|^'(.*)'$/\1\2/")"
   [ "$v" = "~" ] || printf '%s' "$v"
 }
 

@@ -17,6 +17,7 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 | [`/workon`](#workon) | Scope a ticket (or a plain feature description) into a plan + per-track handover docs | `/workon <ISSUE_KEY_OR_URL \| "description">` |
 | [`/create-pr`](#create-pr) | Create a PR following the repo's conventions | `/create-pr [--reconfigure] [summary]` |
 | [`/init-context`](#init-context) | Write the repo's local agent context and commands into `.agentic/` | `/init-context [--refresh] [--share]` |
+| [`/harness`](#harness) | Show and change how much each project asks before a push, and what stops a commit | `/harness` |
 | [`/watch`](#watch) | Watch open PRs, fix red CI, triage review comments | `/watch [all \| PR number/URL]` |
 | [`/handoff`](#handoff) | Write a handoff note so the next session resumes here | `/handoff` |
 | [`/kb-tend`](#kb-tend) | Merge the kb inbox, check facts, expire stale ones, print a digest | `/kb-tend` |
@@ -135,6 +136,14 @@ Create a pull request that follows the conventions configured for the current re
 - **Gate** — always previews and asks before pushing / opening the PR, regardless
   of the `push` setting. Under `/flow`, the end-gate report is that preview and
   its yes the approval; after opening, the PR number goes into `TASK.md`.
+
+## harness
+Show and change the gate and evidence settings of the registered projects.
+
+- Runs `agentic config` and shows its table: the level, the modes and the check commands of each project.
+- Asks which project to change, and offers the four levels in plain words.
+- Writes the change with `agentic config <project> level=<n>`.
+- Ends with the `agentic trust <path>` command. It never runs that command: your run is the approval.
 
 ## init-context
 Write the repo's agent context into `.agentic/`, without adding a tracked file.

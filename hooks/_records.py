@@ -207,13 +207,17 @@ def red(root, session, bound):
     return None
 
 
+def refused(cmd):
+    # With no shell, cd changes nothing and NAME=value is not a program: the check would run in the wrong place.
+    # A * or a bracket goes to the tool as it is, so a quoted glob still works.
+    return bool(re.search(r"[$`|;<>]", cmd) or "&" in cmd.replace("&&", "")
+                or any(re.match(r"\s*(\(|cd\s|[A-Za-z_]\w*=)", part) for part in cmd.split("&&")))
+
+
 # No shell: the command is an argv, and && is the one operator. The record names the tree only
 # when the run left it as it was, so a formatter run needs a second run.
 def run_check(root, k, cmd, trusted, by, limit=None):
-    # With no shell, cd changes nothing and NAME=value is not a program: the check would run in the wrong place.
-    # A * or a bracket goes to the tool as it is, so a quoted glob still works.
-    if (re.search(r"[$`|;<>]", cmd) or "&" in cmd.replace("&&", "")
-            or any(re.match(r"\s*(\(|cd\s|[A-Za-z_]\w*=)", part) for part in cmd.split("&&"))):
+    if refused(cmd):
         print(f"check.{k} holds a shell operator other than &&, a cd or an env prefix. Put the command in a script.")
         return 2
     before, out, code = tree(root), b"", 0
@@ -263,9 +267,11 @@ if __name__ == "__main__":
         print(review(a[1], a[2], json.loads(sys.stdin.buffer.read())))
     elif len(a) == 2 and a[0] == "review-miss":
         print(review_miss(a[1]))
+    elif len(a) > 1 and a[0] == "refuse":
+        print("\n".join("refused" if refused(c) else "ok" for c in a[1:]))
     elif len(a) in (6, 7) and a[0] == "check":
         sys.exit(run_check(a[1], a[2], a[3], a[4] == "1", a[5], float(a[6]) if len(a) == 7 else None))
     else:
         sys.exit("usage: _records.py go <root> <key> <session> <branch> <scope> <deps> <budget> <waive> <go> <risk>"
                  " | tree <root> [rev] | miss <root> <k> <cmd> | red <root> <session> <bound> | check <root> <k> <cmd> <trusted> <by> [seconds]"
-                 " | review <root> <start-tree> < SubagentStop payload | review-miss <root>")
+                 " | review <root> <start-tree> < SubagentStop payload | review-miss <root> | refuse <cmd>...")
