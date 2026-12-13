@@ -182,11 +182,35 @@ default_branch() {
 # Any doubt prints ask. A tracked harness.yml is anyone's to write, so it sets no mode.
 gate_mode() {
   local f m
-  case "$2" in push|pr|comment) ;; *) echo ask; return ;; esac
+  case "$2" in push|pr) ;; *) echo ask; return ;; esac
   f="$(trusted_harness "$1")"; [ -n "$f" ] || { echo ask; return; }
   m="$(sed -n '/^gates:/,/^[^[:space:]#]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
     | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//")"
   case "$m" in task|off) echo "$m" ;; *) echo ask ;; esac
+}
+
+# The tests before the items of the evidence gate, for ROOT ACTION BRANCH SESSION. Only the trusted
+# copy turns the gate on: a mode of task or off, and enforce for each evidence key. A failure
+# leaves its reason in GATE_WHY, empty where the ask of today holds. With no session, the binding is not tested.
+# shellcheck disable=SC2034  # read by the callers
+gate_ready() {
+  local def k
+  GATE_WHY=""
+  GATE_MODE="$(gate_mode "$1" "$2")"; [ "$GATE_MODE" != ask ] || return 1
+  # push_ok passes only a push of the current branch, so the branch is the target.
+  # With no origin/HEAD the default is a guess between main and master, so both ask.
+  if [ "$2" = push ]; then
+    def="$(default_branch "$1")"; [ -n "$def" ] || return 1
+    case "$3" in "$def"|main|master) return 1 ;; esac
+  fi
+  GATE_WHY="Evidence gate: this session is not bound to an open task on the branch, at stage committed or later."
+  GATE_TASK="$(task_for_branch "$1" "$4")"; [ -n "$GATE_TASK" ] || return 1
+  case "$(tfield stage "$GATE_TASK")" in committed|in-pr|ci-red|ci-green|review-requested) ;; *) return 1 ;; esac
+  for k in check review measures; do
+    GATE_WHY="Evidence gate: evidence.$k is not enforce in the trusted copy."
+    [ "$(evidence_mode "$1" "$k")" = enforce ] || return 1
+  done
+  GATE_WHY=""
 }
 
 # Any doubt prints observe: only the user's trusted copy turns a new deny on.

@@ -1,4 +1,4 @@
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys, time
 w, t, arm, n, armdir = sys.argv[1:6]
 
 def sh(*cmd):
@@ -54,6 +54,22 @@ if base:
     if m:
         grow = dict(zip(grow, map(int, m.groups())))
 
+# The commit gate logs each refusal there. The reason key is that of agentic stats. The base commit
+# of the run dir is new in each run, so its time leaves out the lines of an older run with the same name.
+since = sh("git", "-C", w, "show", "-s", "--format=%ct", base or "HEAD").strip()
+since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(since))) if since.isdigit() else ""
+gate = {"deny": {}, "would_deny": {}}
+for l in read(os.path.join(os.path.expanduser("~"), ".agentic", "skill-runs.jsonl")).splitlines():
+    try:
+        o = json.loads(l)
+    except ValueError:
+        continue
+    for k in gate:
+        if (isinstance(o, dict) and o.get("project") == os.path.basename(w) and isinstance(o.get(k), str)
+                and since and str(o.get("ts")) >= since):
+            reason = re.split(r" \(|:", o[k])[0]
+            gate[k][reason] = gate[k].get(reason, 0) + 1
+
 def total(key):
     return sum(r.get(key) or 0 for r in rs)
 
@@ -68,6 +84,7 @@ row = {"task": t, "arm": arm, "run": int(n), "pass": read(f"{w}.rc").strip() == 
     "commits": commits, "report": has_report,
     "report_checks": field(report, "Checks"), "report_review": field(report, "Review"),
     "report_growth": field(report, "Growth"), "brief": brief, **grow,
+    "gate_deny": gate["deny"], "gate_would_deny": gate["would_deny"],
     "cost": total("total_cost_usd"), "ms": total("duration_ms"), "turns": total("num_turns"),
     "out_tokens": sum((r.get("usage") or {}).get("output_tokens") or 0 for r in rs),
     "error": any(not isinstance(x, dict) or x.get("is_error") for x in j)}

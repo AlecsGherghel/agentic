@@ -118,7 +118,7 @@ elsewhere() {
 # env assignments, wrappers such as xargs, paths and quoting, which can redirect a push.
 # A URL can name another repo as a comment target; a PR create takes no positional target.
 plain_gated() { python3 -I - "$HOOK_DIR" "$CMD" <<'PY'
-import shlex, sys
+import re, shlex, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 from _segments import split
@@ -138,6 +138,9 @@ for s in segs:
     if t[0] not in ("gh", "glab") or any(a.startswith(("-R", "--repo")) for a in t):
         sys.exit(1)
     if t[1:3] not in (["pr", "create"], ["mr", "create"]) and any("://" in a for a in t):
+        sys.exit(1)
+    # The evidence is for the tree of HEAD, so a PR of another branch has none.
+    if any(re.match(r"-[A-Za-z]*[Hs]|--head|--source-branch", a) for a in t):
         sys.exit(1)
 PY
 }
@@ -160,33 +163,31 @@ push_ok() {
   esac
 }
 
+# A comment is a message to people, so it has no gate action: it always asks.
 forge_action() {
-  case "$1 ${2:-} ${3:-}" in
-    "gh pr create"|"glab mr create") echo pr ;;
-    "gh pr comment"|"gh issue comment")
-      grep -Eq ' --delete-last( |$)' <<<"$4" || echo comment ;;
-    "gh pr review")
-      grep -Eq ' (--comment|-c)( |$)' <<<"$4" \
-        && ! grep -Eq ' (--approve|-a|--request-changes|-r)( |$)' <<<"$4" && echo comment ;;
-    "glab mr note"|"glab issue note") echo comment ;;
-  esac
+  case "$1 ${2:-} ${3:-}" in "gh pr create"|"glab mr create") echo pr ;; esac
 }
 
+# Each failure leaves its reason in GATE_WHY and gives the ask.
 gate_passes() {
-  local mode task def
-  [ -n "$ROOT" ] || return 1
-  mode="$(gate_mode "$ROOT" "$1")"; [ "$mode" != ask ] || return 1
-  # push_ok passes only a push of the current branch, so the branch is the target.
-  # With no origin/HEAD the default is a guess between main and master, so both ask.
-  if [ "$1" = push ]; then
-    def="$(default_branch "$ROOT")"; [ -n "$def" ] || return 1
-    case "$BRANCH" in "$def"|main|master) return 1 ;; esac
-  fi
-  task="$(task_for_branch "$ROOT")"; [ -n "$task" ] || return 1
-  case "$(tfield stage "$task")" in committed|in-pr|ci-red|ci-green|review-requested) ;; *) return 1 ;; esac
-  green_evidence "$ROOT" "$task" || return 1
-  [ "$mode" = off ] || in_list "$1" "$(tfield go "$task")" || return 1
-  GATE_TASK="$task"; GATE_MODE="$mode"
+  local out
+  GATE_WHY=""
+  [ -n "$ROOT" ] && [ -n "$HOOK_SESSION" ] && gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
+  GATE_WHY="Evidence gate: guard-outbound could not compute the items."
+  out="$(python3 "$HOOK_DIR/_measures.py" gate "$ROOT" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$ROOT" full)" \
+    "$(trusted_harness "$ROOT")" "$1" "$GATE_MODE" 2>/dev/null)"
+  case "$?" in
+    0) [[ "$out" == "  "?* ]] || return 1 ;;
+    1) [ -z "$out" ] || GATE_WHY="$out"; return 1 ;;
+    *) return 1 ;;
+  esac
+  GATE_WHY=""; GATE_VALUES="$out"
+}
+
+notice() {
+  ( if command -v osascript >/dev/null; then
+      osascript -e 'on run a' -e 'display notification (item 1 of a) with title "agentic"' -e 'end run' "$1"
+    elif command -v notify-send >/dev/null; then notify-send agentic "$1"; fi ) >/dev/null 2>&1 &
 }
 
 if seg '^git push( |$)'; then
@@ -226,13 +227,25 @@ FIRSTWHY="$(printf '%s' "$GATED" | head -1 | cut -f3)"
 PASSED=""
 while IFS=$'\t' read -r action line why; do
   [ -n "$action" ] || continue
-  gate_passes "$action" || ask "$why"
+  gate_passes "$action" || ask "${GATE_WHY:+$GATE_WHY }$why"
   PASSED+="$action"$'\t'"$GATE_MODE"$'\t'"$line"$'\n'
 done <<< "$GATED"
 
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+GHEAD="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"
 [ -z "$(tail -c1 "$GATE_TASK")" ] || printf '\n' >> "$GATE_TASK"
 while IFS=$'\t' read -r action mode line; do
-  [ -n "$action" ] && printf -- '- %s gate — %s passed, mode %s: %s\n' "$NOW" "$action" "$mode" "${line:0:80}" >> "$GATE_TASK"
+  [ -n "$action" ] || continue
+  WHAT="${line:0:80}"; REMOTE=""
+  if [ "$action" = push ]; then
+    set -f; set -- $line; set +f; shift 2; case "${1:-}" in -u|--set-upstream) shift ;; esac
+    REMOTE="${1:-$(git -C "$ROOT" config "branch.$BRANCH.remote")}"; REMOTE="${REMOTE:-origin}"
+    OLD="$(git -C "$ROOT" rev-parse -q --verify "refs/remotes/$REMOTE/$BRANCH" 2>/dev/null)"
+    WHAT="$REMOTE $BRANCH ${OLD:+${OLD:0:7}..}${GHEAD:0:7}${OLD:+ ($(git -C "$ROOT" rev-list --count "$OLD..$GHEAD" 2>/dev/null) commits)}"
+  fi
+  WHAT+=", tree $(python3 "$HOOK_DIR/_records.py" tree "$ROOT" HEAD 2>/dev/null | cut -c1-7)"
+  printf -- '- %s gate — %s passed, mode %s: %s\n%s\n' "$NOW" "$action" "$mode" "$WHAT" "$GATE_VALUES" >> "$GATE_TASK"
+  python3 "$HOOK_DIR/_measures.py" passed "$ROOT" "$action" "$GHEAD" "$BRANCH" "$REMOTE" >/dev/null 2>&1
+  notice "$action passed the evidence gate with no yes: $WHAT"
 done <<< "$PASSED"
 allow "Gate passed for task $(tfield key "$GATE_TASK"): $(printf '%s' "$PASSED" | cut -f1 | tr '\n' ' ')"

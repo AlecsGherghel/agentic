@@ -1,4 +1,4 @@
-import os, re, sys
+import fnmatch, os, re, sys, time
 
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
 import _bloat, _comments, _defs, _deps, _growth, _records
@@ -94,8 +94,139 @@ def misses(root, key):
     return out
 
 
+# What the brief must declare, from decision 2 of the phase 4 spec. A word of letters matches a whole
+# path part between / _ . -, a word that ends in / is a folder, and each other word is a glob on the file name.
+RISK = {
+    "auth": "auth oauth login password secret token credential permission acl jwt sso crypto",
+    "money": "payment billing invoice checkout price pricing refund charge payout tax vat ledger subscription",
+    "data": "migrations/ db/migrate/ alembic/ *.sql schema.prisma",
+    "hooks": "hooks/ .husky/ .githooks/ .pre-commit-config.yaml",
+    "ci": ".github/ .gitlab-ci.yml .circleci/ Jenkinsfile",
+    "infra": "*.tf Dockerfile* *compose*.yml k8s/ helm/ .env*",
+    "agent": ".claude/ CLAUDE.md AGENTS.md .mcp.json",
+    "deps": "*.lock *-lock.* go.sum",
+}
+MARKER = re.compile(r"(#|//|/\*|--|;|<!--)\s*shortcut:")
+
+
+def risk_area(rel, extra=()):
+    low = rel.lower()
+    parts, name = set(re.split(r"[/_.-]", low)), low.rsplit("/", 1)[-1]
+    for area, words in [*RISK.items(), ("project", " ".join(extra))]:
+        for w in words.lower().split():
+            if (w in parts if w.isalpha() else ("/" + low).find("/" + w) >= 0 if w.endswith("/")
+                    else fnmatch.fnmatchcase(name, w) or fnmatch.fnmatchcase(low, w)):
+                return area
+    return "deps" if _deps.manifest(rel.rsplit("/", 1)[-1]) else ""
+
+
+def project_risk(trusted):
+    m = re.search(r"^risk:[ \t]*\n(?:[ \t]*#.*\n)*[ \t]+paths:(.*(?:\n[ \t]+-[ \t].*)*)", _comments.read(trusted) or "", re.M) if trusted else None
+    return re.sub(r"(?m)\s#.*$|^\s*-\s|[\[\],\"']", " ", m.group(1)).split() if m else []
+
+
+def removed_assertions(root, base, tree):
+    out = []
+    for rel in listed(root, "diff", "--name-only", "--no-renames", "--diff-filter=MD", base, tree, "--"):
+        if not (_defs.is_test(rel) and kind(rel) in ASSERT):
+            continue
+        rx = re.compile(ASSERT[kind(rel)])
+        diff = _defs.git(root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", base, tree, "--", rel).stdout
+        out += [f"{rel}: {l[1:].strip()[:60]}" for l in diff.splitlines() if l.startswith("-") and not l.startswith("---") and rx.search(l[1:])]
+    return out
+
+
+# The push column of table 3.6. Each item is (name, miss, value): one miss gives the ask, and a
+# precondition that fails comes back alone, as text. Any doubt is a miss.
+def gate(root, key, cmd, trusted, action, mode):
+    head = _records.tree(root, "HEAD")
+    if not head or head != _records.tree(root):
+        return "the work tree is not the tree of HEAD, so no record names what the push sends", []
+    go = next((r for r in _records.read(root, "go") if r.get("key") == key), None)
+    terms = _records.task_base(root, key)
+    if not go or not terms or not terms[0]:
+        return f"task {key} has no go record with a base that HEAD holds", []
+    if mode == "task" and action not in str(go.get("go") or "").split():
+        return f"the go of task {key} does not name {action}", []
+    base, budget, scope = terms
+    items = []
+
+    recs = [r for r in _records.read(root, "check")
+            if r.get("k") == "full" and r.get("tree") == head and cmd and r.get("cmd_sha") == _records.cmd_sha(cmd)]
+    ok = bool(recs) and recs[-1].get("exit") == 0 and recs[-1].get("trusted") is True
+    items.append(("Check", "" if ok else "no check.full in the trusted copy" if not cmd else
+                  f"no passed record of the trusted check.full for tree {head[:7]}", f"check full {str(recs[-1].get('ts'))[11:16]}" if ok else ""))
+
+    group = _records.review_group([r for r in _records.read(root, "review") if r.get("tree") == head])
+    bad = _records.review_miss(root) and "no clean review record" or next(
+        (f"{n} {r.get(f)}" for r in group for f, n in (("should_fix", "open should-fix"), ("declined", "declined"))
+         if r.get(f) != 0), "") or (not group or any(r.get("agent") != "reviewer" for r in group)) and "no record of the reviewer agent"
+    last = group[-1] if group else {}
+    items.append(("Review", f"{bad} for tree {head[:7]}" if bad else "", f"review r{last.get('re') or 1} {last.get('model') or '?'} 0/0"))
+
+    try:
+        found = misses(root, key)
+    except SystemExit:
+        found = ["Measure base: unknown"]
+    except Exception:
+        found = ["Measure error: could not compute"]
+    # The lower of the go budget and the project budget. With both off, growth has no limit.
+    m, limit = _growth.measure(root, base), min([n for n in (budget, _growth.budget(root)) if n], default=None)
+    over = [f"growth {_growth.weighted(m)}/{limit}"] if limit and _growth.weighted(m) > limit else []
+    marks = []
+    for rel, (_, numbers) in sorted(_comments.added_lines(root, base, head).items()):
+        lines = (_comments.read(os.path.join(root, rel)) or "").splitlines()
+        marks += [f"{rel}:{n}" for n in numbers if n <= len(lines) and MARKER.search(lines[n - 1])]
+    docs = _bloat.new_docs(root, base, "")
+    measures = (over + [f.split(": ", 1)[-1] for f in found if not f.startswith(("Measure skip", "Measure assertions", "Measure growth"))]
+                + ([f"new shortcut: marker at {some(marks)}"] if marks else []) + ([f"ad-hoc docs {some(docs)}"] if docs else []))
+    items.append(("Measures", "; ".join(measures), f"growth {_growth.weighted(m)}/{limit or 'off'}"))
+
+    gone = removed_assertions(root, base, head)
+    tests_miss = [f.split(": ", 1)[-1] for f in found if f.startswith("Measure skip")] + ([f"changed or removed assertion lines: {some(gone)}"] if gone else [])
+    items.append(("Tests", "; ".join(tests_miss), "tests ok"))
+
+    changed = [r for r in listed(root, "diff", "--name-only", "--no-renames", base, head, "--") if not _records.left_out(r)]
+    out = _records.outside(root, base, scope) if scope else []
+    items.append(("Scope", "the go has no scope" if not scope else f"outside the scope: {some(out)}" if out else "",
+                  f"scope {len(changed)}/{len(changed)}"))
+
+    # shortcut: a declared risk area asks too, upgrade with the content rows of annex D (migrations, workflows)
+    declared, extra = str(go.get("risk") or "").split(), project_risk(trusted)
+    risky = [f"{r} ({a}, {'declared' if a in declared else 'not declared'})" for r in changed for a in [risk_area(r, extra)] if a]
+    items.append(("Risk", some(risky) if risky else f"the go declares {' '.join(declared)}" if declared else "", "risk none"))
+    return "", items
+
+
+def gate_text(key, pre, items):
+    if pre:
+        return f"Evidence gate: {pre}."
+    miss = [(n, d) for n, d, _ in items if d]
+    if not miss:
+        return "  " + " · ".join(v for _, _, v in items)
+    return (f"Evidence gate miss — {', '.join(n for n, _ in miss)} ({len(miss)} of 6), task {key}. "
+            + " ".join(f"{n}: {d}." for n, d in miss))
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit("usage: _measures.py <root> <key>")
-    for line in misses(*sys.argv[1:]):
+    a = sys.argv[1:]
+    if len(a) == 7 and a[0] in ("gate", "items"):
+        try:
+            pre, items = gate(*a[1:])
+        except Exception:
+            sys.exit(2)
+        if a[0] == "items":
+            print("\n".join([f"MISS  {pre}"] if pre else [f"{'MISS' if d else 'ok  '}  {n}: {d or v}" for n, d, v in items]))
+        else:
+            print(gate_text(a[2], pre, items))
+        sys.exit(1 if pre or any(d for _, d, _ in items) else 0)
+    if len(a) == 6 and a[0] == "passed":
+        _records.write(a[1], {"kind": "gate", "action": a[2], "tree": _records.tree(a[1], "HEAD"), "head": a[3], "branch": a[4],
+                              "remote": a[5], "items": "check review measures tests scope risk",
+                              "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        sys.exit(0)
+    if len(a) != 2:
+        sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action> <mode>"
+                 " | passed <root> <action> <head> <branch> <remote>")
+    for line in misses(*a):
         print(line)

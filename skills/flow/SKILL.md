@@ -31,7 +31,7 @@ not `merged` or `abandoned`) has the current branch as `branch:`, offer to resum
   knows its own parts and its own budget. The keys of `flow.models` are `implementer`,
   `implementer_high` (for `complexity: high`), `reviewer`, `reviewer_high` (for a risk area) and
   `scout`. A model that the Agent tool rejects → the default of the agent, plus an Open item.
-- Read the gate modes of `push`, `pr` and `comment` from the `gates:` line of
+- Read the gate modes of `push` and `pr` from the `gates:` line of
   `bin/agentic doctor --projects`, else from `.agentic/harness.yml`. A mode is `ask`, `task` or
   `off`. An absent mode is `ask`. The hooks read the trusted copy, so their decision wins. Only
   Claude has the hooks. In other tools, every mode is `ask`.
@@ -82,7 +82,7 @@ Tracks: <one line for each track: TRACK → main session | implementer on <model
 Steps: <N steps, one PR each. This run does step K: <key> — why>   (steps)
 Stages: <the stages that will run>
 Skipped: <stage — why, for example no remote>
-Gates: push <mode>, pr <mode>, comment <mode>
+Gates: push <mode>, pr <mode>
 I do not ask again until the report. I commit as I go.
 Permission mode: <mode>. In default mode, tool prompts can still appear. Mode acceptEdits or auto gives an uninterrupted run. I never change settings.
 ```
@@ -97,7 +97,7 @@ Risk: <each risk area that the task touches, with one reason | none>
 Terms: scope <paths>; budget <weighted lines>; deps <new dependencies | none>; waive <tests | none>
 Sized: <scout — N files, M lines, dependents of anything deleted or renamed | from this session, scout skipped: <why>>
 Stages: <the stages that will run>. Skipped: <stage — why>. Config: <harness.yml|defaults>.
-Gates: push <mode>, pr <mode>, comment <mode>
+Gates: push <mode>, pr <mode>
 I ask nothing until the report. I commit as I go.
 Permission mode: <mode>. In default mode, tool prompts can still appear. I never change settings.
 ```
@@ -105,8 +105,9 @@ Permission mode: <mode>. In default mode, tool prompts can still appear. I never
 - `Plan` also carries the branch, the commit key and "config: defaults".
 - `Tracks` marks the tracks that run in turn because their `files:` overlap.
 - The permission mode comes from the newest `Permission mode:` line in the context, else `unknown`.
-- With a gate mode of `task` or `off`, the run sends that action without its own yes. The go
-  approves this. In other tools, print `Gates: ask (no hook)`.
+- With a gate mode of `task` or `off`, the run sends that action without its own yes when the
+  evidence gate holds. The go approves this. A comment always asks. In other tools, print
+  `Gates: ask (no hook)`.
 - Steps: take the first step that is not merged and not in a PR. When it needs a step that is
   not merged, offer to stack on that branch or to wait. Wait is the default.
 - A step that lacks the issue key of the `create-pr` config: ask for the key, or offer to file
@@ -151,7 +152,8 @@ updated_at: <ISO>
   with spaces between them. Omit a key that has no value. A `scope` word is a path or a glob,
   and a word that ends in `/` is a folder. `budget` is a number of weighted lines.
 - `risk` holds each area that the task touches: `auth`, `money`, `data`, `hooks`, `ci`, `infra`,
-  `agent`, `deps`. An area that the brief leaves out costs one ask at the push.
+  `agent`, `deps`. A changed file in a risk area asks at the push, and the ask says whether
+  the brief declared the area.
 - In Claude, a hook freezes the terms when `stage:` becomes `implementing`. Write them before
   that edit. The task base is the merge base on a task branch, or the commit of that moment on
   the default branch. A later change of them changes no
@@ -273,6 +275,10 @@ whose stage is skipped.
 6. **Sent, where a gate covers it.** Only when items 2 to 5 hold, and in Claude, with the mode
    of `push` at `task` or `off`, push the branch. Then, when the push ran and the mode of `pr`
    is `task` or `off`, run `/create-pr "<summary>"`. Each other action waits for the report.
+   The hook passes a push or a PR only when the evidence gate holds for the tree of `HEAD`:
+   a passed `check.full` record, a clean review record with no open should-fix and no
+   declined finding, the measures, no changed assertion, the scope, and no risk area.
+   `bin/agentic gate` prints each item and changes nothing. If the hook asks, do not retry.
 
 ## 7. The report and each yes
 
@@ -294,7 +300,7 @@ Review: <REVIEW.md verdict>
 Agents:
 - <one line for each spawned Log line: type (model)>   (or "none")
 Outbound without its own yes:
-- <one line for each `gate —` Log line: action, mode, command>   (or "none")
+- <each `gate —` Log line and the values line under it, copied>   (or "none")
 Growth: <lines added/removed, new files, new dependencies with the reason given, new `shortcut:` markers on the changed paths>
 Open items:
 - <one item for each blocked track (with reason), default taken, or anything skipped>
@@ -347,8 +353,6 @@ and the PR is approved. Nothing to do → say so. After the go:
 - Then do items 2 to 5 of section 6 for the new changes. Set `stage: committed`, or
   `stage: in-pr` when `pr:` is set. The gate passes only from these stages. Then push by the
   mode of `push`.
-- Post the replies of the triage plan after the push ran, with the mode of `comment` at `task`
-  or `off`. Use `gh pr comment <n> --body <text>` with no `-R` and no URL, because the hook
-  asks for those.
-- Then write the report. A held comment goes in `post <n> comments`. A merge always waits for
+- Then write the report. Each reply of the triage plan goes in `post <n> comments`: a comment
+  always needs its own yes. A merge always waits for
   its own yes. After the merge, set `stage: merged`.

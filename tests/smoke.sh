@@ -1871,6 +1871,11 @@ echo '{"result": "done", "session_id": "s", "total_cost_usd": 1.5, "duration_ms"
 echo 0 > "$FM.rc"
 python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM" add-coupon a 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row.json" 2>/dev/null
 ck "flow metrics row reads a run dir" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"pass\"] and r[\"stage\"]==\"committed\" and r[\"tier\"]==\"quick\" and r[\"spawned\"]==1 and r[\"fix_rounds\"]==1 and r[\"review_rounds\"]==2 and r[\"review_findings\"]==3 and r[\"review_blocking_open\"]==1 and r[\"spawned_models\"]==[\"sonnet\"] and r[\"ran_check\"] and r[\"ran_review\"] and r[\"commits\"]==1 and r[\"report\"] and r[\"brief\"] and r[\"code_added\"]==3 and r[\"test_added\"]==2 and r[\"cost\"]==2.0 and r[\"turns\"]==10 and r[\"out_tokens\"]==30 and not r[\"error\"]))" "$SANDBOX/fe/row.json"'
+cp "$JL" "$JL.keep" 2>/dev/null; mkdir -p "${JL%/*}"
+printf '{"ts":"2999-01-01T00:00:00Z","project":"%s","would_deny":"Measure growth: 400 weighted lines"}\n{"ts":"2999-01-01T00:00:00Z","project":"%s","deny":"No passed check.full for this tree (abc)"}\n{"ts":"2999-01-01T00:00:00Z","project":"other","deny":"x"}\n{"ts":"2000-01-01T00:00:00Z","project":"%s","deny":"a line of an older run"}\n' "${FM##*/}" "${FM##*/}" "${FM##*/}" >> "$JL"
+python3 -I "$REPO_ROOT/bench/flow/metrics.py" "$FM" add-coupon a 1 "$SANDBOX/fe/arm-worktree" > "$SANDBOX/fe/row4.json" 2>/dev/null
+mv "$JL.keep" "$JL" 2>/dev/null || rm -f "$JL"
+ck "flow metrics count the gate lines of this run by reason, and none of an older run" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(not (r[\"gate_would_deny\"]=={\"Measure growth\":1} and r[\"gate_deny\"]=={\"No passed check.full for this tree\":1}))" "$SANDBOX/fe/row4.json"'
 FM2="$SANDBOX/fe/runs/t-b-1"; cp -R "$FM" "$FM2"; for x in 1.json 2.json rc; do cp "$FM.$x" "$FM2.$x"; done
 rm -f "$FM2/.docs/k/REVIEW.md"
 printf -- '---\ntier: quick\nstage: committed\n---\n## Log\n- 10:00 spawned implementer (sonnet)\n- 10:01 ran check.full\n- 10:02 spawned reviewer (opus)\n' > "$FM2/.docs/k/TASK.md"
@@ -2374,14 +2379,31 @@ GM="$SANDBOX/gates"; git init -q --bare "$SANDBOX/gates-remote.git"; git init -q
 ( cd "$GM" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
   && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
 mkdir -p "$GM/.agentic" "$GM/.docs/g"
-gm_cfg() { printf 'schema: 1\ngates:\n  push: %s\n  pr: %s\n  comment: %s\n' "$1" "$2" "$3" > "$GM/.agentic/harness.yml"
+# The third word was the comment mode. It stays in the file, where no reader takes it. GEV holds the three evidence modes.
+gm_cfg() { set -- "$1" "$2" "$3" ${GEV:-enforce enforce enforce}
+  printf 'schema: 1\ngates:\n  push: %s\n  pr: %s\n  comment: %s\ncheck:\n  full: "true"\nevidence:\n  check: %s\n  review: %s\n  measures: %s\n%b' "$@" "${GCFG:-}" > "$GM/.agentic/harness.yml"
   node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1; }
+# The records of a task that holds each item of the evidence gate, for the tree of HEAD. GM_SKIP names the kinds to leave out.
+gm_recs() { printf '%s/.agentic/records/%s.jsonl' "$HOME" "$(cd "$GM" && pwd -P | tr / %)"; }
+gm_rec() { local t; t="${GM_T:-$(python3 "$REPO_ROOT/hooks/_records.py" tree "$GM" HEAD)}"; mkdir -p "$HOME/.agentic/records"; printf '%s\n' "${1//@T/$t}" >> "$(gm_recs)"; }
+gm_ev() { rm -f "$(gm_recs)"; local k GM_T; GM_T="$(python3 "$REPO_ROOT/hooks/_records.py" tree "$GM" HEAD)"
+  for k in go check review; do
+    case " ${GM_SKIP:-} " in *" $k "*) continue ;; esac
+    case "$k" in
+      go) gm_rec "{\"kind\":\"go\",\"key\":\"g\",\"base\":\"$(git -C "$GM" rev-parse HEAD)\",\"scope\":\"${GM_SCOPE-*}\",\"go\":\"$(sed -n 's/^go: //p' "$GM/.docs/g/TASK.md")\",\"risk\":\"${GM_RISK:-}\"}" ;;
+      check) gm_rec '{"kind":"check","k":"full","tree":"@T","exit":0,"cmd_sha":"'"$(printf true | shasum -a 256 | cut -c1-8)"'","trusted":true,"ts":"2026-12-13T14:02:00Z"}' ;;
+      review) gm_rec '{"kind":"review","tree":"@T","verdict":"Approve","blocking":0,"should_fix":0,"declined":0,"agent":"reviewer","model":"sonnet","from":"","re":0}' ;;
+    esac
+  done; }
+# No real desktop notice from the suite: the hook finds this stub first.
+GSTUB="$SANDBOX/gates-stub"; mkdir -p "$GSTUB"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/notices"\n' "$GSTUB" > "$GSTUB/osascript"; chmod +x "$GSTUB/osascript"
 GNOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-GLOG="- $GNOW step 1/1 implement — done\n- $GNOW ran /check\n- $GNOW ran /review\n"
+GLOG="- $GNOW implementing (session gm)\n- $GNOW step 1/1 implement — done\n- $GNOW ran /check\n- $GNOW ran /review\n"
 GOALL='go: push pr comment\n'
-gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n%b---\n## Log\n%b' "$1" "$2" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; }
+gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n%b---\n## Log\n%b' "$1" "$2" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; gm_ev; }
 gout() { python3 -c 'import json, sys; print(json.dumps({"session_id": "gm", "cwd": sys.argv[1], "tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}))' \
-  "$GM" "$1" "${2:-Bash}" | PATH="${HOOK_PATH:-$PATH}" bash "$REPO_ROOT/hooks/${3:-guard-outbound.sh}"; }
+  "$GM" "$1" "${2:-Bash}" | PATH="${HOOK_PATH:-$GSTUB:$PATH}" bash "$REPO_ROOT/hooks/${3:-guard-outbound.sh}"; }
 gdec() { local out; out="$(gout "$@")"
   case "$out" in *'"permissionDecision":"allow"'*) echo allow ;; *'"permissionDecision":"ask"'*) echo ask ;;
     *'"permissionDecision":"deny"'*) echo deny ;; '') echo none ;; *) echo other ;; esac; }
@@ -2389,7 +2411,7 @@ gcmd() { case "$1" in push) echo 'git push -u origin feat/g' ;; pr) echo 'gh pr 
 for m in ask task off; do
   gm_cfg "$m" "$m" "$m"
   for a in push pr comment; do
-    want=allow; [ "$m" = ask ] && want=ask
+    want=allow; { [ "$m" = ask ] || [ "$a" = comment ]; } && want=ask
     gm_task committed "$GOALL"
     ck "$a in mode $m gives $want" '[ "$(gdec "$(gcmd "$a")")" = "$want" ]'
   done
@@ -2400,7 +2422,7 @@ ck "task with no go: line asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
 gm_task committed 'go: pr comment\n'
 ck "task with a go: line that does not name the action asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
 gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
-ck "a pass appends the gate Log line" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode task: git push -u origin feat/g$" "$GM/.docs/g/TASK.md"'
+ck "a pass appends the gate Log line" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode task: origin feat/g [0-9a-f]{7}, tree [0-9a-f]{7}$" "$GM/.docs/g/TASK.md"'
 gm_cfg ask ask ask; gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
 ck "an ask appends no gate Log line" '! grep -q "gate —" "$GM/.docs/g/TASK.md"'
 gm_cfg sometimes sometimes sometimes
@@ -2420,11 +2442,13 @@ gm_task merged "$GOALL"
 ck "no open task asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
 gm_task implementing "$GOALL"
 ck "stage implementing asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
-gm_task committed "$GOALL" "$GLOG- $GNOW implement — fix round 1: x\n"
-ck "no check line after the last implement line asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
-gm_task committed "$GOALL"
+GM_SKIP=check gm_task committed "$GOALL"
+ck "no check record for the tree asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+GM_SKIP=review gm_task committed "$GOALL"
+gm_rec '{"kind":"review","tree":"@T","verdict":"Request changes","blocking":1,"should_fix":0,"declined":0,"agent":"reviewer","model":"sonnet","from":"","re":0}'
+ck "a review record with an open Blocking finding asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+GEV="observe observe observe" gm_cfg off off off; gm_task committed "$GOALL"
 printf -- '- 1. blocking · open · `a.js:1` — x\n' > "$GM/.docs/g/REVIEW.md"
-ck "a blocking · open finding asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
 ck "the shared evidence check still denies the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = deny ]'
 rm -f "$GM/.docs/g/REVIEW.md"
 ck "the shared evidence check still allows the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = none ]'
@@ -2443,7 +2467,7 @@ ck "a comment on a URL target asks" '[ "$(gdec "gh pr comment https://github.com
 ck "a URL in a PR body still passes" '[ "$(gdec "gh pr create --fill --body \"see https://example.com/1\"")" = allow ]'
 ck "a quoted < or > in a PR body still passes" '[ "$(gdec "gh pr create --fill --body \"a -> b for <KEY>\"")" = allow ]'
 ck "an unquoted redirect on a PR asks" '[ "$(gdec "gh pr create --fill > /tmp/pr")" = ask ] && [ "$(gdec "gh pr create --fill --body x 2>&1")" = ask ]'
-printf 'import sys\nsys.exit(0)\n' > "$GM/shlex.py"
+printf 'import sys\nsys.exit(0)\n' > "$GM/shlex.py"; echo shlex.py >> "$GM/.git/info/exclude"
 ck "a repo-root shlex.py cannot shadow the parser" '[ "$(cd "$GM" && gdec "git -c push.default=matching push")" = ask ] && [ "$(cd "$GM" && gdec "$(gcmd push)")" = allow ]'
 ck "a repo-root shlex.py cannot shadow guard-git" '[ "$(cd "$GM" && den guard-git.sh noverify)" = 1 ]'
 rm -f "$GM/shlex.py"
@@ -2474,7 +2498,7 @@ HOME="$G3" node "$REPO_ROOT/lib/settings.mjs" remove "$G3/gone.json" "$REPO_ROOT
 ck "uninstall still takes back the two rules" '! grep -q "git push" "$G3/gone.json" && ! grep -q "gh pr create" "$G3/gone.json"'
 gm_cfg task task ask; node "$REPO_ROOT/lib/projects.mjs" init "$GM" >/dev/null 2>&1
 out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
-ck "doctor --projects prints the gate modes line" '[[ "$out" == *"gates: push task, pr task, comment ask"* ]]'
+ck "doctor --projects prints the gate modes line" '[[ "$out" == *"gates: push task, pr task"* ]]'
 GM0="$GM"
 gm_on() { git -C "$GM" switch -q "$1"; gm_task committed "$GOALL"
   sed "s|^branch: .*|branch: $1|" "$GM/.docs/g/TASK.md" > "$GM/.docs/g/t" && mv "$GM/.docs/g/t" "$GM/.docs/g/TASK.md"; }
@@ -2503,15 +2527,17 @@ ck "a gated push of master asks when main also exists and origin/HEAD is unset" 
 GM="$SANDBOX/gates-link"; git init -q -b main "$GM"; mkdir -p "$GM/cfg" "$GM/.docs/g"; ln -s cfg "$GM/.agentic"
 ( cd "$GM" && git add .agentic && git -c user.email=t@t -c user.name=t commit -q -m init \
   && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
+# cfg is the target of the link and is not committed, so the work tree would not be the tree of HEAD.
+echo cfg >> "$GM/.git/info/exclude"
 gm_cfg off off off; gm_task committed "$GOALL"; node "$REPO_ROOT/lib/projects.mjs" init "$GM" >/dev/null 2>&1
 gm_doc() { node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1 | grep -A40 -F "$(cd "$GM" && pwd -P)" | grep -m1 'gates:'; }
-ck "GIT_LITERAL_PATHSPECS cannot hide a committed .agentic" '[ "$(GIT_LITERAL_PATHSPECS=1 gdec "$(gcmd push)")" = ask ] && [[ "$(GIT_LITERAL_PATHSPECS=1 gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+ck "GIT_LITERAL_PATHSPECS cannot hide a committed .agentic" '[ "$(GIT_LITERAL_PATHSPECS=1 gdec "$(gcmd push)")" = ask ] && [[ "$(GIT_LITERAL_PATHSPECS=1 gm_doc)" == *"gates: push ask, pr ask" ]]'
 ck "a committed .agentic symlink gives ask" '[ -f "$(trusted_of "$GM")" ] && [ ! -e "$(trusted_of "$GM").shared" ] && [ "$(gdec "$(gcmd push)")" = ask ]'
-ck "doctor prints ask for the symlink repo" '[[ "$(gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+ck "doctor prints ask for the symlink repo" '[[ "$(gm_doc)" == *"gates: push ask, pr ask" ]]'
 git -C "$GM" rm -q --cached .agentic
-ck "the same repo passes with .agentic out of the index" '[ "$(gdec "$(gcmd push)")" = allow ] && [[ "$(gm_doc)" == *"gates: push off, pr off, comment off" ]]'
+ck "the same repo passes with .agentic out of the index" '[ "$(gdec "$(gcmd push)")" = allow ] && [[ "$(gm_doc)" == *"gates: push off, pr off" ]]'
 git -C "$GM" update-index --add --cacheinfo "160000,$(git -C "$GM" rev-parse HEAD),.agentic"
-ck "a committed .agentic submodule gives ask" '[ "$(gdec "$(gcmd push)")" = ask ] && [[ "$(gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+ck "a committed .agentic submodule gives ask" '[ "$(gdec "$(gcmd push)")" = ask ] && [[ "$(gm_doc)" == *"gates: push ask, pr ask" ]]'
 git -C "$GM" update-index --force-remove .agentic
 ck "the same repo passes with the submodule out of the index" '[ "$(gdec "$(gcmd push)")" = allow ]'
 git -C "$GM" update-index --add --cacheinfo "120000,$(printf cfg | git -C "$GM" hash-object -w --stdin),.AGENTIC"
@@ -2519,9 +2545,145 @@ ck "a committed .AGENTIC in another case gives ask" '[ "$(gdec "$(gcmd push)")" 
 git -C "$GM" update-index --force-remove .AGENTIC
 ck "the same repo passes with .AGENTIC out of the index" '[ "$(gdec "$(gcmd push)")" = allow ]'
 : > "$(trusted_of "$GM").shared"
-ck "a .shared mark gives ask" '[ "$(gdec "$(gcmd push)")" = ask ] && [[ "$(gm_doc)" == *"gates: push ask, pr ask, comment ask" ]]'
+ck "a .shared mark gives ask" '[ "$(gdec "$(gcmd push)")" = ask ] && [[ "$(gm_doc)" == *"gates: push ask, pr ask" ]]'
 rm -f "$(trusted_of "$GM").shared"
 ck "the same repo passes with the mark gone" '[ "$(gdec "$(gcmd push)")" = allow ]'
+node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1
+GM="$GM0"
+
+echo "== evidence gate"
+GM="$SANDBOX/eg"; git init -q -b main "$GM"; mkdir -p "$GM/.agentic" "$GM/.docs/g" "$GM/src" "$GM/tests"
+printf 'def a():\n    return 1\n' > "$GM/src/a.py"
+printf 'from src.a import a\n\n\ndef test_a():\n    assert a() == 1\n    assert a() != 2\n' > "$GM/tests/test_a.py"
+( cd "$GM" && printf '.docs\n.agentic\n' >> .git/info/exclude && git add -A && git -c user.email=t@t -c user.name=t commit -q -m init \
+  && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
+# One commit on the task branch that holds only the files given as pairs of path and content.
+eg() { ( cd "$GM" && git reset -q --hard main && while [ $# -gt 1 ]; do mkdir -p "$(dirname "$1")"; printf '%b' "$2" > "$1"; shift 2; done \
+  && git add -A && git -c user.email=t@t -c user.name=t commit -q -m work ) >/dev/null 2>&1; gm_task committed "$GOALL"; }
+egask() { local out; out="$(gout "$(gcmd "${2:-push}")")"; [[ "$out" == *'"permissionDecision":"ask"'* && "$out" == *"$1"* ]]; }
+gm_cfg off off off; eg src/b.py 'def b():\n    return 2\n'
+git -C "$GM" update-ref refs/remotes/origin/feat/g main; rm -f "$GSTUB/notices"
+T0="$(cat "$GM/.docs/g/TASK.md")"; R0="$(cat "$(gm_recs)")"
+eggate() { ( cd "$GM" && CLAUDE_CODE_SESSION_ID="${1-gm}" bash "$REPO_ROOT/bin/agentic" gate 2>&1 ); }
+out="$(eggate)"; rc=$?
+ck "agentic gate prints six items that hold and exits 0" '[ "$rc" = 0 ] && [ "$(grep -c "^ok    " <<<"$out")" = 6 ] && grep -q "^gates: push off, pr off; evidence: check enforce, review enforce, measures enforce$" <<<"$out"'
+ck "agentic gate writes nothing" '[ "$T0" = "$(cat "$GM/.docs/g/TASK.md")" ] && [ "$R0" = "$(cat "$(gm_recs)")" ]'
+ck "each item holds, so the push passes" '[ "$(gdec "$(gcmd push)")" = allow ]'
+ck "the Log line names the remote, the branch, the range and the tree" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode off: origin feat/g [0-9a-f]{7}\.\.[0-9a-f]{7} \(1 commits\), tree [0-9a-f]{7}$" "$GM/.docs/g/TASK.md"'
+ck "the second Log line holds the six values" 'grep -Eqx "  check full 14:02 · review r1 sonnet 0/0 · growth 2/300 · tests ok · scope 1/1 · risk none" "$GM/.docs/g/TASK.md"'
+ck "a pass writes the gate record" 'grep -q "\"kind\": \"gate\", \"action\": \"push\".*\"branch\": \"feat/g\", \"remote\": \"origin\", \"items\": \"check review measures tests scope risk\"" "$(gm_recs)"'
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
+ck "a pass sends the desktop notice" 'grep -q "push passed the evidence gate with no yes: origin feat/g" "$GSTUB/notices"'
+gm_task committed "$GOALL"
+ck "a PR passes the same gate" '[ "$(gdec "$(gcmd pr)")" = allow ] && grep -q "gate — pr passed, mode off: gh pr create --fill, tree " "$GM/.docs/g/TASK.md"'
+ck "a comment asks in every mode" 'gm_every "gh pr comment 1 --body x" && gm_every "gh issue comment 1 --body x" && gm_every "glab mr note 1 -m x" && gm_every "gh pr review 1 --comment -b x"'
+gm_cfg off off off; gm_task committed "$GOALL"
+ck "a PR of another branch asks" '[ "$(gdec "gh pr create --fill --head other")" = ask ] && [ "$(gdec "gh pr create --fill -H other")" = ask ] && [ "$(gdec "gh pr create --fill --head=other")" = ask ] && [ "$(gdec "glab mr create --fill -s other")" = ask ] && [ "$(gdec "glab mr create --fill --source-branch other")" = ask ]'
+gm_task committed "$GOALL" "- $GNOW implementing (session other)\n"
+ck "a session that is not bound to the task asks" 'egask "Evidence gate: this session is not bound"'
+for k in check review measures; do
+  GEV="$(for e in check review measures; do [ "$e" = "$k" ] && printf 'observe ' || printf 'enforce '; done)" gm_cfg off off off; gm_task committed "$GOALL"
+  ck "evidence.$k at observe asks" 'egask "Evidence gate: evidence.$k is not enforce"'
+done
+out="$(eggate)"; rc=$?
+ck "agentic gate exits 1 when a mode is not enforce" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: evidence.measures is not enforce" <<<"$out"'
+gm_cfg ask ask ask; out="$(eggate)"; rc=$?
+ck "agentic gate exits 1 when the mode of push is ask" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: the mode of push is ask" <<<"$out"'
+gm_cfg off off off; gm_task reviewed "$GOALL"; out="$(eggate)"; rc=$?
+ck "agentic gate exits 1 before the stage committed, and for a session that is not bound" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: this session is not bound" <<<"$out" && gm_task committed "$GOALL" && ! eggate other >/dev/null && eggate "" >/dev/null'
+gm_cfg off off off; gm_task committed "$GOALL"; N0="$(grep -c . "$(gm_recs)")"; : > "$GM/new.py"
+ck "a work tree that is not the tree of HEAD asks" 'egask "Evidence gate: the work tree is not the tree of HEAD"'
+ck "an ask writes no gate record and no Log line" '[ "$(grep -c . "$(gm_recs)")" = "$N0" ] && ! grep -q "gate —" "$GM/.docs/g/TASK.md"'
+rm -f "$GM/new.py"
+GM_SKIP=go gm_task committed "$GOALL"
+ck "a task with no go record asks" 'egask "Evidence gate: task g has no go record"'
+gm_cfg task task task; gm_task committed 'go: push\n'; sed -i.bak 's/^go: push$/go: push pr/' "$GM/.docs/g/TASK.md"
+ck "mode task reads the go record, not TASK.md" 'egask "Evidence gate: the go of task g does not name pr" pr && [ "$(gdec "$(gcmd push)")" = allow ]'
+gm_cfg off off off
+egmiss() { egask "Evidence gate miss — $1 (1 of 6), task g. $1: $2"; }
+CK='{"kind":"check","k":"full","tree":"@T","exit":%s,"cmd_sha":"%s","trusted":%s}'; SHA="$(printf true | shasum -a 256 | cut -c1-8)"
+GM_SKIP=check gm_task committed "$GOALL"
+ck "no check record is a Check miss" 'egmiss Check "no passed record of the trusted check.full"'
+gm_rec "$(printf "$CK" 1 "$SHA" true)"
+ck "a red check record is a Check miss" 'egmiss Check "no passed record"'
+GM_SKIP=check gm_task committed "$GOALL"; gm_rec "$(printf "$CK" 0 "$SHA" false)"
+ck "a check record that is not trusted is a Check miss" 'egmiss Check "no passed record"'
+GM_SKIP=check gm_task committed "$GOALL"; gm_rec "$(printf "$CK" 0 00000000 true)"
+ck "a check record of another command is a Check miss" 'egmiss Check "no passed record"'
+gm_task committed "$GOALL"; gm_rec "$(printf "$CK" 1 "$SHA" true)"
+ck "a red run after a green run on the same tree is a Check miss" 'egmiss Check "no passed record"'
+GCFG='x: 1\n' gm_cfg off off off; sed -i.bak '/^check:/,/^evidence:/{/^check:/d;/full:/d;}' "$GM/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1
+gm_task committed "$GOALL"
+ck "a project with no check.full is a Check miss" 'egmiss Check "no check.full in the trusted copy"'
+gm_cfg off off off
+RV='{"kind":"review","tree":"@T","verdict":"%s","blocking":%s,"should_fix":%s,"declined":%s,"agent":"%s","model":"sonnet","from":"","re":0}'
+GM_SKIP=review gm_task committed "$GOALL"
+ck "no review record is a Review miss" 'egmiss Review "no clean review record"'
+gm_rec "$(printf "$RV" "Request changes" 1 0 0 reviewer)"
+ck "an open Blocking finding is a Review miss" 'egmiss Review "no clean review record"'
+GM_SKIP=review gm_task committed "$GOALL"; gm_rec "$(printf "$RV" "Approve with comments" 0 1 0 reviewer)"
+ck "an open should-fix finding is a Review miss" 'egmiss Review "open should-fix 1"'
+GM_SKIP=review gm_task committed "$GOALL"; gm_rec "$(printf "$RV" "Approve with comments" 0 0 2 reviewer)"
+ck "a declined finding is a Review miss" 'egmiss Review "declined 2"'
+GM_SKIP=review gm_task committed "$GOALL"; gm_rec "$(printf "$RV" Approve 0 0 0 general-purpose)"
+ck "a review by another agent is a Review miss" 'egmiss Review "no record of the reviewer agent"'
+gm_task committed "$GOALL"; gm_rec "$(printf "$RV" "Approve with comments" 0 1 0 reviewer)"
+ck "the worst area review of the tree holds" 'egmiss Review "open should-fix 1"'
+GCFG='budget:\n  lines: 1\n' gm_cfg off off off; gm_task committed "$GOALL"
+ck "growth over the project budget is a Measures miss" 'egmiss Measures "growth 2/1"'
+gm_cfg off off off; gm_task committed "$GOALL"; sed -i.bak 's/"risk":""/"risk":"","budget":"1"/' "$(gm_recs)"
+ck "growth over a lower go budget is a Measures miss" 'egmiss Measures "growth 2/1"'
+GCFG='budget:\n  lines: 0\n' gm_cfg off off off; gm_task committed "$GOALL"
+ck "a project budget of 0 gives no growth limit" '[ "$(gdec "$(gcmd push)")" = allow ] && grep -q "growth 2/off" "$GM/.docs/g/TASK.md"'
+gm_cfg off off off
+eg src/c.py 'def c():\n    return 3  # shortcut: no cache, add one at 1k rows\n'
+ck "a new shortcut marker is a Measures miss" 'egask "Evidence gate miss — Measures (1 of 6)" && egask "new shortcut: marker at src/c.py:2"'
+eg src/b.py 'def b():\n    return 2\n' NOTES.md 'notes\n'
+ck "an ad-hoc doc is a Measures miss" 'egmiss Measures "ad-hoc docs NOTES.md"'
+eg src/b.py 'def b():\n    breakpoint()\n    return 2\n'
+ck "a commit measure is a Measures miss at the push" 'egask "Evidence gate miss — Measures (1 of 6)" && egask "debug statements on added lines: src/b.py:2"'
+eg tests/test_a.py 'from src.a import a\n\n\ndef test_a():\n    assert a() == 1\n    assert a()\n'
+ck "a changed assertion line is a Tests miss with an equal count" 'egmiss Tests "changed or removed assertion lines: tests/test_a.py: assert a() != 2"'
+sed -i.bak 's/"risk":""/"risk":"","waive":"tests"/' "$(gm_recs)"
+ck "waive does not lift the Tests miss" 'egmiss Tests "changed or removed assertion lines"'
+eg tests/test_a.py 'import pytest\nfrom src.a import a\n\n\n@pytest.mark.skip\ndef test_a():\n    assert a() == 1\n    assert a() != 2\n'
+ck "an added skip is a Tests miss" 'egmiss Tests "added skip lines in tests: tests/test_a.py:5"'
+eg tests/test_b.py 'from src.a import a\n\n\ndef test_b():\n    assert a() < 2\n'
+ck "a new test file is no miss" '[ "$(gdec "$(gcmd push)")" = allow ]'
+GM_SCOPE='tests/ *.md' eg src/b.py 'def b():\n    return 2\n'
+ck "a file outside the scope is a Scope miss" 'egmiss Scope "outside the scope: src/b.py"'
+GM_SCOPE='' gm_task committed "$GOALL"
+ck "a go with no scope is a Scope miss" 'egmiss Scope "the go has no scope"'
+GM_SCOPE='src/ src/b.py' gm_task committed "$GOALL"
+ck "a folder word of the scope passes" '[ "$(gdec "$(gcmd push)")" = allow ]'
+eg hooks/x.sh 'echo x\n'
+ck "a risk path that the go does not declare is a Risk miss" 'egmiss Risk "hooks/x.sh (hooks, not declared)"'
+GM_RISK=hooks gm_task committed "$GOALL"
+ck "a risk path that the go declares still asks" 'egmiss Risk "hooks/x.sh (hooks, declared)"'
+GM_RISK=money eg src/b.py 'def b():\n    return 2\n'
+ck "a declared risk area with no risk path still asks" 'egmiss Risk "the go declares money"'
+eg src/author.py 'x = 1\n' src/taxonomy.py 'y = 2\n'
+ck "a word matches a whole path part only" '[ "$(gdec "$(gcmd push)")" = allow ]'
+egrisk() { eg "$1" 'x\n'; egmiss Risk "$1 ($2, not declared)"; }
+ck "each risk area has a path that asks" 'egrisk src/auth_token.py auth && egrisk src/Billing/x.py money && egrisk db/migrate/1.rb data && egrisk a.sql data && egrisk .husky/pre-commit hooks && egrisk .github/workflows/ci.yml ci && egrisk infra/main.tf infra && egrisk Dockerfile.dev infra && egrisk CLAUDE.md agent && egrisk sub/package.json deps && egrisk yarn.lock deps'
+GCFG='risk:\n  paths: [special/*, "*.proto"]\n' gm_cfg off off off
+ck "risk paths of the trusted copy add to the list" 'egrisk special/a.py project && egrisk api/a.proto project'
+GCFG='risk:\n  paths:\n    - special/*   # ours\n    - "*.proto"\n' gm_cfg off off off
+ck "a block list of risk paths adds to the list too" 'egrisk special/a.py project && egrisk api/a.proto project'
+gm_cfg off off off; GM_SCOPE='src/' eg hooks/x.sh 'echo x\n'; JN="$(jlines)"
+ck "two misses are both named" 'egask "Evidence gate miss — Scope, Risk (2 of 6), task g. Scope: outside the scope: hooks/x.sh. Risk: hooks/x.sh (hooks, not declared)."'
+ck "the ask log holds the items of the miss" '[ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"hook\":\"guard-outbound\".*\"ask\":\"Evidence gate miss — Scope, Risk (2 of 6)"'
+out="$(eggate)"; rc=$?
+ck "agentic gate marks each miss and exits 1" '[ "$rc" = 1 ] && [ "$(grep -c "^MISS  " <<<"$out")" = 2 ] && grep -q "^MISS  Risk: hooks/x.sh (hooks, not declared)$" <<<"$out" && grep -q "^ok    Check: check full" <<<"$out"'
+eg src/b.py 'def b():\n    return 2\n'
+printf '#!/bin/sh\nexit 3\n' > "$GSTUB/python3"; chmod +x "$GSTUB/python3"
+ck "a gate that cannot compute asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+rm -f "$GSTUB/python3"
+T="$(python3 "$REPO_ROOT/hooks/_records.py" tree "$GM")"
+python3 -c 'import json, sys; print(json.dumps({"agent_type": "reviewer", "model": "sonnet", "session_id": "gm", "last_assistant_message": sys.argv[1]}))' \
+  $'The older reply said:\n> x\nVerdict: Approve — blocking 0\n\n- 1. blocking · open · `a.py:1` — x\nVerdict: Request changes — blocking 1' \
+  | python3 "$REPO_ROOT/hooks/_records.py" review "$GM" "$T" >/dev/null
+ck "a quoted Verdict: line does not hide the worse verdict" 'tail -1 "$(gm_recs)" | grep -q "\"verdict\": \"Request changes\", \"blocking\": 1"'
 node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1
 GM="$GM0"
 
@@ -3129,6 +3291,11 @@ AOUT="$(bash "$REPO_ROOT/bin/agentic" test lessons 2>&1)"; ARC=$?
 ck "one area runs alone and passes"       '[ "$ARC" = 0 ] && [ "$(grep -c "^== " <<<"$AOUT")" = 1 ] && grep -qx "== lessons" <<<"$AOUT" && [ "$(grep -c "^  pass" <<<"$AOUT")" -ge 12 ] && grep -qx "smoke: all checks passed" <<<"$AOUT"'
 AOUT="$(bash "$REPO_ROOT/bin/agentic" test no-such-area 2>&1)"; ARC=$?
 ck "an unknown area exits 2 and lists the areas" '[ "$ARC" = 2 ] && grep -qx "lessons" <<<"$AOUT" && ! grep -q "^  pass\|^common$" <<<"$AOUT"'
+AR="$SANDBOX/area-repo"; mkdir -p "$AR/bin" "$AR/tests"; cp "$REPO_ROOT/bin/agentic" "$AR/bin/"
+for f in "$REPO_ROOT"/*; do case "${f##*/}" in bin|tests) ;; *) ln -s "$f" "$AR/${f##*/}" ;; esac; done
+awk '{ print } /^echo "== lessons"$/ { print "ck \"forced\" false" }' "$REPO_ROOT/tests/smoke.sh" > "$AR/tests/smoke.sh"
+AOUT="$(bash "$AR/bin/agentic" test lessons 2>&1)"; ARC=$?
+ck "a failed check in one area gives a non-zero exit" '[ "$ARC" = 1 ] && grep -qx "  FAIL  forced" <<<"$AOUT" && grep -qx "smoke: 1 check(s) failed" <<<"$AOUT"'
 ck "test --list prints each area once"    '[ "$(bash "$REPO_ROOT/bin/agentic" test --list)" = "$(sed -n "s/^area //p" "$REPO_ROOT/tests/smoke.sh" | grep -vx common | sort -u)" ]'
 area common
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"

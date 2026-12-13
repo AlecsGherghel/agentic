@@ -8,9 +8,9 @@ they follow and the hooks that stop them. `./install.sh` links it into
 
 The main loop is `/flow`. You describe a change. The agent prints a brief and
 waits for one yes. Then it writes, checks, reviews and commits with no more
-questions. It stops at a report. A push, a PR or a comment waits for your
-second yes, unless you set a [gate mode](#gate-modes) that covers it. A merge
-always waits.
+questions. It stops at a report. A push or a PR waits for your second yes,
+unless you set a [gate mode](#gate-modes) that covers it. A comment and a merge
+always wait.
 
 In Claude Code, hooks hold those rules in every permission mode. The agent
 cannot skip a step because it forgot the prompt. Nothing that the harness
@@ -116,7 +116,7 @@ A change that `/watch` makes needs a new check and a new review before
 |---|---|---|
 | `guard-ask` | brief to report | Refuses a question while the task stage is `implementing`, `checked` or `reviewed`. |
 | `guard-git` | review to commit | Refuses a commit until the task Log shows a check run and a review after the last implement line. Refuses it while `REVIEW.md` holds an open Blocking finding. |
-| `guard-outbound` | report to push, PR, comment, merge | Asks before each one. A push, a PR or a comment passes without the question only when its [gate mode](#gate-modes) covers it. A merge always asks. |
+| `guard-outbound` | report to push, PR, comment, merge | Asks before each one. A push or a PR passes without the question only when its [gate mode](#gate-modes) covers it and the evidence gate holds. A comment and a merge always ask. |
 | `on-stop` | each turn end | Blocks the turn end for a stage that is not a `/flow` stage, a failed `stop_check`, and the clean-code measures in [Guardrails](#guardrails). |
 
 The stage of a task is in `.docs/<KEY>/TASK.md`. The hooks read it there, and
@@ -216,26 +216,45 @@ A `gates:` block in `harness.yml` sets a mode for each outbound action of a
 gates:
   push: task      # ask | task | off
   pr: task
-  comment: ask
 ```
 
 | Mode | `guard-outbound` does this |
 |---|---|
 | `ask` | Asks. This is the default. |
-| `task` | Passes the action when the `go:` line of `TASK.md` names it. `/flow` writes that line at the go. |
+| `task` | Passes the action when the `go` record of the task names it. A hook writes that record at the go, from the `go:` line of `TASK.md`. |
 | `off` | Passes the action with no `go:` line. |
 
-`task` and `off` pass only when all of these are true:
+`task` and `off` pass a push or a PR only when the evidence gate holds. One miss gives
+the ask, and the ask names each miss. First, all of these are true:
 
-- A `/flow` task is open on the branch, at stage `committed` or later.
-- A check and a review ran after the last implement line.
-- No Blocking finding is open.
+- The session is bound to a `/flow` task on the branch, at stage `committed` or later.
+- The branch is not the default branch.
+- `evidence:` has `enforce` for `check`, `review` and `measures` in the trusted copy.
+- The work tree is the tree of `HEAD`.
+- The task has a `go` record. For `task`, that record names the action.
 
-Each pass adds a `gate —` line to the task Log, and the `/flow` report lists it.
+Then six items hold for the tree of `HEAD`:
+
+| Item | True when |
+|---|---|
+| Check | The newest record of the trusted `check.full` for the tree has exit 0. |
+| Review | The `reviewer` agent left a clean record for the tree: no open Blocking or should-fix finding, and no declined one. |
+| Measures | Each commit measure holds. Growth is inside the lower of the go budget and the project `budget.lines`. No new `shortcut:` marker and no ad-hoc doc. |
+| Tests | No added skip. No changed or removed assertion line in a test file that the task base holds. `waive` does not help. |
+| Scope | Each changed file matches the `scope` of the go. |
+| Risk | No changed file is in a risk area, and the go declares none. |
+
+The risk areas are `auth`, `money`, `data`, `hooks`, `ci`, `infra`, `agent` and `deps`.
+`risk:` with `paths: [<glob>, ...]` in the trusted copy adds paths.
+
+Each pass adds two lines to the task Log: the `gate —` line with the commit range and the
+tree, then the six values. The `/flow` report copies them. The hook also writes a `gate`
+record and sends a desktop notice. `agentic gate` prints each item for the current tree
+and changes nothing.
 
 These rules are fixed:
 
-- A merge and an MCP message always ask.
+- A merge, a comment and an MCP message always ask.
 - A force push, a tag push, `--all`, `--mirror`, a delete, or a push of
   another branch always asks or is denied.
 - A tracked `harness.yml` or a missing trusted copy gives `ask`.
@@ -252,7 +271,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 
 | Hook | Runs on | What it does |
 |---|---|---|
-| `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. A push, a PR or a comment passes when its gate mode allows it. |
+| `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. A push or a PR passes when its gate mode allows it and the evidence gate holds. |
 | `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. With `evidence.check: enforce`, also a commit of a tree with no passed check record. With `evidence.review: enforce`, a commit needs a clean review record for the tree, written by a hook from the reply of the `reviewer` agent, and REVIEW.md is not read. With `evidence.measures: enforce`, also a commit with a clean-code measure over its limit, counted from the task base. Asks before a command that names `~/.agentic/records`, and before a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, the record store `~/.agentic/records/`, and the repo's `protected` globs. Shell writes bypass it. |
@@ -268,6 +287,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 
 | Command | Prints |
 |---|---|
+| `agentic gate` | Prints the gate modes, the evidence modes and each item of the evidence gate for the tree of the open task. Exit 1 on a miss. It writes nothing. |
 | `agentic stats` | Counts for each project: model messages, tokens, tools, skills, subagents, Stop hook messages by type and "check again" prompts. Then the top five improvement areas, as a rate per 100 sessions, the top hook asks by hook and reason, and the commits that the evidence gate refused or would refuse, by reason. Numbers only, never prompt text or tool output. |
 | `agentic history <key\|PR URL\|task>` | Each indexed session for a ticket key, a PR URL or a `/flow` task, oldest first, with the resume command, the PRs and the token totals. |
 | `agentic corrections` | The typed prompts that look like corrections, cut to 300 characters and grouped by count and project count. |

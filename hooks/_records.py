@@ -118,6 +118,7 @@ def check_miss(root, k, cmd):
 
 
 VERDICT = re.compile(r"^\s*Verdict:\s*(Approve with comments|Approve|Request changes)\b", re.M)
+ORDER = ("Approve", "Approve with comments", "Request changes")
 FINDING = re.compile(r"^\s*- \d+\. (blocking|should-fix|nit|question) · (open|resolved|declined) · ", re.M)
 SCOPE = re.compile(r"^\s*Scope:\s*(?:re-review\b(?: of round (\d+))?|narrow review from tree ([0-9a-f]{64}|[0-9a-f]{40})\b)", re.M)
 
@@ -127,7 +128,8 @@ SCOPE = re.compile(r"^\s*Scope:\s*(?:re-review\b(?: of round (\d+))?|narrow revi
 def review(root, start, payload):
     reply = payload.get("last_assistant_message")
     reply = reply if isinstance(reply, str) else ""
-    verdict = VERDICT.search(reply)
+    # A reply can quote a Verdict: line before its own, so the worst one holds.
+    verdict = max(VERDICT.finditer(reply), key=lambda m: ORDER.index(m.group(1)), default=None)
     if not verdict:
         return "no review record — the reply has no Verdict: line"
     if not start:
@@ -146,6 +148,17 @@ def review(root, start, payload):
     return f"review record — {verdict.group(1)}, blocking {blocking}, tree {start[:7]}"
 
 
+# Area reviewers of one round each write a record, so the worst one holds. A re-review and a
+# narrow review carry the older findings, so the group starts at the first record of the newest such round.
+# shortcut: an area reviewer counts for the whole tree, upgrade when records hold a path list
+def review_group(g):
+    rnd = [r.get("re") or bool(r.get("from")) for r in g]
+    i = max((n for n, v in enumerate(rnd) if v), default=0)
+    while i and rnd[i - 1] == rnd[i]:
+        i -= 1
+    return g[i:]
+
+
 def review_miss(root):
     t = tree(root)
     recs = read(root, "review")
@@ -153,16 +166,8 @@ def review_miss(root):
     for r in recs:
         by.setdefault(r.get("tree"), []).append(r)
 
-    # Area reviewers of one round each write a record, so the worst one holds. A re-review and a
-    # narrow review carry the older findings, so the group starts at the first record of the newest such round.
-    # shortcut: an area reviewer counts for the whole tree, upgrade when records hold a path list
     def group(tr):
-        g = by.get(tr) or []
-        rnd = [r.get("re") or bool(r.get("from")) for r in g]
-        i = max((n for n, v in enumerate(rnd) if v), default=0)
-        while i and rnd[i - 1] == rnd[i]:
-            i -= 1
-        return g[i:]
+        return review_group(by.get(tr) or [])
 
     def ok(r, seen):
         return (r.get("blocking") == 0 and str(r.get("verdict")).startswith("Approve")
