@@ -1081,6 +1081,9 @@ rm -f "$GR/scratch.py" "$GR/data.dat"
 gbase d2; printf 'x = 1\nprinted = x\n' > "$GR/clean.py"
 ck "code without debug statements is silent" '[ -z "$(gstop d2)" ]'
 rm -f "$GR/clean.py"
+mkdir -p "$SANDBOX/failred"; printf '#!/bin/sh\ncase "$*" in *"_records.py red "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v python3)" > "$SANDBOX/failred/python3"; chmod +x "$SANDBOX/failred/python3"
+gbase d3; FN="$(grep -c '"fault"' "$JL" 2>/dev/null)"; OUT="$(PATH="$SANDBOX/failred:$PATH" gstop d3)"
+ck "a stop helper that fails gives one fault line and a quiet stop" '[ -z "$OUT" ] && [ "$(grep -c "\"fault\"" "$JL")" = $((${FN:-0} + 1)) ] && tail -1 "$JL" | grep -q "\"hook\":\"on-stop\",.*\"fault\":\"the red check record was not read\"}$"'
 
 echo "== task terms, task base and session binding"
 GREC="$SANDBOX/.agentic/records/$(cd -P "$GR" && pwd | tr / %).jsonl"
@@ -2166,6 +2169,43 @@ ck "lessons finds a finding in 3 reviews"  'grep -qF "Missing null check on inpu
 ck "lessons counts reviews, not lines"     '! grep -qi "name the flag" "$SANDBOX/lessons.out"'
 ck "lessons does not chain A~B~C findings" '! grep -qE "Quote the hook path in settings|Hash the cache key" "$SANDBOX/lessons.out"'
 ck "lessons edits nothing"                'cmp -s "$SANDBOX/lh.before" "$SANDBOX/lh.after"'
+
+rtx() { HOME="$LH" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
+rtin() { grep -qF -- "$2" <<<"$1"; }
+rthash() { cat "$REPO_ROOT/context/AGENTS.md" "$REPO_ROOT"/skills/*/SKILL.md "$REPO_ROOT"/hooks/* "$LH"/rtproj*/.agentic/harness.yml 2>/dev/null | cksum; find "$LH" -type f ! -name sessions.db | sort | xargs cksum; }
+RD1="$(date -u +%Y-%m-%d)"; RD0="$(python3 -I -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=1)).strftime("%Y-%m-%d"))')"
+rl() { printf '{"ts":"%sT10:00:00Z","hook":"%s","project":"%s","%s":"%s"}\n' "$1" "$2" "$3" "$4" "$5" >> "$LH/.agentic/skill-runs.jsonl"; }
+printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"},{"root":"%s"},{"root":"%s"}]}\n' "$LH/r1" "$LH/r2" "$LH/rtproj1" "$LH/rtproj2" > "$LH/.agentic/projects.json"
+for i in 1 2 3 4 5 6 7 8 9 10; do mkdir -p "$LH/rtproj1/.docs/rt$i"; printf -- '- 1. nit · open · `a.py:1` — Rename the retro marker variable\n' > "$LH/rtproj1/.docs/rt$i/REVIEW.md"; done
+mkdir -p "$LH/rtproj1/.agentic"; printf 'schema: 1\n' > "$LH/rtproj1/.agentic/harness.yml"
+rl "$RD0" guard-git rtproj1 block reset-hard; rl "$RD1" guard-git rtproj1 block reset-hard; rl "$RD1" guard-git rtproj2 block reset-hard
+rl "$RD0" protect-files rtproj1 block lockfile; rl "$RD1" protect-files rtproj1 block lockfile
+rl "$RD1" guard-git rtproj1 block clean; rl "$RD1" guard-git rtproj1 block clean; rl "$RD1" guard-git rtproj1 block clean
+rl "$RD0" guard-git rtproj1 deny "No passed check.full for this tree (abc)"; rl "$RD1" guard-git rtproj1 deny "No passed check.full for this tree (def)"; rl "$RD1" guard-git rtproj1 deny "No passed check.full for this tree (123)"
+for i in 1 2 3 4 5; do rl "$RD1" guard-outbound rtproj1 ask "This pushes to a remote. Show it"; rl "$RD1" guard-outbound rtproj1 ask "gh pr merge can write to GitHub"; rl "$RD1" guard-outbound rtproj1 ask "This sends email. Confirm the recipients"; done
+rl "$RD1" guard-git rtproj1 ask "fourasksword"; rl "$RD1" on-stop rtproj1 fault "the stop state was not written"; rl "$RD1" on-stop rtproj2 fault "the stop state was not written"
+rl "$RD1" skill-run rtproj1 fault "the go record was not written"; rl 2020-01-01 guard-git rtproj1 block oldword; rl 2020-01-02 guard-git rtproj1 block oldword; rl 2020-01-03 guard-git rtproj1 block oldword
+mkdir -p "$LH/rtproj1/.docs/red" "$LH/rtproj2/.docs/red"
+printf -- '---\nkey: red\nstage: implementing\n---\n## Log\n- %sT01:00:00Z ended-red — check.full failed 3 times in a row\n- %sT02:00:00Z ended-red — check.full failed 3 times in a row\n- %sT03:00:00Z ended-red — check.full failed 3 times in a row\n' "$RD1" "$RD1" "$RD1" > "$LH/rtproj1/.docs/red/TASK.md"
+printf -- '---\nkey: red\nstage: implementing\n---\n## Log\n- %sT01:00:00Z ended-red — check.full failed 3 times in a row\n' "$RD1" > "$LH/rtproj2/.docs/red/TASK.md"
+rthash > "$SANDBOX/rt.before"; OUT="$(rtx retro)"; RC=$?; rthash > "$SANDBOX/rt.after"
+ck "retro says that it prints proposals only, and it edits nothing" '[ $RC = 0 ] && rtin "$OUT" "agentic retro: proposals only. Nothing was edited." && cmp -s "$SANDBOX/rt.before" "$SANDBOX/rt.after"'
+ck "retro gives one proposal with its 10 sources for a finding in 10 reviews" '[ "$(grep -c "Rename the retro marker variable  (10 reviews)" <<<"$OUT")" = 1 ] && [ "$(grep -c "/.docs/rt[0-9]*/REVIEW.md$" <<<"$OUT")" = 10 ]'
+ck "retro keeps the lessons proposals and names the cap of context/AGENTS.md" 'rtin "$OUT" "Lessons in 2 or more projects" && grep -Eq "^context/AGENTS.md has [0-9]+ of 120 lines" <<<"$OUT"'
+ck "3 block lines with one tag on 2 days give one proposal" '[ "$(grep -c "^  - guard-git: reset-hard  (3 lines, 2 day(s), 2 project(s))$" <<<"$OUT")" = 1 ]'
+ck "2 block lines, 3 lines on one day, and lines before the window give none" '! rtin "$OUT" lockfile && ! rtin "$OUT" "guard-git: clean" && ! rtin "$OUT" oldword'
+ck "retro groups the deny lines by the text before the tree hash" 'rtin "$OUT" "  - guard-git: No passed check.full for this tree (deny)  (3 lines, 2 day(s), 1 project(s))"'
+ck "5 asks give a proposal; 4 asks, a merge ask and an email ask give none" 'rtin "$OUT" "  - guard-outbound: This pushes to a remote. Show it  (5 lines" && ! rtin "$OUT" fourasksword && ! rtin "$OUT" "gh pr merge" && ! rtin "$OUT" "sends email"'
+ck "2 fault lines give a proposal and 1 gives none" 'rtin "$OUT" "  - on-stop: the stop state was not written  (2 lines, 1 day(s), 2 project(s))" && ! rtin "$OUT" "go record"'
+ck "3 ended-red lines of a project give a proposal and 1 gives none" 'rtin "$OUT" "  - look at check.full of rtproj1  (3 lines" && ! rtin "$OUT" "check.full of rtproj2"'
+OUT="$(rtx retro --min 1 --project rtproj2)"
+ck "retro --min and --project change the threshold and keep one project" 'rtin "$OUT" "look at check.full of rtproj2  (1 lines" && rtin "$OUT" "on-stop: the stop state was not written  (1 lines, 1 day(s), 1 project(s))" && ! rtin "$OUT" "reset-hard" && ! rtin "$OUT" "check.full of rtproj1"'
+OUT="$(rtx retro --since 2019-12-31 --min 3)"
+ck "retro --since widens the window" 'rtin "$OUT" "Window: since 2019-12-31." && rtin "$OUT" "guard-git: oldword  (3 lines, 3 day(s)"'
+OUT="$(rtx retro --min many)"; RC=$?
+ck "retro with a bad option prints the usage and exits 1" '[ $RC = 1 ] && rtin "$OUT" "usage: agentic retro"'
+rtx lessons > "$SANDBOX/lessons2.out"
+ck "lessons prints the same sections after the retro fixtures" 'head -3 "$SANDBOX/lessons2.out" | cmp -s - <(head -3 "$SANDBOX/lessons.out") && grep -qF "Missing null check on input  (3 reviews)" "$SANDBOX/lessons2.out"'
 
 area status
 echo "== status"

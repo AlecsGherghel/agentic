@@ -47,6 +47,9 @@ case "${1:-help}" in
   lessons)   . "$REPO_ROOT/lib/claude-dirs.sh"
              dirs=(); while IFS= read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
              node "$REPO_ROOT/lib/lessons.mjs" ${dirs[@]+"${dirs[@]}"} ;;
+  retro)     . "$REPO_ROOT/lib/claude-dirs.sh"
+             dirs=(); while IFS= read -r d; do [ -n "$d" ] && dirs+=("$d"); done < <(claude_dirs)
+             node "$REPO_ROOT/lib/lessons.mjs" retro "${@:2}" -- ${dirs[@]+"${dirs[@]}"} ;;
   *)
     cat <<'USAGE'
 usage: agentic <command>
@@ -86,6 +89,9 @@ usage: agentic <command>
                        hook failures in sessions, faults that a hook logged, asks because a hook could
                        not read its input, and projects with a missing root or a changed harness.yml
   lessons              propose lessons shared by 2+ projects and review findings seen 3+ times
+  retro [--since <date>] [--min <n>] [--project <substr>]
+                       lessons, plus guard refusals, asks, faults and red checks that repeat in the
+                       last 30 days; proposals only, it edits nothing
 USAGE
     ;;
 esac
