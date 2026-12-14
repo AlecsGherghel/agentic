@@ -106,12 +106,17 @@ else
       CMD="${RAW//$'\n'/ }"; CMD=" ${CMD//$'\t'/ } "; LINES=""; K=""
       # A background run (run_in_background or a trailing &) exits before the check does, and a pipe or || reports the status of what follows.
       # shortcut: other masking (check; true) is judged by the status of the whole line; parse the pipeline if agents run checks that way.
+      HEAD='^ *([^ =]*/)?$'; TAIL='^([ )]|[0-9&]?>>?&? *[^ &|()<>]+)*$'
       for k in quick full; do
         c="$(harness_cmd "$ROOT" "$k")"; [ -n "$c" ] || continue
-        case "$CMD" in *[\ \;\&\|\(/\>]"$c"[\ \;\&\|\)\>]*) ;; *) continue ;; esac
+        case "$CMD" in *"$c"*) ;; *) continue ;; esac
+        # Only the whole command counts: an argument (an area, --list) or an env prefix can narrow the check.
+        # Text before it must be plain commands, so a mention in a quote, a $( ), a comment or a heredoc gives no line.
+        # After || the check runs only when the command before it fails, so that gives no line also.
+        PRE="${CMD%%"$c"*}"; case "$PRE" in *[\"\'\`\$#\\]*|*'<<'*|*'||'*) continue ;; esac
+        [[ "${PRE##*[;&|(]}" =~ $HEAD ]] || continue
         REST="${CMD#*"$c"}"; REST="${REST%%;*}"; REST="${REST%%&&*}"
-        case "$REST" in *\|*) continue ;; esac
-        R="${REST//'>&'/}"; case "${R//'&>'/}" in *\&*) continue ;; esac
+        [[ "$REST" =~ $TAIL ]] || continue
         K="$k"; LINES="$LINES${LINES:+
 }ran check.$k"
       done

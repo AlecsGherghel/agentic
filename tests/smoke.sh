@@ -1208,14 +1208,20 @@ cases = {
     "spawn-nomodel": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent",
                       "tool_input": {"subagent_type": "Explore", "prompt": "p"}},
     "bash-full": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash",
-                  "tool_input": {"command": "cd sub && CI=true npm test -- --ci"}},
+                  "tool_input": {"command": "cd sub && npm test"}},
     "bash-quick": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "node --check a.js"}},
     "bash-npm": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test"}},
     "bash-unit": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "npm test:unit"}},
     "bash-cmake": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "cmake"}},
     "bash-other": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls -la"}},
     **{f"bash-{k}": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": c}}
-       for k, c in {"paren": "(npm test)", "redir": "npm test>out", "tab": "npm\ttest", "abs": f"{fx}/bin/agentic test", "dot": "./bin/agentic test"}.items()},
+       for k, c in {"paren": "(npm test)", "redir": "npm test>out", "tab": "npm\ttest", "abs": f"{fx}/bin/agentic test", "dot": "./bin/agentic test",
+                    "arg": "npm test unit", "dashes": "CI=true npm test -- --ci", "env": "CI=true npm test", "echo": "echo npm test",
+                    "quoted": 'git commit -m "x; npm test"', "subst": "echo $(npm test)", "assign": "X=/a/npm test", "qarg": "make all",
+                    "area": "./bin/agentic test gates", "list": f"{fx}/bin/agentic test --list", "nojq": "bin/agentic test --no-jq",
+                    "later": "bin/agentic test gates; bin/agentic test",
+                    "heredoc": "cat <<EOF\nx;\nnpm test\nEOF", "bt": "echo `npm test`", "or": "test -f .done || npm test",
+                    "comment": "ls # note; npm test", "esc": "echo a\\;npm test", "redir-amp": "npm test >& out.log"}.items()},
     "spawn-plain": {"session_id": "sr", "cwd": fx, "hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_input": {"prompt": "p"}},
     "skill-fail": dict(run({"skill": "check"}, nd), hook_event_name="PostToolUseFailure"),
     "skill-args": run({"skill": "review some/secret path", "args": "secret"}, nd),
@@ -1305,9 +1311,15 @@ fran() { local n; n="$(grep -c "ran check.full$" "$FX/.docs/g-step-1/TASK.md")";
 ck "a subshell (npm test) is logged"      'fran bash-paren'
 ck "npm test>out is logged"               'fran bash-redir'
 ck "npm<TAB>test is logged"               'fran bash-tab'
+ck "a check command with an argument is not logged" 'fnoop bash-arg && fnoop bash-dashes && fnoop bash-qarg'
+ck "an env prefix is not the check command" 'fnoop bash-env && fnoop bash-assign'
+ck "a mention of the check command is not logged" 'fnoop bash-echo && fnoop bash-quoted && fnoop bash-subst && fnoop bash-bt && fnoop bash-heredoc && fnoop bash-comment && fnoop bash-esc'
+ck "a check after || is not logged"       'fnoop bash-or'
+ck "npm test >& out.log is logged"        'fran bash-redir-amp'
 printf 'check:\n  full: bin/agentic test\n' > "$FX/.agentic/harness.yml"
 ck "an absolute-path check run is logged" 'fran bash-abs'
 ck "a ./-prefixed check run is logged"    'fran bash-dot'
+ck "an area, --list and --no-jq are not a full run" 'fnoop bash-area && fnoop bash-list && fnoop bash-nojq && fnoop bash-later'
 printf 'check:\n  quick: q\nfull: top\n' > "$FX/.agentic/harness.yml"
 ck "a top-level full: is not check.full"  '[ -z "$(. "$REPO_ROOT/hooks/_common.sh" </dev/null; harness_cmd "$FX" full)" ]'
 rm -rf "$FX/.agentic"
