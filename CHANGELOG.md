@@ -5,6 +5,18 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v4.1.0
+- Add `agentic config`: a table of the `gates:` and `evidence:` modes of each project, as one level from 1 to 4.
+- `agentic config <project> level=<1-4>` writes the modes to `harness.yml` and prints the `agentic trust` line to run.
+- Add the `/harness` skill: it shows the levels and changes them through `agentic config`. It never runs `agentic trust`.
+- `agentic doctor --projects` flags a check command that the runner refuses, and a block scalar.
+- `harness_cmd` removes quotes from a check command only as one matched pair.
+- The review record comes from the hand-back of the `reviewer` agent when its last message has no `Verdict:` line.
+- With no check line in the Log, the commit gate counts a passed check record of the tree.
+- The hook writes `ran check.quick` or `ran check.full` only for the whole check command.
+- An argument, an env prefix, a pipe or a mention of the command gives no line. Use `agentic check full`.
+- `agentic test --no-jq` runs the suite with `jq` hidden.
+
 ## v4.0.0
 - `guard-git` tests each commit of a `/flow` task against records for the exact tree: a passed check, a clean review and the clean-code measures.
 - These tests start in `observe` mode: they log `would_deny` and stop nothing. Set `check:`, `review:` or `measures:` under `evidence:` to `enforce` in `harness.yml`.
