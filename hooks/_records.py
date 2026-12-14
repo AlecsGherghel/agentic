@@ -123,11 +123,34 @@ FINDING = re.compile(r"^\s*- \d+\. (blocking|should-fix|nit|question) · (open|r
 SCOPE = re.compile(r"^\s*Scope:\s*(?:re-review\b(?: of round (\d+))?|narrow review from tree ([0-9a-f]{64}|[0-9a-f]{40})\b)", re.M)
 
 
+# A background reviewer can end with a SubagentHandback tool call and no text, so its report is only in its transcript.
+# shortcut: the transcript is a file that the driver can write, upgrade when the payload holds the hand-back text
+def handback(payload):
+    path, aid, last = str(payload.get("agent_transcript_path") or ""), str(payload.get("agent_id") or ""), ""
+    if not aid or not path.endswith(f"/subagents/agent-{aid}.jsonl"):
+        return ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [line for line in f if '"SubagentHandback"' in line]
+    except (OSError, ValueError):
+        return ""
+    for line in rows:
+        try:
+            row = json.loads(line)
+            parts = row["message"]["content"] if row.get("type") == "assistant" else []
+            for part in parts:
+                if part.get("type") == "tool_use" and part.get("name") == "SubagentHandback":
+                    last = part["input"]["message"]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return last if isinstance(last, str) else ""
+
+
 # The reply comes from the SubagentStop payload, which the driver cannot edit. The record names
 # the tree only when the review left it as it was, so an edit under the reviewer needs a new review.
 def review(root, start, payload):
     reply = payload.get("last_assistant_message")
-    reply = reply if isinstance(reply, str) else ""
+    reply = reply if isinstance(reply, str) and VERDICT.search(reply) else handback(payload)
     # A reply can quote a Verdict: line before its own, so the worst one holds.
     verdict = max(VERDICT.finditer(reply), key=lambda m: ORDER.index(m.group(1)), default=None)
     if not verdict:

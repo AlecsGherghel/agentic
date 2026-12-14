@@ -3191,6 +3191,14 @@ ck "and the deny goes to the log"         '[ "$(jlines)" = $((JN + 1)) ] && tail
 echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
 ck "a passed check on the exact tree allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
 ck "a record from a trusted copy is trusted" '[ "$(crlast trusted)" = True ]'
+crtask; sed -i.bak '/ran \/check$/d' "$CR/.docs/c/TASK.md"; rm "$CR/.docs/c/TASK.md.bak"
+ck "a passed record with no check Log line allows the commit" '! grep -q "ran /check" "$CR/.docs/c/TASK.md" && [ -z "$(crgit "git commit -m x")" ]'
+echo 1 > "$SANDBOX/cr-exit"; crrun full >/dev/null
+ck "no check Log line and a red record for the tree denies" 'crgit "git commit -m x" | grep -qF "lacks a check run or a review"'
+echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
+printf 'y\n' >> "$CR/a.txt"
+ck "no check Log line and no record for the tree still denies" 'crgit "git commit -m x" | grep -qF "lacks a check run or a review"'
+git -C "$CR" checkout -q a.txt; crtask
 sed -i.bak 's/full: sh full.sh/full: sh full.sh strict/' "$CRT"
 ck "a green record of an older check command does not count" 'crgit "git commit -m x" | grep -q "No passed check.full for this tree (${T1:0:7}). Run agentic check"'
 sed -i.bak 's/full: sh full.sh strict/full: sh full.sh/' "$CRT"; rm "$CRT.bak"
@@ -3344,6 +3352,29 @@ rvreply "re-review of round 2: focus NOTES.md" "Approve — blocking 0 · should
 ck "a clean area of a re-review round does not hide a blocking one" '[ "$(rvlast re)" = 2 ] && [[ "$(rvgit)" == *"$DENYD"* ]]'
 rvreply "re-review of round 3: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. blocking · declined · `a.js:2` — x (declined: the user)\n'; rvrun c3
 ck "the next round replaces it, and a declined finding passes the commit" '[ "$(rvlast declined)" = 1 ] && [ -z "$(rvgit)" ]'
+# The form of a real background reviewer: no text block, and the report in the input of a SubagentHandback call.
+rvhb() { python3 -c 'import json, sys
+aid, root, reply, path, last = sys.argv[1:6]
+row = lambda t, c: json.dumps({"type": t, "agentId": aid, "message": {"role": t, "content": c}})
+open(path, "w", encoding="utf-8").write("\n".join([row("user", "Review the diff."),
+    row("assistant", [{"type": "tool_use", "id": "t1", "name": "SubagentHandback", "input": {"message": open(reply, encoding="utf-8").read()}}]),
+    row("user", [{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "Report delivered to your caller."}]}])]) + "\n")
+print(json.dumps({"session_id": "rv1", "cwd": root, "hook_event_name": "SubagentStop", "agent_id": aid, "agent_type": "reviewer",
+    "model": "claude-sonnet-5-5", "agent_transcript_path": path, "last_assistant_message": last}))' "$1" "$RV" "$SANDBOX/rv-reply" "${2:-$SANDBOX/rv-tr/subagents/agent-$1.jsonl}" "${3:-}" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+mkdir -p "$SANDBOX/rv-tr/subagents"; N1="$(rvn)"
+rvreply "branch diff vs main: 1 files +1 −0" "Approve with comments — blocking 0 · should-fix 1 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · open · `a.js:1` — x\n'
+rvev SubagentStart h1; rvhb h1
+ck "a reviewer that ends with a hand-back call gives a record" '[ "$(rvn)" = $((N1 + 1)) ] && [ "$(rvlast verdict)" = "Approve with comments" ] && [ "$(rvlast should_fix)" = 1 ] && [ "$(rvlast tree)" = "$(rvtree)" ]'
+printf '  Verdict: Approve — blocking 0\n\n  Verdict: Request changes — blocking 1\n\n  - 1. blocking · open · `a.js:1` — x\n' > "$SANDBOX/rv-reply"
+rvev SubagentStart h2; rvhb h2
+ck "an indented hand-back with two Verdict lines gives the worse one" '[ "$(rvn)" = $((N1 + 2)) ] && [ "$(rvlast verdict)" = "Request changes" ] && [ "$(rvlast blocking)" = 1 ]'
+rvev SubagentStart h3; rvhb h3 "$SANDBOX/rv-tr/subagents/agent-other.jsonl"
+ck "a transcript of another agent gives no record" '[ "$(rvn)" = $((N1 + 2)) ] && rvlog | grep -q "no review record .* the reply has no Verdict: line$"'
+rvreply "audit a.js" ""; rvev SubagentStart h4; rvhb h4
+ck "a hand-back with no Verdict line gives no record" '[ "$(rvn)" = $((N1 + 2)) ] && rvlog | grep -q "no review record .* the reply has no Verdict: line$"'
+rvreply "branch diff vs main: 1 files +1 −0" "Request changes — blocking 1 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. blocking · open · `a.js:1` — x\n'
+rvev SubagentStart h5; rvhb h5 "" "Verdict: Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"
+ck "a last message with a Verdict line holds, and the transcript is not read" '[ "$(rvn)" = $((N1 + 3)) ] && [ "$(rvlast verdict)" = "Approve" ]'
 area measures
 echo "== measures at the commit gate"
 : "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
@@ -3521,6 +3552,8 @@ awk '{ print } /^echo "== lessons"$/ { print "ck \"forced\" false" }' "$REPO_ROO
 AOUT="$(bash "$AR/bin/agentic" test lessons 2>&1)"; ARC=$?
 ck "a failed check in one area gives a non-zero exit" '[ "$ARC" = 1 ] && grep -qx "  FAIL  forced" <<<"$AOUT" && grep -qx "smoke: 1 check(s) failed" <<<"$AOUT"'
 ck "test --list prints each area once"    '[ "$(bash "$REPO_ROOT/bin/agentic" test --list)" = "$(sed -n "s/^area //p" "$REPO_ROOT/tests/smoke.sh" | grep -vx common | sort -u)" ]'
+printf 'type -P jq; echo "jq=$SMOKE_JQ args=$*"\n' > "$AR/tests/smoke.sh"
+ck "test --no-jq hides jq, keeps it in SMOKE_JQ and passes the area" '[ "$(bash "$AR/bin/agentic" test --no-jq lessons)" = "jq=${SMOKE_JQ:-$(type -P jq)} args=lessons" ]'
 area common
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
 ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'

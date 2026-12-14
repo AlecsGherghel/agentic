@@ -14,7 +14,22 @@ case "${1:-help}" in
   install)   bash "$REPO_ROOT/install.sh" "${@:2}" ;;
   uninstall) bash "$REPO_ROOT/install.sh" --uninstall "${@:2}" ;;
   doctor)    bash "$REPO_ROOT/install.sh" --doctor "${@:2}" ;;
-  test)      bash "$REPO_ROOT/tests/smoke.sh" "${@:2}" ;;
+  test)      if [ "${2:-}" = --no-jq ]; then
+               # As CI does: jq leaves PATH, and SMOKE_JQ keeps it for the checks that need jq without python3.
+               shift; SMOKE_JQ="${SMOKE_JQ:-$(type -P jq || true)}"; export SMOKE_JQ
+               NOJQ="$(mktemp -d)"; trap 'rm -rf "$NOJQ"' EXIT; P=""; n=0
+               IFS=: read -ra DIRS <<<"$PATH"
+               for d in "${DIRS[@]}"; do
+                 if [ -e "$d/jq" ]; then
+                   n=$((n + 1)); mkdir "$NOJQ/$n"
+                   for f in "$d"/*; do [ "${f##*/}" = jq ] || ln -s "$f" "$NOJQ/$n/"; done
+                   d="$NOJQ/$n"
+                 fi
+                 P="$P${P:+:}$d"
+               done
+               PATH="$P"; ! type -P jq >/dev/null || { echo "agentic test --no-jq: jq is still on PATH" >&2; exit 1; }
+             fi
+             bash "$REPO_ROOT/tests/smoke.sh" "${@:2}" ;;
   check)     bash "$REPO_ROOT/lib/check.sh" "${@:2}" ;;
   release|rollback|version) bash "$REPO_ROOT/lib/release.sh" "$@" ;;
   init)      node "$REPO_ROOT/lib/projects.mjs" init "${@:2}" ;;
@@ -59,7 +74,8 @@ usage: agentic <command>
   uninstall [--purge]  take back exactly what install added
   doctor [--projects]  verify the install, and optionally every project
   build                lint the skills and regenerate Gemini artifacts
-  test [<area>|--list] run the sandbox smoke suite, or one area of it; --list prints the areas
+  test [--no-jq] [<area>|--list]
+                       run the sandbox smoke suite, or one area of it; --list prints the areas; --no-jq hides jq as CI does
   release <version>    tag HEAD, move ~/.agentic/release to it and install from there
   rollback [version]   move ~/.agentic/release to the version before, or the named one
   version              print the live version, or dev (<path>) for a work tree install

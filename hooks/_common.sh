@@ -140,10 +140,11 @@ flow_stages() {
 
 # Exit 1: the Log lacks a check or a review since its last implement line. Exit 2: REVIEW.md
 # holds an open Blocking finding, left in GREEN_OPEN. Only the exact lines skill-run.sh appends
-# count, and check.quick stands in for the check only where the repo has no check.full.
+# count, or a passed check record of the present tree for the check. check.quick stands in for
+# the check only where the repo has no check.full.
 # With enforce as $3 the review half is off: the review record of guard-git replaces it.
 green_evidence() {
-  local stages nc=1 nr=1 ts revf
+  local stages nc=1 nr=1 ts revf k c
   stages="$(flow_stages "$1")"
   [ "${3:-}" != enforce ] || nr=0
   if [ -n "$stages" ]; then
@@ -151,13 +152,19 @@ green_evidence() {
     grep -qx review <<<"$stages" || nr=0
   fi
   ts='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
-  awk -v needc="$nc" -v needr="$nr" -v nofull="$([ -z "$(harness_cmd "$1" full)" ] && echo 1 || echo 0)" \
+  until awk -v needc="$nc" -v needr="$nr" -v nofull="$([ -z "$(harness_cmd "$1" full)" ] && echo 1 || echo 0)" \
       -v ts="$ts" -v ran="^- $ts ran " '
     BEGIN { c = !needc; r = !needr } /^## Log/ { L = 1; next } !L { next }
     /^- [^ ]+ (step [0-9]+\/[0-9]+ )?implement/ { c = !needc; r = !needr; next }
     $0 ~ (ran "/check$") || $0 ~ (ran "check\\.full$") || (nofull && $0 ~ (ran "check\\.quick$")) { c = 1 }
     $0 ~ (ran "/review$") || $0 ~ ("^- " ts " spawned reviewer( [(][^)]*[)])?$") { r = 1 }
-    END { exit !(c && r) }' "$2" || return 1
+    END { exit !(c && r) }' "$2"; do
+    # A check run with a pipe after it leaves no Log line. Its record names the tree and the real exit, so it counts.
+    [ "$nc" = 1 ] || return 1
+    k=full; c="$(harness_cmd "$1" full)"; [ -n "$c" ] || { k=quick; c="$(harness_cmd "$1" quick)"; }
+    [ -n "$c" ] && [ -z "$(python3 "$HOOK_DIR/_records.py" miss "$1" "$k" "$c" 2>/dev/null || echo unread)" ] || return 1
+    nc=0
+  done
   GREEN_OPEN=""
   revf="$(dirname "$2")/REVIEW.md"
   [ "$nr" = 1 ] && [ -f "$revf" ] && GREEN_OPEN="$(grep -E '^- ([0-9]+)\. blocking · open · ' "$revf")"

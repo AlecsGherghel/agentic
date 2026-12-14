@@ -90,8 +90,8 @@ With no scope, review the branch diff against the merge base with the default br
 Write your findings and header lines by the rules in `output-styles/ste.md` in the agentic repo
 that this file is symlinked from. Code, paths, quotes and parsed lines keep their exact form.
 
-A hook reads your last message and writes the review record from it. Put the whole report in
-that one message. The record grammar without its title line. Write the header lines first, then
+A hook reads your last message, or your hand-back call when you have one, and writes the review
+record from it. Put the whole report in that one place. The record grammar without its title line. Write the header lines first, then
 one line per finding:
 
 ```
