@@ -204,6 +204,7 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
   called, a dependency that `deps` does not name, a comment-share jump, a debug line, an added
   skip in a test, fewer assertion lines in the changed tests (`waive: tests` lifts that one),
   a new ad-hoc `.md` doc outside `.docs/`, and a file outside the `scope` of the go.
+  The measures apply only to an open `/flow` task. A commit with no task gets none.
   An unknown task base asks you. `agentic stats` counts the `would_deny` and `deny` lines by reason.
 - `stop_check` runs `check.quick` the same way. With no trusted copy, put a command with pipes,
   a `cd` or an env prefix in a script.

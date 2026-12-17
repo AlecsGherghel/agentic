@@ -5,6 +5,23 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v5.0.0
+Removed. Each part went with its code, tests and docs:
+- The knowledge base, the `/kb-tend` skill and `agentic find --kb`. A project's `.agentic/kb/` folder stays on disk, and nothing reads it.
+- Level 4 and the gate mode `off`. A trusted `off` reads as `ask`, and `doctor` prints the fix.
+- The `/test` skill and the `investigator` agent. The next install removes their links.
+- The "Project config may be stale" notice and the `sources:` hashes in `harness.yml`.
+- The Stop nudges that only gave advice: duplicate, callers, growth, comments, docs, debug lines, scope and handoff. The Stop blocks for a failed check and an unknown stage stay.
+- `agentic lessons` and the lesson part of `agentic retro`.
+
+Changed:
+- At `review: enforce`, an open should-fix finding stops a commit. Fix it, or decline it with a reason in a re-review. Only the user's word declines a Blocking finding.
+- At `measures: enforce`, a task commit is refused for a new ad-hoc doc and for a file outside the scope of the go.
+- A re-review ends the round of a narrow review.
+- `doctor --projects` prints a `todo` when the gate command of a project runs no linter that the repo configures.
+- The suite has an area `shellcheck`, which runs the same line as CI.
+- The README names `agentic test --no-jq`.
+
 ## v4.3.0
 - The hook writes the push and PR actions of a `go` record from the trusted modes. `/flow` no longer writes a `go:` line in `TASK.md`. The first `go` record of a task decides.
 - The word `none` in the `risk` field of a task is no risk area, so a task with no risk can pass the gate.
