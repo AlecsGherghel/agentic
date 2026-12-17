@@ -30,7 +30,7 @@ in these words:
 3. Send approved work with no yes when the evidence is clean.
 4. Send any task work with no yes when the evidence is clean.
 
-- At level 3, the agent sends a push or a PR only when the brief that the user approved names it.
+- At level 3, the user's go on a `/flow` brief covers the push and the PR of that task. A hook records it.
 - At level 4, the agent sends a push or a PR of each `/flow` task.
 - At levels 3 and 4, one miss of the evidence gives the ask again. A merge and a message always ask.
 - Before level 3 or 4, tell the user each warning of that project from the table. A refused

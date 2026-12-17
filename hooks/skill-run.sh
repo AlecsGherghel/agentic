@@ -21,9 +21,12 @@ case "$TOOL" in Edit|Write|MultiEdit)
   if [ "$LAST" != "$STAGE" ]; then
     append "$F" "- $NOW $STAGE${HOOK_SESSION:+ (session $HOOK_SESSION)}"
     # The go freezes the terms here: a later edit of TASK.md changes no gate.
+    # The actions come from the trusted modes, because a go: line that the model types opens nothing.
     if [ "$STAGE" = implementing ]; then
-      python3 "$HOOK_DIR/_records.py" go "${F%/.docs/*}" "$(tfield key "$F")" "$HOOK_SESSION" "$(tfield branch "$F")" \
-        "$(tfield scope "$F")" "$(tfield deps "$F")" "$(tfield budget "$F")" "$(tfield waive "$F")" "$(tfield go "$F")" \
+      R="${F%/.docs/*}"; GO=""
+      for a in push pr; do [ "$(gate_mode "$R" "$a")" = task ] && GO="$GO${GO:+ }$a"; done
+      python3 "$HOOK_DIR/_records.py" go "$R" "$(tfield key "$F")" "$HOOK_SESSION" "$(tfield branch "$F")" \
+        "$(tfield scope "$F")" "$(tfield deps "$F")" "$(tfield budget "$F")" "$(tfield waive "$F")" "$GO" \
         "$(tfield risk "$F")" >/dev/null 2>&1 || fault "the go record was not written"
     fi
   elif [ -n "$HOOK_SESSION" ] && ! session_in_log "$F" "$HOOK_SESSION"; then

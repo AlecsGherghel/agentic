@@ -118,9 +118,8 @@ Read the reply:
 - Changes and no yes → apply them, print the brief again, and wait again.
 - A no → `stage: abandoned`.
 
-At the go, write `go: <actions>` into the frontmatter, with each action whose mode is `task`
-(`go: push pr`). Omit the line when no mode is `task`. Then set `stage: implementing` before
-any edit.
+At the go, set `stage: implementing` before any edit. In Claude, a hook then records each
+action whose mode is `task` in the trusted copy.
 
 ## 4. State
 
@@ -140,14 +139,12 @@ deps: <names>
 budget: <N>
 waive: <tests>
 risk: <areas>
-go: <actions>
 updated_at: <ISO>
 ---
 ## Log
 ```
 
-- The file holds plain values and no inline comments. `go:` holds action names, separated by
-  spaces.
+- The file holds plain values and no inline comments.
 - `scope`, `deps`, `budget`, `waive` and `risk` are the terms of the brief, each a line of words
   with spaces between them. Omit a key that has no value. A `scope` word is a path or a glob,
   and a word that ends in `/` is a folder. `budget` is a number of weighted lines.

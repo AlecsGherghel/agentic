@@ -1096,7 +1096,8 @@ T0="$(git -C "$GR" rev-parse HEAD)"; gstart t1; gstart t2
 gbind t1 "$GR" 'scope: src/ lib/*.py mid.py\ndeps: left-pad\nbudget: 50\nwaive: tests\nrisk: hooks ci\ngo: push pr\n'
 ck "the go writes one go record"          '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 1 ] && [ "$(grec t1 0 kind)" = go ]'
 ck "the go record holds the session, the branch and the base" '[ "$(grec t1 0 session)" = t1 ] && [ "$(grec t1 0 branch)" = main ] && [ "$(grec t1 0 base)" = "$T0" ]'
-ck "the go record holds the terms of the brief" '[ "$(grec t1 0 scope)" = "src/ lib/*.py mid.py" ] && [ "$(grec t1 0 deps)" = left-pad ] && [ "$(grec t1 0 budget)" = 50 ] && [ "$(grec t1 0 waive)" = tests ] && [ "$(grec t1 0 go)" = "push pr" ]'
+ck "the go record holds the terms of the brief" '[ "$(grec t1 0 scope)" = "src/ lib/*.py mid.py" ] && [ "$(grec t1 0 deps)" = left-pad ] && [ "$(grec t1 0 budget)" = 50 ] && [ "$(grec t1 0 waive)" = tests ]'
+ck "a go: line in TASK.md puts no action in the go record" '[ -z "$(grec t1 0 go)" ]'
 ck "the go record holds the declared risk areas" '[ "$(grec t1 0 risk)" = "hooks ci" ]'
 ck "the go record has a time"             'grec t1 0 ts | grep -Eq "^[0-9T:-]+Z$"'
 gedit t1 t1
@@ -2604,7 +2605,7 @@ gm_ev() { rm -f "$(gm_recs)"; local k GM_T; GM_T="$(python3 "$REPO_ROOT/hooks/_r
   for k in go check review; do
     case " ${GM_SKIP:-} " in *" $k "*) continue ;; esac
     case "$k" in
-      go) gm_rec "{\"kind\":\"go\",\"key\":\"g\",\"base\":\"$(git -C "$GM" rev-parse HEAD)\",\"scope\":\"${GM_SCOPE-*}\",\"go\":\"$(sed -n 's/^go: //p' "$GM/.docs/g/TASK.md")\",\"risk\":\"${GM_RISK:-}\"}" ;;
+      go) gm_rec "{\"kind\":\"go\",\"key\":\"g\",\"base\":\"$(git -C "$GM" rev-parse HEAD)\",\"scope\":\"${GM_SCOPE-*}\",\"go\":\"${GM_GO:-}\",\"risk\":\"${GM_RISK:-}\"}" ;;
       check) gm_rec '{"kind":"check","k":"full","tree":"@T","exit":0,"cmd_sha":"'"$(printf true | shasum -a 256 | cut -c1-8)"'","trusted":true,"ts":"2026-12-13T14:02:00Z"}' ;;
       review) gm_rec '{"kind":"review","tree":"@T","verdict":"Approve","blocking":0,"should_fix":0,"declined":0,"agent":"reviewer","model":"sonnet","from":"","re":0}' ;;
     esac
@@ -2614,8 +2615,9 @@ GSTUB="$SANDBOX/gates-stub"; mkdir -p "$GSTUB"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/notices"\n' "$GSTUB" > "$GSTUB/osascript"; chmod +x "$GSTUB/osascript"
 GNOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 GLOG="- $GNOW implementing (session gm)\n- $GNOW step 1/1 implement — done\n- $GNOW ran check.full\n- $GNOW spawned reviewer\n"
-GOALL='go: push pr comment\n'
-gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n%b---\n## Log\n%b' "$1" "$2" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; gm_ev; }
+GOALL='push pr comment'
+# The second argument is the actions of the go record.
+gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n---\n## Log\n%b' "$1" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; GM_GO="$2" gm_ev; }
 gout() { python3 -c 'import json, sys; print(json.dumps({"session_id": "gm", "cwd": sys.argv[1], "tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}))' \
   "$GM" "$1" "${2:-Bash}" | PATH="${HOOK_PATH:-$GSTUB:$PATH}" bash "$REPO_ROOT/hooks/${3:-guard-outbound.sh}"; }
 gdec() { local out; out="$(gout "$@")"
@@ -2632,9 +2634,27 @@ for m in ask task off; do
 done
 gm_cfg task task task
 gm_task committed ''
-ck "task with no go: line asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
-gm_task committed 'go: pr comment\n'
-ck "task with a go: line that does not name the action asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+ck "task with a go record that names no action asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_task committed 'pr comment'
+ck "task with a go record that does not name the action asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+# The hook writes the go record at the stage implementing, with the actions of the trusted modes. $1 is one more frontmatter line.
+gm_edit() { printf '{"session_id":"gm","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$GM" "$GM/.docs/g/TASK.md" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
+gm_fm() { awk -v l="$1" '{ print } /^branch:/ { print l }' "$GM/.docs/g/TASK.md" > "$GM/t.tmp" && mv "$GM/t.tmp" "$GM/.docs/g/TASK.md"; }
+gm_go() { GM_SKIP=go gm_task implementing '' ''; gm_fm 'scope: *'; [ -z "${1:-}" ] || gm_fm "$1"; gm_edit; }
+gm_goval() { python3 -c 'import json, sys; print([r for r in map(json.loads, open(sys.argv[1])) if r["kind"] == "go"][int(sys.argv[2])].get("go", "MISSING"))' "$(gm_recs)" "${1:-0}"; }
+gm_commit() { awk '{ sub(/^stage: implementing$/, "stage: committed"); print }' "$GM/.docs/g/TASK.md" > "$GM/t.tmp" && mv "$GM/t.tmp" "$GM/.docs/g/TASK.md" && printf '%b' "$GLOG" >> "$GM/.docs/g/TASK.md"; }
+gm_cfg task task task; gm_go
+ck "with push: task and no go: line, the go record names push" '[ "$(gm_goval)" = "push pr" ]'
+gm_commit
+ck "the gate passes a clean push for the go record of the hook" '[ "$(gdec "$(gcmd push)")" = allow ]'
+gm_cfg ask ask ask; gm_go
+ck "with push: ask the go record names no action" '[ -z "$(gm_goval)" ]'
+gm_cfg ask task task; gm_go
+ck "each action takes its own trusted mode" '[ "$(gm_goval)" = pr ]'
+gm_cfg ask ask ask; gm_go 'go: push pr'
+ck "a go: line in TASK.md under a trusted ask names no action" '[ -z "$(gm_goval)" ]'
+gm_cfg task task task; printf -- '- %s planned\n' "$GNOW" >> "$GM/.docs/g/TASK.md"; gm_edit; gm_commit
+ck "the first go record decides: a later change of the mode opens nothing" '[ "$(gm_goval 1)" = "push pr" ] && [ "$(gdec "$(gcmd push)")" = ask ]'
 gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
 ck "a pass appends the gate Log line" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode task: origin feat/g [0-9a-f]{7}, tree [0-9a-f]{7}$" "$GM/.docs/g/TASK.md"'
 gm_cfg ask ask ask; gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
@@ -2666,7 +2686,7 @@ printf -- '- 1. blocking · open · `a.js:1` — x\n' > "$GM/.docs/g/REVIEW.md"
 ck "the shared evidence check still denies the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = deny ]'
 rm -f "$GM/.docs/g/REVIEW.md"
 ck "the shared evidence check still allows the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = none ]'
-gm_every() { for m in ask task off; do gm_cfg "$m" "$m" "$m"; gm_task committed 'go: push pr comment merge\n'
+gm_every() { for m in ask task off; do gm_cfg "$m" "$m" "$m"; gm_task committed 'push pr comment merge'
   [ "$(gdec "$@")" = ask ] || return 1; done; }
 ck "gh pr merge asks in every mode" 'gm_every "gh pr merge 1 --squash"'
 ck "an MCP send tool asks in every mode" 'gm_every "" mcp__claude_ai_Slack__slack_send_message'
@@ -2863,7 +2883,7 @@ ck "an ask writes no gate record and no Log line" '[ "$(grep -c . "$(gm_recs)")"
 rm -f "$GM/new.py"
 GM_SKIP=go gm_task committed "$GOALL"
 ck "a task with no go record asks" 'egask "Evidence gate: task g has no go record"'
-gm_cfg task task task; gm_task committed 'go: push\n'; sed -i.bak 's/^go: push$/go: push pr/' "$GM/.docs/g/TASK.md"
+gm_cfg task task task; gm_task committed push; awk '{ print } /^branch:/ { print "go: push pr" }' "$GM/.docs/g/TASK.md" > "$GM/t.tmp" && mv "$GM/t.tmp" "$GM/.docs/g/TASK.md"
 ck "mode task reads the go record, not TASK.md" 'egask "Evidence gate: the go of task g does not name pr" pr && [ "$(gdec "$(gcmd push)")" = allow ]'
 gm_cfg off off off
 egmiss() { egask "Evidence gate miss — $1 (1 of 6), task g. $1: $2"; }
@@ -3341,7 +3361,7 @@ ck "a command of a shared copy with ; is still refused" '[ "$rc" = 2 ] && [ "$(c
 rm "$CRT.shared"; S0="$SECONDS"
 out="$(python3 "$REPO_ROOT/hooks/_records.py" check "$CR" full "cd sub && sleep 9 | cat" 1 test 1)"; rc=$?
 ck "a trusted shell past the timeout stops with its children" '[ "$rc" = 124 ] && [ $((SECONDS - S0)) -lt 5 ] && [[ "$out" == *"timed out after 1 seconds"* ]]'
-S0="$SECONDS"; python3 "$REPO_ROOT/hooks/_records.py" check "$CR" full "cd sub && python3 -c 'import os, time; os.setsid(); time.sleep(20)' crdetach" 1 test 1 >/dev/null; rc=$?
+S0="$SECONDS"; python3 "$REPO_ROOT/hooks/_records.py" check "$CR" full "cd sub && python3 -c 'import os, time; os.fork() or os.setsid(); time.sleep(20)' crdetach" 1 test 1 >/dev/null; rc=$?
 pkill -f crdetach
 ck "a child in its own session that holds the pipe does not hang the runner" '[ "$rc" = 124 ] && [ $((SECONDS - S0)) -lt 10 ]'
 echo 0 > "$SANDBOX/cr-exit"; git -C "$CR" worktree add -q -b crwt "$SANDBOX/crwt" 2>/dev/null; printf 'check:\n  full: pwd -P > %s\n' "$SANDBOX/cr-pwd" > "$CRT"
