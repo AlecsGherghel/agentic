@@ -135,7 +135,7 @@ same rules, and each outbound action waits for the report.
 | Job | Skills |
 |---|---|
 | Drive a change | `flow`, `workon`, `implement` |
-| Prove it | `check`, `test`, `review` |
+| Prove it | `check`, `review` |
 | Send it | `commit`, `sync-branch`, `create-pr`, `watch` |
 | Keep the context | `init-context`, `harness`, `handoff` |
 

@@ -53,8 +53,7 @@ Do the tasks in order. For each task:
 
 ## 4. Verify
 
-Run `/check`. Add tests with `/test` where the track's definition of done asks
-for them. Also add tests for new logic with a branch, loop, parser, money or
+Run `/check`. Add the tests that the track's definition of done asks for. Also add tests for new logic with a branch, loop, parser, money or
 security. Never mark a task complete on a check that you did not run.
 
 Then spawn the `reviewer` subagent on the track's diff. Give it the prompt

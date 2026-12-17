@@ -21,7 +21,6 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 | [`/watch`](#watch) | Watch open PRs, fix red CI, triage review comments | `/watch [all \| PR number/URL]` |
 | [`/handoff`](#handoff) | Write a handoff note so the next session resumes here | `/handoff` |
 | [`/check`](#check) | Run the project's checks, fix what fails, report honestly | `/check` |
-| [`/test`](#test) | Add tests covering the current diff | `/test` |
 | [`/implement`](#implement) | Execute one track of a `/workon` plan | `/implement [track]` |
 | [`/review`](#review) | Read-only review of a PR or branch, or an audit of a path | `/review [PR\|repo\|path]` |
 | [`/commit`](#commit) | One clean commit per the repo's conventions | `/commit [--wip] [summary]` |
@@ -202,14 +201,10 @@ nothing could run. Ends with a growth line from `bin/agentic growth`, or
 plus half the test lines; with neither command it falls back to a plain line
 count. Warns past `budget.lines` when the repo sets one.
 
-## test
-Reads two or three nearby test files first, then writes tests that match the
-project's conventions, and runs only what it wrote.
-
 ## implement
 The other half of `/workon`. Reads one `HANDOVER_<TRACK>.md`, does the work,
-runs `/check`, `/test` where needed and the `reviewer` subagent, appends to the
-status log, and sets the track's status. Edits only its own track's file.
+runs `/check`, adds the tests the track needs, runs the `reviewer` subagent,
+appends to the status log, and sets the track's status. Edits only its own track's file.
 **Flow mode**, used by the `implementer` agent under `/flow`: edits and writes
 tests only inside the handover's `files:`, runs `test.one`, `check.quick` and
 `check.full` on its own work, runs no review (`/flow` checks and reviews
