@@ -7,4 +7,6 @@ ROOT="$(repo_root)"; [ -n "$ROOT" ] || { echo "agentic check: not in a git repo"
 CMD="$(harness_cmd "$ROOT" "$K")"
 [ -n "$CMD" ] || { echo "agentic check: no check.$K in $(harness_file "$ROOT")" >&2; exit 2; }
 TRUSTED=0; [ -n "$(trusted_harness "$ROOT")" ] && TRUSTED=1
+[ "$TRUSTED" = 1 ] || [ "$(python3 "$HERE/hooks/_records.py" refuse "$CMD" 2>/dev/null)" != refused ] \
+  || fault "the check runner refused the check command of an untrusted harness.yml"
 exec python3 "$HERE/hooks/_records.py" check "$ROOT" "$K" "$CMD" "$TRUSTED" agentic

@@ -53,6 +53,7 @@ case "$EVENT" in SubagentStart|SubagentStop)
   else
     LINE="$(printf '%s' "$HOOK_INPUT" | python3 "$HOOK_DIR/_records.py" review "$ROOT" "$(sed -n "s/^$AID //p" "$REV" 2>/dev/null | tail -1)" 2>/dev/null)" || fault "the review record was not written"
     [ -z "$LINE" ] || append "$TARGET" "- $NOW $LINE"
+    case "$LINE" in "no review record"*) fault "a review ended with no review record" ;; esac
   fi
   exit 0 ;;
 esac

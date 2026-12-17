@@ -13,7 +13,13 @@ case "${1:-help}" in
   build)     node "$REPO_ROOT/lib/build.mjs" ;;
   install)   bash "$REPO_ROOT/install.sh" "${@:2}" ;;
   uninstall) bash "$REPO_ROOT/install.sh" --uninstall "${@:2}" ;;
-  doctor)    bash "$REPO_ROOT/install.sh" --doctor "${@:2}" ;;
+  doctor)    # The links point at the live checkout, so a doctor of another checkout compares the wrong paths.
+             live="$(cat "$HOME/.agentic/repo" 2>/dev/null)" || live=""
+             if [ -n "$live" ] && [ -f "$live/bin/agentic" ] && [ "$(cd -P "$live" && pwd)" != "$REPO_ROOT" ]; then
+               echo "agentic doctor: $REPO_ROOT is not the live install, so this runs $live/bin/agentic doctor"
+               exec bash "$live/bin/agentic" doctor "${@:2}"
+             fi
+             bash "$REPO_ROOT/install.sh" --doctor "${@:2}" ;;
   test)      if [ "${2:-}" = --no-jq ]; then
                # As CI does: jq leaves PATH, and SMOKE_JQ keeps it for the checks that need jq without python3.
                shift; SMOKE_JQ="${SMOKE_JQ:-$(type -P jq || true)}"; export SMOKE_JQ
@@ -94,7 +100,8 @@ usage: agentic <command>
 
   install              link skills, hooks and context into every tool
   uninstall [--purge]  take back exactly what install added
-  doctor [--projects]  verify the install, and optionally every project
+  doctor [--projects]  verify the install, and optionally every project; from a checkout
+                       that is not live, it runs the doctor of the live one
   build                lint the skills and regenerate Gemini artifacts
   test [--no-jq] [<area>|--list]
                        run the sandbox smoke suite, or one area of it; --list prints the areas; --no-jq hides jq as CI does
@@ -121,12 +128,14 @@ usage: agentic <command>
   find <query>         search indexed sessions; prints the command that resumes each one
   find --kb <query>    search the facts in every project kb (and parent kb) in the index
   stats [--since <date>] [--project <substr>]
-                       model, token, tool, skill, Stop hook and cost counts per project
+                       model, token, tool, skill, Stop hook and cost counts per project,
+                       and the pushes and PRs that the evidence gate passed with no yes
   corrections [--since <date>] [--project <substr>]
                        group the corrections users typed, by count and project count
   history <key|PR URL|task> list the sessions and PRs for a ticket, PR or /flow task, with token and cost totals
   status [--all] [--project <substr>]
                        open /flow tasks of each registered project: stage, age, cost and what each waits for;
+                       a task whose branch is in the default branch counts as merged;
                        then the sessions of the last 24 hours with no task
   faults [--since <date>] [--project <substr>]
                        hook failures in sessions, faults that a hook logged, asks because a hook could

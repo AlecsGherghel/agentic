@@ -874,6 +874,15 @@ HOME="$H2" node "$REPO_ROOT/lib/settings.mjs" merge "$H2/.claude/settings.json" 
 inst; inst
 ck "user attribution is kept"             'grep -q "\"commit\": \"x\"" "$H2/.claude/settings.json"'
 ck "entries from a moved repo are gone"   '! grep -q "old agentic" "$H2/.claude/settings.json"'
+H5="$SANDBOX/home5"; UH="$H5/mine/hooks/on-stop.sh"; mkdir -p "${UH%/*}" "$H5/.claude"; : > "$UH"
+UCMDS=("'$UH'" "$UH" "bash $UH" "bash '$UH'" "'$UH' --quiet" "$UH --quiet")
+python3 -c 'import json, sys; json.dump({"theme": "light", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": c} for c in sys.argv[2:]]}]}}, open(sys.argv[1], "w"))' "$H5/.claude/settings.json" "${UCMDS[@]}"
+uhooks() { python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); c = [h["command"] for g in s.get("hooks", {}).get("Stop", []) for h in g["hooks"]]; sys.exit(not (s.get("theme") == "light" and all(x in c for x in sys.argv[2:])))' "$H5/.claude/settings.json" "${UCMDS[@]}"; }
+HOME="$H5" node "$REPO_ROOT/lib/settings.mjs" merge "$H5/.claude/settings.json" "$SANDBOX/old agentic" >/dev/null
+HOME="$H5" node "$REPO_ROOT/lib/settings.mjs" merge "$H5/.claude/settings.json" "$REPO_ROOT" >/dev/null
+ck "a user's own hook named like ours stays, quoted, unquoted, with an interpreter or arguments" 'uhooks && ! grep -q "old agentic" "$H5/.claude/settings.json"'
+HOME="$H5" node "$REPO_ROOT/lib/settings.mjs" remove "$H5/.claude/settings.json" "$REPO_ROOT" >/dev/null
+ck "the remove keeps the user's own hooks and keys" 'uhooks && ! grep -qF "$REPO_ROOT/hooks/" "$H5/.claude/settings.json"'
 ck "hook commands are quoted"             'grep -q "\"command\": \"'"'"'" "$H2/.claude/settings.json"'
 ck "CLAUDE.md symlink survives reinstall" '[ -L "$H2/.claude/CLAUDE.md" ]'
 ck "exactly one import block"             '[ "$(grep -c "# >>> agentic >>>" "$H2/dotfiles.md")" = 1 ]'
@@ -2101,6 +2110,15 @@ printf '%s\n' '{"ts":"2026-11-27T10:00:00Z","hook":"guard-outbound","project":"a
   '{"ts":"2026-11-27T11:00:00Z","hook":"guard-outbound","project":"alpha","ask":"Evidence gate miss — Scope (1 of 6), task b. Scope: outside the scope: y.py.","gate":"miss-scope"}' >> "$SM/.agentic/skill-runs.jsonl"
 OUT="$(smx stats)"
 ck "stats counts the gate asks by their tag, not by the text" 'grep -Eq "^guard-outbound: evidence gate miss-scope +2$" <<<"$OUT" && ! grep -q "task a. Scope" <<<"$OUT"'
+GP="Pushes and PRs that the evidence gate passed with no yes"
+ck "stats says that the gate passed nothing when no gate record exists" 'grep -qx "$GP: none" <<<"$OUT"'
+mkdir -p "$SM/.agentic/records"
+for i in 01 02 03 04 05 06 07 08 09 10 11; do printf '{"kind":"gate","action":"push","branch":"b%s","ts":"2026-11-%sT10:00:00Z"}\n' "$i" "$i"; done > "$SM/.agentic/records/%tmp%alpha.jsonl"
+printf '{"kind":"check","exit":0}\n{"kind":"gate","action":"pr","branch":"g1","ts":"2026-11-25T10:00:00Z"}\n' > "$SM/.agentic/records/%tmp%gamma.jsonl"
+OUT="$(smx stats)"
+ck "stats counts the gate passes and lists the last 10, the newest first" 'grep -qx "$GP: 12" <<<"$OUT" && grep -A2 "^$GP" <<<"$OUT" | sed -n 3p | grep -Eq "^2026-11-25T10:00:00Z +gamma +pr +g1$" && grep -Eq " alpha +push +b03$" <<<"$OUT" && ! grep -Eq " alpha +push +b02$" <<<"$OUT"'
+OUT="$(smx stats --since 2026-11-22 --project gam)"; OUT2="$(smx stats --project alp)"
+ck "stats --since and --project filter the gate passes" 'grep -qx "$GP: 1" <<<"$OUT" && grep -qx "$GP: 11" <<<"$OUT2"'
 
 echo "== session corrections"
 SC="$SANDBOX/ss-corr"; CA_ID=eeee5555-0000-4000-8000-000000000005; CB_ID=ffff6666-0000-4000-8000-000000000006
@@ -2293,6 +2311,17 @@ ck "status with an unknown option prints the usage and exits 1" '[ $RC = 1 ] && 
 python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE schema_version SET version = 6"); c.commit()' "$ST/.agentic/sessions.db"
 OUT="$(stx status)"; RC=$?
 ck "status with an index of the schema before prints the tasks with no cost" '[ $RC = 0 ] && grep -Eq "^p1 +T-2 +implementing +[0-9]+m +- +the work$" <<<"$OUT"'
+P3="$ST/work/p3"; git init -q -b main "$P3"; gc3() { git -C "$P3" add -A && git -C "$P3" -c user.email=t@t -c user.name=t commit -qm "$1"; }
+printf 'a\n' > "$P3/a.txt"; gc3 init
+git -C "$P3" switch -qc squashed; printf '1\n' > "$P3/s1.txt"; gc3 s1; printf '2\n' > "$P3/s2.txt"; gc3 s2
+git -C "$P3" switch -qc open main; printf 'o\n' > "$P3/o.txt"; gc3 o
+git -C "$P3" switch -qc fresh main; git -C "$P3" switch -q main; git -C "$P3" merge -q --squash squashed; gc3 squash
+p3task() { mkdir -p "$P3/.docs/$1"; printf -- '---\nkey: %s\ntier: standard\nstage: %s\nbranch: %s\npr: null\nupdated_at: %s\n---\n## Log\n' "$1" "$2" "$3" "$NOW" > "$P3/.docs/$1/TASK.md"; }
+p3task V-1 in-pr squashed; p3task V-2 in-pr open; p3task V-3 implementing fresh; p3task V-4 committed fresh
+printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"},{"root":"%s"},{"root":"%s"}]}\n' "$ST/work/p1" "$ST/work/p2" "$ST/work/gone" "$P3" > "$ST/.agentic/projects.json"
+OUT="$(stx status --project work/p3)"
+ck "status hides a task whose branch is in the default branch, by a squash or a fast-forward" '! stin "$OUT" V-1 && ! stin "$OUT" V-4'
+ck "status keeps a task with a commit outside the default branch, and an empty branch before the commit" 'grep -Eq "^p3 +V-2 +in-pr " <<<"$OUT" && grep -Eq "^p3 +V-3 +implementing " <<<"$OUT"'
 echo "== faults"
 OUT="$(stx faults)"; RC=$?
 ck "faults lists a missing root and no other fault" '[ $RC = 0 ] && grep -Eq "^$ST/work/gone +the root is missing$" <<<"$OUT" && ! stin "$OUT" "Hook failures" && ! stin "$OUT" "harness.yml"'
@@ -2590,6 +2619,7 @@ printf 'x\n' > "$HQ/a.txt"; ( cd "$HQ" && git add -A && git -c user.email=t@t -c
 printf 'stop_check: true\ncheck:\n  quick: true; touch %s\n' "$SANDBOX/hq-touched" > "$HQ/.agentic/harness.yml"
 tstart hq1 "$HQ" >/dev/null; stop_out="$(tstop hq1 "$HQ")"
 ck "a check.quick with a shell operator does not run" '[ ! -e "$SANDBOX/hq-touched" ] && [[ "$stop_out" == *"no shell operators"* ]]'
+ck "a refused check.quick at the stop gives a fault line" 'grep "\"hook\":\"on-stop\"" "$SANDBOX/.agentic/skill-runs.jsonl" | tail -1 | grep -q "\"fault\":\"the check runner refused the check command of an untrusted harness.yml\"}$"'
 printf 'stop_check: true\ncheck:\n  quick: sleep 5\nprotected:\n  - a.txt\n' > "$HQ/.agentic/harness.yml"
 tstart hq2 "$HQ" >/dev/null; stop_out="$(TO=1 tstop hq2 "$HQ")"
 printf 'stop_check: true\ncheck:\n  quick: cd sub && sh q.sh\n' > "$HQ/.agentic/harness.yml"
@@ -3129,6 +3159,8 @@ ck "CLI link points at the release"       '[ "$(readlink "$AGENTIC_BIN_DIR/agent
 doc="$("$AGENTIC_BIN_DIR/agentic" doctor 2>&1)"
 ck "version and doctor print v0.1.0"      '[ "$(bash "$A" version)" = v0.1.0 ] && grep -q "^Version: v0.1.0$" <<<"$doc"'
 ck "doctor says the release folder matches its tag" 'grep -qF "ok   $REL matches its release tag" <<<"$doc"'
+doc="$(bash "$A" doctor 2>&1)"; rc=$?
+ck "a doctor of a checkout that is not live runs the live one and says so" '[ "$rc" = 0 ] && [[ "$(head -1 <<<"$doc")" == "agentic doctor: "*" is not the live install, so this runs $REL/bin/agentic doctor" ]] && grep -qF "ok   $REL matches its release tag" <<<"$doc"'
 echo hand >> "$REL/skills/review/smoke-marker.txt"
 doc="$("$AGENTIC_BIN_DIR/agentic" doctor 2>&1)"; rc=$?
 ck "doctor flags a hand change in the release folder" '[ "$rc" = 1 ] && grep -qF "MISS $REL has 1 changed file(s)" <<<"$doc" && grep -q "agentic rollback" <<<"$doc" && [ "$(bash "$A" version)" = "v0.1.0 (changed)" ]'
@@ -3171,6 +3203,7 @@ ck "install --dev links the copy"         '[ "$(readlink "$SANDBOX/.claude/skill
 echo hand >> "$REL/skills/review/smoke-marker.txt"
 doc="$("$AGENTIC_BIN_DIR/agentic" doctor 2>&1)"
 ck "a --dev doctor has no release folder line" '[[ "$doc" == *"Version: dev ("* && "$doc" != *"$REL has"* && "$doc" != *"$REL matches"* ]]'
+ck "a doctor of the --dev checkout runs that checkout" '[[ "$doc" != *"is not the live install"* ]]'
 git -C "$REL" checkout -q -- .
 # Last: the purge removes the sandbox install.
 bash "$REL/install.sh" > "$SANDBOX/rel-back.log" 2>&1
@@ -3317,6 +3350,7 @@ ck "a run that changes the tree writes no record" '[ "$(crn)" = 2 ] && [[ "$out"
 rm -f "$CR/grow.txt"
 crh 'check:\n  full: sh full.sh; true\n'; out="$(crrun full)"; rc=$?
 ck "a masked check command does not run and writes no record" '[ "$rc" = 2 ] && [ "$(crn)" = 2 ] && [[ "$out" == *"shell operator"* ]]'
+ck "a refused check command gives a fault line that agentic faults lists" 'tail -1 "$SANDBOX/.agentic/skill-runs.jsonl" | grep -q "\"hook\":\"check\",.*\"fault\":\"the check runner refused the check command of an untrusted harness.yml\"}$" && bash "$REPO_ROOT/bin/agentic" faults | grep -Eq "^check: the check runner refused the check command of an untrusted harness.yml +[0-9]+$"'
 mkdir -p "$CR/sub"; crh 'check:\n  full: cd sub && sh ../full.sh\n'; out="$(crrun full)"; rc=$?
 ck "a check command with a cd does not run" '[ "$rc" = 2 ] && [ "$(crn)" = 2 ] && [[ "$out" == *"a cd or an env prefix"* ]]'
 crh 'check:\n  full: CI=1 sh full.sh\n'; crrun full >/dev/null; rc=$?
@@ -3561,6 +3595,7 @@ rm "$RV/b.js"; N0="$(rvn)"
 
 rvreply "branch diff vs main: 1 files +1 −0" ""; rvrun a6
 ck "a reply with no Verdict line gives no record" '[ "$(rvn)" = "$N0" ] && rvlog | grep -q "no review record .* the reply has no Verdict: line$"'
+ck "a review with no record gives a fault line" 'tail -1 "$SANDBOX/.agentic/skill-runs.jsonl" | grep -q "\"hook\":\"skill-run\",.*\"fault\":\"a review ended with no review record\"}$"'
 rvreply "branch diff vs main: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"
 rvev SubagentStart a7; printf 'w\n' >> "$RV/a.js"; rvev SubagentStop a7
 ck "an edit in the review gives no record" '[ "$(rvn)" = "$N0" ] && rvlog | grep -q "no review record .* the tree changed in the review"'

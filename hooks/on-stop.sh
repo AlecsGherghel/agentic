@@ -57,7 +57,7 @@ elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space
     case "$QT:$QUICK" in
       ?:) ;;
       0:*[\;\|\<\>\$\`]*)
-        bseen quick_refused || { bset quick_refused 1
+        bseen quick_refused || { bset quick_refused 1; fault "the check runner refused the check command of an untrusted harness.yml"
           NOTICE="stop_check with no trusted copy needs a command with no shell operators; run agentic trust, or put it in a script"; } ;;
       *)
         QOUT="$(run_quick "$QUICK" 2>&1)"; QRC=$?
@@ -65,7 +65,7 @@ elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space
         # The runner refused the command. Only the user can change it, so this is a notice and not a block.
         if [ "$QRC" = 2 ] && [[ "$QOUT" == *"Put the command in a script."* ]]; then
           QRC=0; QOUT=""
-          bseen quick_refused || { bset quick_refused 1
+          bseen quick_refused || { bset quick_refused 1; fault "the check runner refused the check command of an untrusted harness.yml"
             NOTICE="stop_check with no trusted copy needs a command with no shell operators; run agentic trust, or put it in a script"; }
         fi ;;
     esac
