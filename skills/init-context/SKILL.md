@@ -1,8 +1,8 @@
 ---
 name: init-context
-description: Write this repo's agent context and command config into .agentic/ — verified build/test/lint commands, a sourced description of the project, and staleness hashes — without adding a single tracked file. Use when onboarding a repo to agentic tools, when commands or structure changed, or when the user asks to (re)generate project context.
+description: Write this repo's agent context and command config into .agentic/ — verified build/test/lint commands and a sourced description of the project — without adding a single tracked file. Use when onboarding a repo to agentic tools, when commands or structure changed, or when the user asks to (re)generate project context.
 argument-hint: "[--refresh] [--share]"
-allowed-tools: Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Bash(ls:*), Bash(cat:*), Bash(shasum:*), Read, Glob, Grep, Write, Edit, AskUserQuestion
+allowed-tools: Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Bash(ls:*), Bash(cat:*), Read, Glob, Grep, Write, Edit, AskUserQuestion
 ---
 
 # init-context
@@ -85,8 +85,6 @@ budget:
 #   models: { reviewer_high: opus }   # optional, by role: implementer, implementer_high, reviewer, reviewer_high, scout; without it /flow selects
 #   stages: [implement, check, review, commit, sync, pr, ci, comments, merge]
 #   # a project skill runs in place: - { skill: deploy-preview }
-sources:                   # staleness detection — file: sha256 of first 4096 bytes
-  package.json: <hash>
 review: .agentic/review.md # optional, project invariants for /review
 ```
 
@@ -149,8 +147,7 @@ Codex picks the same file up through the global user-level instruction to read
 
 With `--refresh`, or when the files already exist: show a section-by-section
 diff — added, changed, dropped, one line each — and confirm before writing.
-Never silently drop a hand-written section. Recompute the `sources` hashes so
-staleness detection stays accurate.
+Never silently drop a hand-written section.
 
 ## 7. `--share` mode
 
@@ -167,5 +164,4 @@ anything left `~`, and the exclude lines added. Confirm in one sentence that
 ## Notes
 - Accuracy over completeness. A short file with correct commands beats a long
   one with plausible ones.
-- The session-start hook reads these files. Stale hashes surface as a warning,
-  so re-run this skill when the build system changes.
+- Re-run this skill when the build system changes.

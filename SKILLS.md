@@ -154,8 +154,6 @@ Write the repo's agent context into `.agentic/`, without adding a tracked file.
   is dropped or marked `# unverified`.
 - Mines `git log`, `CONTRIBUTING.md` and PR templates for the repo's commit
   format and PR process, recorded in the Conventions section.
-- Records `sources:` hashes; the session-start hook flags the config as stale
-  when one of those files changes.
 - `--refresh` shows an added/changed/dropped diff before writing. `--share`
   writes a tracked `AGENTS.md` instead, only on explicit request.
 
