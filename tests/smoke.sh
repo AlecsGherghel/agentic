@@ -3669,12 +3669,20 @@ ck "a Scope commit with no tree gives no record" '[ "$(rvn)" = "$N2" ] && rvlog 
 printf 's\n' >> "$RV/a.js"
 rvreply "branch diff vs main: 1 files +2 −0" "Approve with comments — blocking 0 · should-fix 2 · nits 1 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · open · `a.js:1` — x\n- 2. should-fix · open · `a.js:2` — y\n- 3. nit · open · `a.js:3` — n\n'; rvrun s1
 out="$(rvgit)"
-ck "in enforce an open should-fix denies the commit, and the deny names the count" '[[ "$out" == *"$DENYD"* && "$out" == *"is not clean: Approve with comments, blocking 0, open should-fix 2."* && "$out" == *"or decline it with a reason"* ]]'
+ck "in enforce an open should-fix denies the commit, and the deny names the count" '[[ "$out" == *"$DENYD"* && "$out" == *"is not clean: Approve with comments, blocking 0, open should-fix 2."* && "$out" == *"or decline a should-fix with a reason"* && "$out" == *"only on the user'"'"'s word"* ]]'
 rvmode observe; rvtask "- $NOW spawned reviewer (opus)\n"; JN="$(jlines)"
 ck "in observe an open should-fix passes, as before" '[ -z "$(rvgit)" ] && [ "$(jlines)" = "$JN" ]'
 rvmode enforce
 rvreply "re-review of round 1: focus a.js" "Approve with comments — blocking 0 · should-fix 0 · nits 1 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · declined · `a.js:1` — x (declined: y)\n- 2. should-fix · declined · `a.js:2` — y (declined: z)\n- 3. nit · open · `a.js:3` — n\n'; rvrun s2
 ck "a re-review that declines both should-fix findings passes, and an open nit never blocks" '[ "$(rvlast declined)" = 2 ] && [ "$(rvlast should_fix)" = 0 ] && [ -z "$(rvgit)" ]'
+rvmode observe; printf 'u\n' >> "$RV/a.js"; NT1="$(rvtree)"
+rvreply "branch diff vs main: 1 files +3 −0" "Approve with comments — blocking 0 · should-fix 2 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · open · `a.js:1` — x\n- 2. should-fix · open · `a.js:2` — y\n'; rvrun n1
+printf 'v\n' >> "$RV/a.js"
+rvreply "narrow review from tree $NT1: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun n2
+rvmode enforce; out="$(rvgit)"
+ck "in enforce a narrow review from a tree with open should-fix denies" '[ "$(rvlast from)" = "$NT1" ] && [[ "$out" == *"$DENYD"* && "$out" == *"its from tree has no clean record"* ]]'
+rvreply "re-review of round 1: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · declined · `a.js:1` — x (declined: y)\n- 2. should-fix · resolved · `a.js:2` — y\n'; rvrun n3
+ck "a re-review after the narrow review ends its round and passes the commit" '[ "$(rvlast re)" = 1 ] && [ -z "$(rvgit)" ]'
 ( cd "$RV" && git checkout -q -- a.js )
 area measures
 echo "== measures at the commit gate"
@@ -3849,8 +3857,8 @@ ck "enforce with no check.full gives a warning" '[[ "$(cfg docs-site level=2)" =
 ck "a matched pair of quotes still comes off" '[ "$(cfcmd "$CF3" quick)" = "npm run lint" ] && grep -qF "Bash(npm run lint)" "$CF3/.claude/settings.local.json" && [[ "$(cfrow docs-site)" == "docs-site 1 ask ask ask observe observe observe ok none "* ]]'
 printf '[tool.ruff]\nline-length = 100\n' > "$CF2/pyproject.toml"; : > "$CF2/.shellcheckrc"; : > "$CF3/eslint.config.js"
 out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
-ck "doctor flags a gate command that runs none of the linters the repo configures" '[[ "$out" == *"todo      check"*"the gate command runs no shellcheck, ruff, and the repo configures it — run /init-context --refresh, then agentic trust"* ]]'
-ck "a lint command in the gate command gives no linter todo" '[ "$(grep -c "the gate command runs no" <<<"$out")" = 1 ]'
+ck "doctor flags a gate command that runs none of the linters the repo configures" '[[ "$out" == *"todo      check"*"the gate command runs no shellcheck, ruff, and the repo configures it — run /init-context --refresh, then agentic trust; ignore this when a wrapper in the command runs it"* ]]'
+ck "a lint command in the gate command gives no linter todo" '[ "$(grep -c "the gate command runs no" <<<"$out")" = 1 ] && ! grep "the gate command runs no" <<<"$out" | grep -q eslint && ! awk "/^docs-site /{p=1;next} /^[^ ]/{p=0} p" <<<"$out" | grep -q "the gate command runs no"'
 rm "$CF2/pyproject.toml" "$CF2/.shellcheckrc" "$CF3/eslint.config.js"
 mkdir -p "$SANDBOX/cf-nested/.agentic"; printf "schema: 1\ncheck:\n  quick: \"'npm run lint'\"\n" > "$SANDBOX/cf-nested/.agentic/harness.yml"
 ck "only one pair of quotes comes off" '[ "$(cfcmd "$SANDBOX/cf-nested" quick)" = "'"'"'npm run lint'"'"'" ]'
@@ -3866,6 +3874,7 @@ ck "the harness skill never runs trust and offers the four levels" 'grep -qF "Ne
 area shellcheck
 echo "== shellcheck, the line that CI runs"
 if type -P shellcheck >/dev/null; then
+  echo "  shellcheck $(shellcheck --version | sed -n 's/^version: //p')"
   ck "shellcheck -S warning passes on the shell sources" '(cd "$REPO_ROOT" && shellcheck -S warning hooks/*.sh install.sh bin/agentic lib/*.sh)'
 else
   echo "  skip  shellcheck is not on PATH"

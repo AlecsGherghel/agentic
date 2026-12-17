@@ -182,7 +182,8 @@ def review(root, start, payload):
 # narrow review carry the older findings, so the group starts at the first record of the newest such round.
 # shortcut: an area reviewer counts for the whole tree, upgrade when records hold a path list
 def review_group(g):
-    rnd = [r.get("re") or bool(r.get("from")) for r in g]
+    # A narrow record is -1, so it equals no re number and a re-review after it starts a new round.
+    rnd = [r.get("re") or (-1 if r.get("from") else 0) for r in g]
     i = max((n for n, v in enumerate(rnd) if v), default=0)
     while i and rnd[i - 1] == rnd[i]:
         i -= 1
@@ -215,9 +216,8 @@ def review_miss(root, strict=False):
         return (f"The review record of this tree ({t[:7]}) is not clean: {last.get('verdict')}, blocking {last.get('blocking')}"
                 + (f", open should-fix {sf}" if sf else "")
                 + (", and its from tree has no clean record" if last.get("from") and not clean(last["from"], (t,)) else "")
-                + (". Fix each open Blocking and should-fix finding, or decline it with a reason in the prompt of a re-review."
-                   " Then spawn the reviewer for that re-review." if strict else
-                   ". Fix or decline each open Blocking finding, then spawn the reviewer for a re-review."))
+                + ". Fix each open finding, or decline a should-fix with a reason in the prompt of a re-review."
+                  " Decline a Blocking finding only on the user's word. Then spawn the reviewer for the re-review.")
     for c in [x for x in dict.fromkeys(r.get("tree") for r in reversed(recs)) if x and clean(x)][:5]:
         diff = git(root, "diff", "--name-only", c, t) if t else None
         names = diff.stdout.splitlines() if diff and diff.returncode == 0 else []
