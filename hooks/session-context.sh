@@ -39,44 +39,6 @@ if [ -f "$ROOT/.agentic/context.md" ]; then
 Project context: .agentic/context.md is present — read it before changing code."
 fi
 
-kb_index() {
-  local f n line=""
-  for f in "$1"/*.md; do
-    [ -f "$f" ] || continue
-    n="$(grep -cvE '^(#|[[:space:]]*$)' "$f" || true)"
-    f="${f##*/}"; line="$line, ${f%.md} $n"
-  done
-  printf '%s' "${line#, }"
-}
-KB=""; IDX="$(kb_index "$ROOT/.agentic/kb")"
-[ -n "$IDX" ] && KB="
-  .agentic/kb: $IDX"
-# Stop below $HOME: ~/.agentic belongs to the harness, not to a project group.
-# git prints the resolved path, so compare it with the resolved $HOME.
-H="$(cd "$HOME" 2>/dev/null && pwd -P)"; d="${ROOT%/*}"
-while [ -n "$H" ] && [[ $d == "$H"/?* ]]; do
-  IDX="$(kb_index "$d/.agentic/kb")"
-  if [ -n "$IDX" ]; then KB="$KB
-  ~${d#"$H"}/.agentic/kb: $IDX"; break; fi
-  d="${d%/*}"
-done
-[ -n "$KB" ] && OUT="$OUT
-
-Knowledge base, topic and fact count; read a topic file when the task needs it:$KB"
-
-# An unread inbox is the only reason to nudge a kb that was never tended:
-# a fresh kb from /init-context has nothing to tend yet.
-if [ -d "$ROOT/.agentic/kb" ]; then
-  TENDED="$(head -1 "$ROOT/.agentic/kb/.tended" 2>/dev/null | tr -d '[:space:]')"
-  WEEK_AGO="$(date -u -v-7d +%F 2>/dev/null || date -u -d '7 days ago' +%F 2>/dev/null)"
-  INBOX_N="$(grep -cvE '^(#|[[:space:]]*$)' "$ROOT/.agentic/kb/inbox.md" 2>/dev/null || true)"
-  if { [ -n "$TENDED" ] && [[ $TENDED < $WEEK_AGO ]]; } || { [ -z "$TENDED" ] && [ "${INBOX_N:-0}" -gt 0 ]; }; then
-    OUT="$OUT
-
-The kb was last tended ${TENDED:-never}, and the inbox holds ${INBOX_N:-0} fact(s). Offer to run /kb-tend in this session."
-  fi
-fi
-
 # settings.local.json wins over settings.json, so the first file that sets the key decides.
 for f in settings.local.json settings.json; do
   [ -f "$ROOT/.claude/$f" ] || continue

@@ -29,7 +29,6 @@ When a repo contains `.agentic/context.md`, read it before changing code — it
 is that project's local, verified context, and `.agentic/harness.yml` holds its
 real build, test and lint commands. Both are local-only and never committed.
 Prefer them over file layout and over a stale tracked file that contradicts them.
-`.agentic/kb/` holds one file per topic; read a topic file when the task needs it.
 
 ## How to work
 - Plan before non-trivial edits; say what you will change and why, so the user can stop a wrong turn.

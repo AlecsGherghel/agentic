@@ -503,30 +503,12 @@ mkdir -p "$SANDBOX/realdir"; git init -q "$SANDBOX/realdir"
 ck "doubled home path is explained"       '{ node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX$SANDBOX/realdir" 2>&1 || true; } | grep -q "did you mean"'
 ck "missing path says so"                 '{ node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/nope" 2>&1 || true; } | grep -q "no such directory"'
 ck "non-repo path says so"                'mkdir -p "$SANDBOX/plain"; { node "$REPO_ROOT/lib/projects.mjs" init "$SANDBOX/plain" 2>&1 || true; } | grep -q "not a git repo"'
-
-area kb
-echo "== knowledge base index"
-kbctx() { printf '{"cwd":"%s","hook_event_name":"SessionStart"}' "$1" | bash "$REPO_ROOT/hooks/session-context.sh"; }
-KN="$SANDBOX/nokb"; git init -q -b main "$KN"
-ck "no kb gives no kb output"             'out="$(kbctx "$KN")"; case "$out" in *"on branch"*) case "$out" in *"Knowledge base"*) false ;; *) true ;; esac ;; *) false ;; esac'
-mkdir -p "$SANDBOX/.agentic/kb"; printf '# Lessons\n- a lesson (source: session, verified: 2026-11-26)\n' > "$SANDBOX/.agentic/kb/lessons.md"
-ck "a kb in HOME is not a parent kb"      'out="$(kbctx "$KN")"; case "$out" in *"Knowledge base"*) false ;; *) true ;; esac'
-rm -rf "$SANDBOX/.agentic/kb"
-KO="$SANDBOX/org"; KG="$KO/group"; KR="$KG/svc"; mkdir -p "$KR" && git init -q -b main "$KR"
-mkdir -p "$KR/.agentic/kb" "$KG/.agentic/kb" "$KO/.agentic/kb"
-printf '# Services\n- api talks to db (source: session, verified: 2026-11-26)\n\n- worker reads queue (source: session, verified: 2026-11-26)\n' > "$KR/.agentic/kb/services.md"
-printf '# Queries\n' > "$KR/.agentic/kb/queries.md"
-printf '# Runbooks\n- restart with make restart (source: Makefile:3, verified: 2026-11-26)\n' > "$KG/.agentic/kb/runbooks.md"
-printf '# Decisions\n- use one org bus (source: session, verified: 2026-11-26)\n' > "$KO/.agentic/kb/decisions.md"
-KBOUT="$(kbctx "$KR")"
-ck "kb index gives topics and fact counts" 'case "$KBOUT" in *".agentic/kb: queries 0, services 2"*) true ;; *) false ;; esac'
-ck "kb index leaves out the content"      'case "$KBOUT" in *"api talks to db"*) false ;; *) true ;; esac'
-ck "parent kb is found"                   'case "$KBOUT" in *"~/org/group/.agentic/kb: runbooks 1"*) true ;; *) false ;; esac'
-ck "only the nearest parent kb is shown"  'case "$KBOUT" in *"~/org/.agentic/kb"*|*decisions*) false ;; *) true ;; esac'
+KR="$SANDBOX/oldkb"; mkdir -p "$KR/.agentic/kb"; git init -q "$KR"
+printf '# Services\n- worker reads queue (source: session, verified: 2026-11-26)\n' > "$KR/.agentic/kb/services.md"
 node "$REPO_ROOT/lib/projects.mjs" init "$KR" >/dev/null 2>&1
 node "$REPO_ROOT/lib/projects.mjs" update "$KR" >/dev/null 2>&1
 node "$REPO_ROOT/lib/projects.mjs" remove "$KR" >/dev/null 2>&1
-ck "init, update and remove keep the kb"  'grep -qF "worker reads queue" "$KR/.agentic/kb/services.md" && [ -f "$KR/.agentic/kb/queries.md" ]'
+ck "init, update and remove keep an old .agentic/kb folder" 'grep -qF "worker reads queue" "$KR/.agentic/kb/services.md"'
 
 area phase1
 echo "== stop nudge is scoped to onboarded repos"
@@ -904,6 +886,13 @@ ck "unknown option is refused"            '! inst --uninstal'
 mkdir -p "$H2/.gemini/commands"; ln -s "$REPO_ROOT/dist/gemini/gone.toml" "$H2/.gemini/commands/gone.toml"
 T2=claude,gemini inst
 ck "dead gemini link pruned"              '[ ! -L "$H2/.gemini/commands/gone.toml" ]'
+mkdir -p "$H2/.codex/skills" "$H2/.codex/agents"
+for d in "$H2/.claude" "$H2/.codex"; do
+  ln -s "$REPO_ROOT/skills/gone-skill" "$d/skills/gone-skill"; ln -s "$REPO_ROOT/agents/gone.md" "$d/agents/gone.md"
+  ln -s "$H2/mine/skills/own" "$d/skills/own"; ln -s "$H2/mine/agents/own.md" "$d/agents/own.md"
+done
+T2=claude,codex inst
+ck "a removed skill or agent loses its link, and a user's own dead link stays" '(for d in "$H2/.claude" "$H2/.codex"; do [ ! -L "$d/skills/gone-skill" ] && [ ! -L "$d/agents/gone.md" ] && [ -L "$d/skills/own" ] && [ -L "$d/agents/own.md" ] || exit 1; done)'
 H3="$SANDBOX/home3"; mkdir -p "$H3/.claude/projects"
 HOME="$H3" AGENTIC_TOOLS=claude bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
 HOME="$H3" AGENTIC_TOOLS=claude bash "$REPO_ROOT/install.sh" --uninstall >/dev/null 2>&1
@@ -1990,35 +1979,6 @@ for _ in $(seq 50); do
 done
 ck "on-stop indexes the transcript in the background" 'hasin "$OUT" "claude --resume $A_ID"'
 
-echo "== kb search"
-SK="$SANDBOX/ss-kb"; mkdir -p "$SK/.claude/projects" "$SK/.agentic" "$SK/work/.agentic/kb" "$SK/work/p1/.agentic/kb" "$SK/work/p2/.agentic/kb"
-printf '# Services\n- Orders talk to the zebra queue (source: commit abc123, verified: 2026-11-01)\n' > "$SK/work/p1/.agentic/kb/services.md"
-printf '# Inbox\n- Unchecked quokka idea\n' > "$SK/work/p1/.agentic/kb/inbox.md"
-printf '# Runbooks\n- Restart the walrus worker first (source: session s1, verified: 2026-11-05)\n' > "$SK/work/p2/.agentic/kb/runbooks.md"
-printf '# Decisions\n- Group wide narwhal rule (source: README.md:3, verified: 2026-10-30)\n' > "$SK/work/.agentic/kb/decisions.md"
-printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"}]}\n' "$SK/work/p1" "$SK/work/p2" > "$SK/.agentic/projects.json"
-SKH="$(cd "$SK/work/p1/.agentic/kb" && cksum services.md inbox.md)"
-kx() { HOME="$SK" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
-OUT="$(kx sessions index)"; ck "index reads two project kbs and a parent kb" 'hasin "$OUT" "indexed 3 of 3 kb(s)"'
-OUT="$(kx find --kb zebra)"
-ck "find --kb prints project, topic, fact and source" 'hasin "$OUT" "p1  services  Orders talk to the zebra queue" && hasin "$OUT" "source: commit abc123  verified: 2026-11-01"'
-OUT="$(kx find --kb walrus)"; ck "find --kb finds a fact in the second project" 'hasin "$OUT" "p2  runbooks" && ! hasin "$OUT" "zebra"'
-OUT="$(kx find --kb narwhal)"; ck "find --kb finds a fact in the parent kb" 'hasin "$OUT" "work  decisions"'
-OUT="$(kx find --kb quokka)"; ck "find --kb marks an inbox fact unreviewed" 'hasin "$OUT" "inbox (unreviewed)"'
-OUT="$(kx find --kb nothingmatches)"; ck "find --kb with no match says so" 'hasin "$OUT" "No kb facts match."'
-OUT="$(kx sessions index)"; ck "an unchanged kb is not indexed again" 'hasin "$OUT" "indexed 0 of 3 kb(s)"'
-sleep 0.05; printf '# Runbooks\n- Restart the manatee worker (source: session s2, verified: 2026-11-06)\n' > "$SK/work/p2/.agentic/kb/runbooks.md"
-OUT="$(kx sessions index)"; ck "a changed kb file is indexed again" 'hasin "$OUT" "indexed 1 of 3 kb(s)"'
-OUT="$(kx find --kb walrus)"; ck "the old fact leaves the index" 'hasin "$OUT" "No kb facts match."'
-OUT="$(kx find --kb manatee)"; ck "the new fact is found" 'hasin "$OUT" "p2  runbooks"'
-ck "the kb index never writes a kb file" '[ "$SKH" = "$(cd "$SK/work/p1/.agentic/kb" && cksum services.md inbox.md)" ]'
-OUT="$(AGENTIC_NO_FTS5=1 HOME="$SK" bash "$REPO_ROOT/bin/agentic" find --kb zebra 2>&1)"; ck "find --kb works with the LIKE fallback" 'hasin "$OUT" "p1  services"'
-printf '{"session_id":"x","transcript_path":"%s","cwd":"/tmp/alpha"}' "$SK/none.jsonl" > "$SANDBOX/kb-stop.json"
-rm -rf "$SK/work/p2/.agentic"; HOME="$SK" node "$REPO_ROOT/lib/sessions.mjs" index "$SK/none.jsonl" >/dev/null 2>&1
-OUT="$(kx find --kb manatee)"; ck "a single-transcript run does not touch the kb index" 'hasin "$OUT" "p2  runbooks"'
-OUT="$(kx sessions index)"; ck "a removed kb is dropped from the index" 'hasin "$OUT" "dropped 1 gone"'
-OUT="$(kx find --kb manatee)"; ck "a dropped kb is no longer found" 'hasin "$OUT" "No kb facts match."'
-
 echo "== session history"
 SHS="$SANDBOX/ss-hist"; HR="$SANDBOX/hist-repo"
 mkdir -p "$SHS/.claude/projects/-tmp-h" "$HR/.docs/abc-task" "$HR/.claude/worktrees/w/.docs/wt-task"
@@ -2175,19 +2135,6 @@ OUT="$(sex sessions index)"
 ck "an index of the schema before says that the format changed and fills again" 'hasin "$OUT" "format changed" && hasin "$OUT" "indexed 2 of 2"'
 OUT="$(sex stats)"; ck "the cost is there after the fill" 'grep -Eq "^TOTAL +\\\$3\.50 +1$" <<<"$OUT"'
 
-area kb
-echo "== kb tend nudge"
-KT="$SANDBOX/kbtend"; git init -q -b main "$KT"; mkdir -p "$KT/.agentic/kb"; printf '# Inbox\n' > "$KT/.agentic/kb/inbox.md"
-kbctx "$KT" > "$SANDBOX/kt.out"
-ck "a fresh kb with an empty inbox gives no nudge" 'grep -q "on branch" "$SANDBOX/kt.out" && ! grep -q kb-tend "$SANDBOX/kt.out"'
-printf -- '- api uses port 8080 (source: session s1, verified: 2026-11-26)\n' >> "$KT/.agentic/kb/inbox.md"
-kbctx "$KT" > "$SANDBOX/kt.out"
-ck "an untended kb with inbox facts is nudged" 'grep -q "last tended never, and the inbox holds 1 fact" "$SANDBOX/kt.out" && grep -q /kb-tend "$SANDBOX/kt.out"'
-date -u +%F > "$KT/.agentic/kb/.tended"; kbctx "$KT" > "$SANDBOX/kt.out"
-ck "a kb tended today gives no nudge"     'grep -q "on branch" "$SANDBOX/kt.out" && ! grep -q kb-tend "$SANDBOX/kt.out"'
-echo 2020-01-01 > "$KT/.agentic/kb/.tended"; kbctx "$KT" > "$SANDBOX/kt.out"
-ck "a kb tended over 7 days ago is nudged" 'grep -q "last tended 2020-01-01" "$SANDBOX/kt.out"'
-
 area lessons
 echo "== lessons"
 LH="$SANDBOX/lh"
@@ -2202,10 +2149,8 @@ mem "$LH/.claude-work/projects/-tmp-p2/memory/subject.md" subject "One line per 
 mem "$LH/.claude-work/projects/-tmp-p3/memory/log.md" log "Read the commit log first" feedback
 mem "$LH/.claude-work/projects/-tmp-p3/memory/body.md" body "Never keep every commit message to one line" feedback
 mem "$LH/.claude-work/projects/-tmp-p3/memory/doesnt.md" doesnt "A commit message doesn't keep to one line" feedback
-mkdir -p "$LH/r1/.agentic/kb" "$LH/r2/.agentic/kb" "$LH/r1/.docs/a" "$LH/r2/.docs/b" "$LH/r2/.docs/c" "$LH/.agentic"
+mkdir -p "$LH/r1/.docs/a" "$LH/r2/.docs/b" "$LH/r2/.docs/c" "$LH/.agentic"
 printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"}]}\n' "$LH/r1" "$LH/r2" > "$LH/.agentic/projects.json"
-printf -- '# Lessons\n- Quote every hook path (source: session, verified: 2026-11-26)\n' > "$LH/r1/.agentic/kb/lessons.md"
-printf -- '# Lessons\n- quote every hook path!\n' > "$LH/r2/.agentic/kb/lessons.md"
 printf -- '- 1. should-fix · open · `x.js:3` — Missing null check on input\n- 2. nit · open · `x.js:9` — Name the flag\n- 3. nit · open · `x.js:5` — name the flag again\n- 4. nit · open · `s.js:1` — Quote the hook path in settings\n' > "$LH/r1/.docs/a/REVIEW.md"
 printf -- '- 1. blocking · open · `y.js:9` — Missing null-check on input.\n- 2. nit · open · `y.js:2` — name the flag\n- 3. nit · open · `y.js:4` — Quote the hook path and the cache key\n' > "$LH/r2/.docs/b/REVIEW.md"
 printf -- '- 1. should-fix · fixed · `z.js:1` — missing null check on the input\n- 2. nit · open · `z.js:7` — Hash the cache key per path\n' > "$LH/r2/.docs/c/REVIEW.md"
@@ -2214,7 +2159,6 @@ HOME="$LH" bash "$REPO_ROOT/bin/agentic" lessons > "$SANDBOX/lessons.out" 2>&1
 find "$LH" -type f -exec shasum {} + | sort > "$SANDBOX/lh.after"
 ck "lessons says matches are approximate"  'grep -q "Matches are approximate" "$SANDBOX/lessons.out"'
 ck "lessons finds a memory lesson in 2 projects" 'grep -qF "(2 projects: -tmp-p1, -tmp-p2)" "$SANDBOX/lessons.out"'
-ck "lessons finds a kb lesson in 2 projects" 'grep -qF "Quote every hook path  (2 projects: r1, r2)" "$SANDBOX/lessons.out"'
 ck "lessons groups a paraphrased lesson"   'grep -qF "Keep every commit message to one line  (2 projects: -tmp-p1, -tmp-p2)" "$SANDBOX/lessons.out"'
 ck "lessons leaves out a lesson sharing one word" '! grep -q "Read the commit log" "$SANDBOX/lessons.out"'
 ck "lessons keeps an opposite rule apart"  '! grep -q "Never keep every commit" "$SANDBOX/lessons.out"'

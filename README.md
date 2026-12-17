@@ -137,7 +137,7 @@ same rules, and each outbound action waits for the report.
 | Drive a change | `flow`, `workon`, `implement` |
 | Prove it | `check`, `test`, `review` |
 | Send it | `commit`, `sync-branch`, `create-pr`, `watch` |
-| Keep the context | `init-context`, `harness`, `handoff`, `kb-tend` |
+| Keep the context | `init-context`, `harness`, `handoff` |
 
 **Subagents.** All three default to `sonnet`. `/flow` selects a stronger model
 for a high-complexity track or a risk area. A subagent is optional, but the
@@ -161,7 +161,6 @@ through `.git/info/exclude`, never through the tracked ignore file.
 |---|---|---|
 | `.agentic/harness.yml` | The verified build, test and lint commands, and the harness options. | `/init-context` |
 | `.agentic/context.md` | One screen about the project, each line with its source. | `/init-context` |
-| `.agentic/kb/` | Facts, one line each, with a source and a date. No command overwrites a kb file. | `/init-context` creates it. `/handoff` and `/kb-tend` add facts. |
 | `.docs/<KEY>/` | `TASK.md`, `REVIEW.md` and `REPORT.md` of a `/flow` task. | `/flow`, `/review` |
 | `.docs/SESSION.md` | The handoff note for the next session. | `/handoff` |
 
@@ -323,7 +322,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
 | `skill-run` | after Skill, Agent, Bash, their failures, a file edit, compaction, the start and the stop of a `reviewer` agent | Appends `ran /<skill>`, `spawned <type>`, `compacted`, `<stage> (session <id>)` after an edit that changes the `stage:` of a `TASK.md`, `resumed (session <id>)` at the first edit of it by another session, and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log, also for an `agentic check` call; notes once a session that a bare run writes no check record; `ended-red` after 3 identical failing check runs. At the start and the stop of a `reviewer` agent, writes the `review` record of the tree and one Log line. At the stage `implementing`, writes the `go` record with the terms of the brief and each action whose trusted mode is `task` to `~/.agentic/records/`. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. Every guard ask goes to the same file. |
-| `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning, the topics and fact counts of the repo's kb and the nearest parent kb below `$HOME`, and the codebase map; after a compaction, the task's stage and last Log lines. |
+| `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, a stale-config warning and the codebase map; after a compaction, the task's stage and last Log lines. |
 | `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget and new ad-hoc `.md` docs in a session bound to a `/flow` task with a `go` record, a comment-share jump, debugger calls on added lines, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a "files outside the scope" finding, or a bad task stage. A session bound to a task with a `go` record counts each of these from the task base. Blocks up to 3 times for each tree, also with `stop_hook_active`, while the newest check record of that tree is red; then it writes `stop — red check (3 attempts)` to the Log. `stop_check` writes such a record. |
 | `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
 | `permission-mode` | prompt submit | Adds the line `Permission mode: <mode>` to the context, so the `/flow` brief can show the mode. |
@@ -341,7 +340,6 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | `agentic lessons` | Proposals: lessons that 2 or more projects share, and review findings seen 3 or more times. |
 | `agentic retro [--since <date>] [--min <n>] [--project <substr>]` | The proposals of `agentic lessons` for the last 30 days, then what repeats in the run log: guard refusals (3 lines on 2 days), asks (5 lines; a merge and a message are left out), faults and hook failures (2), and red checks (3 `ended-red` lines of a project). Each line gives the count and a target. `--min` changes each threshold. It prints proposals only: it writes no file and edits no skill, hook, `harness.yml` or `context/AGENTS.md`. |
 | `agentic find <query>` | The indexed sessions that match, each with its resume command. |
-| `agentic find --kb <query>` | The kb facts of every registered project, with project, topic, source and verified date. Facts from `inbox.md` are marked unreviewed. |
 | `agentic sessions index --rebuild` | Nothing. It recreates the index from the transcripts. |
 
 `stats` and `corrections` accept `--since <date>` and `--project <substr>`.
@@ -364,7 +362,7 @@ agentic release <version> | rollback [version] | version
 agentic init [path] | update [path...] | projects | unmanage <path> | trust [path]
 agentic config [<project> [level=<1-4>] [<key>=<mode>...]]
 agentic check [quick|full] | growth [base] | debt [path]
-agentic sessions index [--rebuild] | find [--kb] <query> | stats [--since <date>] [--project <substr>]
+agentic sessions index [--rebuild] | find <query> | stats [--since <date>] [--project <substr>]
 agentic corrections [--since <date>] [--project <substr>]
 agentic history <key|PR URL|task>
 agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
