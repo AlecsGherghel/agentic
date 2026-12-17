@@ -139,7 +139,7 @@ same rules, and each outbound action waits for the report.
 | Send it | `commit`, `sync-branch`, `create-pr`, `watch` |
 | Keep the context | `init-context`, `harness`, `handoff` |
 
-**Subagents.** All three default to `sonnet`. `/flow` selects a stronger model
+**Subagents.** Both default to `sonnet`. `/flow` selects a stronger model
 for a high-complexity track or a risk area. A subagent is optional, but the
 reviewer is not: the writer of a diff never reviews it.
 
@@ -147,7 +147,6 @@ reviewer is not: the writer of a diff never reviews it.
 |---|---|---|
 | `reviewer` | Reviews a diff, a branch or a PR. It holds the only copy of the review method. | Read-only. |
 | `implementer` | Does one track of a plan and runs the checks on its own work. | Never reviews, commits or asks. |
-| `investigator` | Runs logs, metrics and trace queries. It reports measured facts and the queries that worked. | Read-only. Never infers a cause. |
 
 **Conventions.** `context/AGENTS.md` loads into every tool. It holds the commit
 and PR shape, the outbound rule, the lean-code ladder, a never-cut list, the

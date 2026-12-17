@@ -72,10 +72,6 @@ ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
 ck "agents linked in .codex"             '[ -L "$SANDBOX/.codex/agents/reviewer.md" ]'
 ck "gemini skipped by default"           '[ ! -d "$SANDBOX/.gemini/commands" ]'
 ck "implementer agent linked"            '[ -L "$SANDBOX/.claude/agents/implementer.md" ]'
-ck "investigator linked in .claude"      '[ -L "$SANDBOX/.claude/agents/investigator.md" ]'
-ck "investigator linked in .codex"       '[ -L "$SANDBOX/.codex/agents/investigator.md" ]'
-ck "investigator has no write tools"     'grep -q "^tools: " "$REPO_ROOT/agents/investigator.md" && ! grep -E "^tools:.*(Bash|Edit|Write)" "$REPO_ROOT/agents/investigator.md"'
-ck "investigator mcp, no gateway glob"   'grep -q "^tools:.*mcp__nr-mcp-server__\*" "$REPO_ROOT/agents/investigator.md" && ! grep -E "^tools:.*mcp__gateway__\*" "$REPO_ROOT/agents/investigator.md"'
 skill_hook() { python3 - "$1" <<'PYEOF'
 import json, sys
 groups = json.load(open(sys.argv[1]))["hooks"].get("PostToolUse", [])
