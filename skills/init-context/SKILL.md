@@ -68,7 +68,7 @@ with `# unverified` next to it. Never present a guess as fact.
 schema: 1
 check:
   quick: <lint + typecheck, or ~>
-  full: <full test suite, or ~>
+  full: <the linters of quick && the full test suite, or ~>
 test:
   one: <single-test command, {path} where the path goes, or ~>
 format: <formatter command, {path} for the file, or ~>
@@ -93,6 +93,11 @@ review: .agentic/review.md # optional, project invariants for /review
 
 Use `~` for anything the project genuinely does not have. An honest gap beats
 an invented command.
+
+The gates run `check.full`, or `check.quick` where there is no `check.full`.
+Put each linter that the repo configures into that command, before the tests.
+A linter in `check.quick` alone stops no commit. `agentic doctor --projects`
+flags a gate command that runs none of the configured linters.
 
 Each time you write `harness.yml`, on a first run or a refresh, tell the user to
 run `agentic trust`. The hooks read the trusted copy until then. Do not run it

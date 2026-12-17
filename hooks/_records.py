@@ -189,7 +189,8 @@ def review_group(g):
     return g[i:]
 
 
-def review_miss(root):
+# At enforce, an open should-fix also stops the commit. A declined one passes, and the push gate asks for it.
+def review_miss(root, strict=False):
     t = tree(root)
     recs = read(root, "review")
     by = {}
@@ -201,7 +202,7 @@ def review_miss(root):
 
     def ok(r, seen):
         return (r.get("blocking") == 0 and str(r.get("verdict")).startswith("Approve")
-                and (not r.get("from") or clean(r["from"], seen)))
+                and not (strict and r.get("should_fix")) and (not r.get("from") or clean(r["from"], seen)))
 
     def clean(tr, seen=()):
         return tr not in seen and bool(group(tr)) and all(ok(r, (*seen, tr)) for r in group(tr))
@@ -210,9 +211,13 @@ def review_miss(root):
         return ""
     if t in by:
         last = next(r for r in group(t) if not ok(r, (t,)))
+        sf = strict and last.get("should_fix")
         return (f"The review record of this tree ({t[:7]}) is not clean: {last.get('verdict')}, blocking {last.get('blocking')}"
+                + (f", open should-fix {sf}" if sf else "")
                 + (", and its from tree has no clean record" if last.get("from") and not clean(last["from"], (t,)) else "")
-                + ". Fix or decline each open Blocking finding, then spawn the reviewer for a re-review.")
+                + (". Fix each open Blocking and should-fix finding, or decline it with a reason in the prompt of a re-review."
+                   " Then spawn the reviewer for that re-review." if strict else
+                   ". Fix or decline each open Blocking finding, then spawn the reviewer for a re-review."))
     for c in [x for x in dict.fromkeys(r.get("tree") for r in reversed(recs)) if x and clean(x)][:5]:
         diff = git(root, "diff", "--name-only", c, t) if t else None
         names = diff.stdout.splitlines() if diff and diff.returncode == 0 else []
@@ -310,8 +315,8 @@ if __name__ == "__main__":
             print(rec.get("tree"), rec.get("k"), rec.get("exit"))
     elif len(a) == 3 and a[0] == "review":
         print(review(a[1], a[2], json.loads(sys.stdin.buffer.read())))
-    elif len(a) == 2 and a[0] == "review-miss":
-        print(review_miss(a[1]))
+    elif len(a) in (2, 3) and a[0] == "review-miss":
+        print(review_miss(a[1], a[2:] == ["enforce"]))
     elif len(a) > 1 and a[0] == "refuse":
         trust = a[1] == "--trusted"
         print("\n".join("refused" if not trust and refused(c) else "ok" for c in a[1 + trust:]))
@@ -320,4 +325,4 @@ if __name__ == "__main__":
     else:
         sys.exit("usage: _records.py go <root> <key> <session> <branch> <scope> <deps> <budget> <waive> <go> <risk>"
                  " | tree <root> [rev] | miss <root> <k> <cmd> | red <root> <session> <bound> | check <root> <k> <cmd> <trusted> <by> [seconds]"
-                 " | review <root> <start-tree> < SubagentStop payload | review-miss <root> | refuse [--trusted] <cmd>...")
+                 " | review <root> <start-tree> < SubagentStop payload | review-miss <root> [enforce] | refuse [--trusted] <cmd>...")

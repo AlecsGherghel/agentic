@@ -3666,6 +3666,15 @@ rvreply "branch diff vs main (commit ${OC:0:7}): 1 files +1 −0" "Request chang
 ck "open findings for another commit do not make the work tree dirty" '[ "$(rvlast tree)" = "$OCT" ] && [ "$(rvlast blocking)" = 1 ] && [ -z "$(rvgit)" ]'
 N2="$(rvn)"; rvreply "branch diff vs main at commit deadbeefdeadbeef: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun o4
 ck "a Scope commit with no tree gives no record" '[ "$(rvn)" = "$N2" ] && rvlog | grep -q "no review record .* the Scope commit deadbeefdeadbeef has no tree here$"'
+printf 's\n' >> "$RV/a.js"
+rvreply "branch diff vs main: 1 files +2 −0" "Approve with comments — blocking 0 · should-fix 2 · nits 1 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · open · `a.js:1` — x\n- 2. should-fix · open · `a.js:2` — y\n- 3. nit · open · `a.js:3` — n\n'; rvrun s1
+out="$(rvgit)"
+ck "in enforce an open should-fix denies the commit, and the deny names the count" '[[ "$out" == *"$DENYD"* && "$out" == *"is not clean: Approve with comments, blocking 0, open should-fix 2."* && "$out" == *"or decline it with a reason"* ]]'
+rvmode observe; rvtask "- $NOW spawned reviewer (opus)\n"; JN="$(jlines)"
+ck "in observe an open should-fix passes, as before" '[ -z "$(rvgit)" ] && [ "$(jlines)" = "$JN" ]'
+rvmode enforce
+rvreply "re-review of round 1: focus a.js" "Approve with comments — blocking 0 · should-fix 0 · nits 1 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · declined · `a.js:1` — x (declined: y)\n- 2. should-fix · declined · `a.js:2` — y (declined: z)\n- 3. nit · open · `a.js:3` — n\n'; rvrun s2
+ck "a re-review that declines both should-fix findings passes, and an open nit never blocks" '[ "$(rvlast declined)" = 2 ] && [ "$(rvlast should_fix)" = 0 ] && [ -z "$(rvgit)" ]'
 ( cd "$RV" && git checkout -q -- a.js )
 area measures
 echo "== measures at the commit gate"
@@ -3838,6 +3847,11 @@ CF3="$SANDBOX/cfgwork/docs-site"; mkdir -p "$CF3/.agentic"; git init -q -b main 
 printf 'schema: 1\ncheck:\n  quick: "npm run lint"\n' > "$CF3/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" init "$CF3" >/dev/null 2>&1
 ck "enforce with no check.full gives a warning" '[[ "$(cfg docs-site level=2)" == *"no check.full is there to run"* ]]'
 ck "a matched pair of quotes still comes off" '[ "$(cfcmd "$CF3" quick)" = "npm run lint" ] && grep -qF "Bash(npm run lint)" "$CF3/.claude/settings.local.json" && [[ "$(cfrow docs-site)" == "docs-site 1 ask ask ask observe observe observe ok none "* ]]'
+printf '[tool.ruff]\nline-length = 100\n' > "$CF2/pyproject.toml"; : > "$CF2/.shellcheckrc"; : > "$CF3/eslint.config.js"
+out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
+ck "doctor flags a gate command that runs none of the linters the repo configures" '[[ "$out" == *"todo      check"*"the gate command runs no shellcheck, ruff, and the repo configures it — run /init-context --refresh, then agentic trust"* ]]'
+ck "a lint command in the gate command gives no linter todo" '[ "$(grep -c "the gate command runs no" <<<"$out")" = 1 ]'
+rm "$CF2/pyproject.toml" "$CF2/.shellcheckrc" "$CF3/eslint.config.js"
 mkdir -p "$SANDBOX/cf-nested/.agentic"; printf "schema: 1\ncheck:\n  quick: \"'npm run lint'\"\n" > "$SANDBOX/cf-nested/.agentic/harness.yml"
 ck "only one pair of quotes comes off" '[ "$(cfcmd "$SANDBOX/cf-nested" quick)" = "'"'"'npm run lint'"'"'" ]'
 ( cd "$CF3" && git add -f .agentic && git -c user.email=t@t -c user.name=t commit -qm share ) >/dev/null 2>&1; cp "$CF3/.agentic/harness.yml" "$SANDBOX/cf-before"
@@ -3848,6 +3862,14 @@ ck "a copy that came from git is not in force" '[[ "$(cfg docs-site level=2 | ta
 HS="$REPO_ROOT/skills/harness/SKILL.md"
 ck "the harness skill grants only agentic config" '[ "$(sed -n "s/^allowed-tools: //p" "$HS")" = "Bash(agentic config:*), Bash(bin/agentic config:*), AskUserQuestion" ]'
 ck "the harness skill never runs trust and offers the four levels" 'grep -qF "Never run \`agentic trust\`" "$HS" && [ "$(grep -cE "^[1-4]\. (Ask me for everything|Send (approved|any task) work)" "$HS")" = 4 ]'
+
+area shellcheck
+echo "== shellcheck, the line that CI runs"
+if type -P shellcheck >/dev/null; then
+  ck "shellcheck -S warning passes on the shell sources" '(cd "$REPO_ROOT" && shellcheck -S warning hooks/*.sh install.sh bin/agentic lib/*.sh)'
+else
+  echo "  skip  shellcheck is not on PATH"
+fi
 
 area areas
 echo "== area runner"

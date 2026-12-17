@@ -147,6 +147,7 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
 - `guard-git` refuses a commit while the file holds a `blocking · open` finding and `flow.stages` includes `review`.
   A `declined` finding passes.
 - With `evidence.review: enforce`, `guard-git` reads the `review` record of the tree and not this file.
+  Then an open should-fix finding also refuses the commit. A `declined` one passes.
 
 ## 6. Report
 

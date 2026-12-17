@@ -319,7 +319,7 @@ if seg '^git commit( |$)'; then
       # The review belongs to the session that owns the task: another session needs the check only.
       OWN=""; [ "$(task_for_session "$GROOT" "$HOOK_SESSION")" != "$TASK" ] || OWN=1
       if { [ -z "$STAGES" ] || grep -qx review <<<"$STAGES"; } && [ -n "$OWN" ]; then
-        MISS="$(python3 "$HOOK_DIR/_records.py" review-miss "$GROOT" 2>/dev/null)" || MISS="guard-git could not read the review records."
+        MISS="$(python3 "$HOOK_DIR/_records.py" review-miss "$GROOT" "$RMODE" 2>/dev/null)" || MISS="guard-git could not read the review records."
         [ -z "$MISS" ] || evidence_deny "$RMODE" "$MISS"
       fi
       # The measures count from the task base, so they also belong to the session that owns the task.

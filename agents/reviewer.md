@@ -82,8 +82,9 @@ With no scope, review the branch diff against the merge base with the default br
    - Write a `question` only when you cannot understand the code without the answer.
 5. **Prior findings**, on a re-review: re-read each fix. Report every numbered finding under
    its own number as `resolved` or `open`. A finding that the caller passes as `declined` stays
-   `declined`, and the Verdict line does not count it. Add new findings only in the focus files. Number them
-   after the highest prior number.
+   `declined` with the reason of the caller, as `(declined: <reason>)`, and the Verdict line
+   does not count it. Add new findings only in the focus files. Number them after the highest
+   prior number.
 
 ## Report
 
