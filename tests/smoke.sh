@@ -1932,8 +1932,13 @@ ck "a plain dont instruction is not a correction, a you-forgot prompt is" '! has
 ck "two paraphrases in two projects group, once per user uuid" 'hasin "$OUT" "2x  2 project(s)" && hasin "$OUT" "    pa, pb"'
 OUT="$(scx corrections --project pb --since 2026-11-25)"; ck "corrections filters by project and date" 'hasin "$OUT" "1x  1 project(s)" && ! hasin "$OUT" "    pa"'
 OUT="$(scx corrections --since 2027-01-01)"; ck "corrections with no match says so" 'hasin "$OUT" "No corrections match."'
-OUT="$(scx lessons)"
-ck "lessons shows corrections from 2 projects" 'hasin "$OUT" "From session corrections" && hasin "$OUT" "(2 corrections, 2 projects: pa, pb)"'
+gp() { node -e 'import(process.argv[1]).then(m => console.log(m.group(process.argv.slice(2).map(text => ({ text }))).map(g => g.map(i => i.text).join(" | ")).join("\n")))' "$REPO_ROOT/lib/group.mjs" "$@"; }
+ck "grouping joins a paraphrase"          '[ "$(gp "Always run the tests before you commit." "run tests, before commit" | grep -c .)" = 1 ]'
+ck "grouping joins a reworded rule"       '[ "$(gp "Keep every commit message to one line" "One line per commit message, subject only" | grep -c .)" = 1 ]'
+ck "grouping leaves out a text that shares one word" '[ "$(gp "Keep every commit message to one line" "Read the commit log first" | grep -c .)" = 2 ]'
+ck "grouping keeps an opposite rule apart" '[ "$(gp "Keep every commit message to one line" "Never keep every commit message to one line" | grep -c .)" = 2 ]'
+ck "grouping reads a contracted not as a negative" '[ "$(gp "Keep every commit message to one line" "A commit message doesn'"'"'t keep to one line" | grep -c .)" = 2 ]'
+ck "grouping does not chain A~B~C"        '[ "$(gp "Quote the hook path in settings" "Quote the hook path and the cache key" "Hash the cache key per path" | tail -1)" = "Hash the cache key per path" ]'
 ck "corrections hold no prompt beyond 300 characters" 'python3 -I -c "import sqlite3,sys; sys.exit(any(len(t) > 300 for (t,) in sqlite3.connect(sys.argv[1]).execute(\"SELECT text FROM corrections\")))" "$SC/.agentic/sessions.db"'
 
 echo "== session cost"
@@ -1963,47 +1968,15 @@ OUT="$(sex sessions index)"
 ck "an index of the schema before says that the format changed and fills again" 'hasin "$OUT" "format changed" && hasin "$OUT" "indexed 2 of 2"'
 OUT="$(sex stats)"; ck "the cost is there after the fill" 'grep -Eq "^TOTAL +\\\$3\.50 +1$" <<<"$OUT"'
 
-area lessons
-echo "== lessons"
-LH="$SANDBOX/lh"
-mkdir -p "$LH/.claude/projects/-tmp-p1/memory" "$LH/.claude-work/projects/-tmp-p2/memory" "$LH/.claude-work/projects/-tmp-p3/memory"
-mem() { printf -- '---\nname: %s\ndescription: %s\nmetadata:\n  type: %s\n---\nbody\n' "$2" "$3" "$4" > "$1"; }
-mem "$LH/.claude/projects/-tmp-p1/memory/tests.md" tests "Always run the tests before you commit." feedback
-mem "$LH/.claude-work/projects/-tmp-p2/memory/t.md" t "run tests, before commit" feedback
-mem "$LH/.claude/projects/-tmp-p1/memory/tabs.md" tabs "Prefer tabs over spaces" feedback
-mem "$LH/.claude-work/projects/-tmp-p3/memory/tabs.md" tabs "Prefer tabs over spaces" user
-mem "$LH/.claude/projects/-tmp-p1/memory/line.md" line "Keep every commit message to one line" feedback
-mem "$LH/.claude-work/projects/-tmp-p2/memory/subject.md" subject "One line per commit message, subject only" feedback
-mem "$LH/.claude-work/projects/-tmp-p3/memory/log.md" log "Read the commit log first" feedback
-mem "$LH/.claude-work/projects/-tmp-p3/memory/body.md" body "Never keep every commit message to one line" feedback
-mem "$LH/.claude-work/projects/-tmp-p3/memory/doesnt.md" doesnt "A commit message doesn't keep to one line" feedback
-mkdir -p "$LH/r1/.docs/a" "$LH/r2/.docs/b" "$LH/r2/.docs/c" "$LH/.agentic"
-printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"}]}\n' "$LH/r1" "$LH/r2" > "$LH/.agentic/projects.json"
-printf -- '- 1. should-fix · open · `x.js:3` — Missing null check on input\n- 2. nit · open · `x.js:9` — Name the flag\n- 3. nit · open · `x.js:5` — name the flag again\n- 4. nit · open · `s.js:1` — Quote the hook path in settings\n' > "$LH/r1/.docs/a/REVIEW.md"
-printf -- '- 1. blocking · open · `y.js:9` — Missing null-check on input.\n- 2. nit · open · `y.js:2` — name the flag\n- 3. nit · open · `y.js:4` — Quote the hook path and the cache key\n' > "$LH/r2/.docs/b/REVIEW.md"
-printf -- '- 1. should-fix · fixed · `z.js:1` — missing null check on the input\n- 2. nit · open · `z.js:7` — Hash the cache key per path\n' > "$LH/r2/.docs/c/REVIEW.md"
-find "$LH" -type f -exec shasum {} + | sort > "$SANDBOX/lh.before"
-HOME="$LH" bash "$REPO_ROOT/bin/agentic" lessons > "$SANDBOX/lessons.out" 2>&1
-find "$LH" -type f -exec shasum {} + | sort > "$SANDBOX/lh.after"
-ck "lessons says matches are approximate"  'grep -q "Matches are approximate" "$SANDBOX/lessons.out"'
-ck "lessons finds a memory lesson in 2 projects" 'grep -qF "(2 projects: -tmp-p1, -tmp-p2)" "$SANDBOX/lessons.out"'
-ck "lessons groups a paraphrased lesson"   'grep -qF "Keep every commit message to one line  (2 projects: -tmp-p1, -tmp-p2)" "$SANDBOX/lessons.out"'
-ck "lessons leaves out a lesson sharing one word" '! grep -q "Read the commit log" "$SANDBOX/lessons.out"'
-ck "lessons keeps an opposite rule apart"  '! grep -q "Never keep every commit" "$SANDBOX/lessons.out"'
-ck "lessons reads doesn't as a negative"  '! grep -qF "p3/memory/doesnt.md" "$SANDBOX/lessons.out"'
-ck "lessons reads only feedback memories" '! grep -q "Prefer tabs" "$SANDBOX/lessons.out"'
-ck "lessons finds a finding in 3 reviews"  'grep -qF "Missing null check on input  (3 reviews)" "$SANDBOX/lessons.out"'
-ck "lessons counts reviews, not lines"     '! grep -qi "name the flag" "$SANDBOX/lessons.out"'
-ck "lessons does not chain A~B~C findings" '! grep -qE "Quote the hook path in settings|Hash the cache key" "$SANDBOX/lessons.out"'
-ck "lessons edits nothing"                'cmp -s "$SANDBOX/lh.before" "$SANDBOX/lh.after"'
-
+area retro
+echo "== retro"
+LH="$SANDBOX/lh"; mkdir -p "$LH/.agentic"
 rtx() { HOME="$LH" bash "$REPO_ROOT/bin/agentic" "$@" 2>&1; }
 rtin() { grep -qF -- "$2" <<<"$1"; }
 rthash() { cat "$REPO_ROOT/context/AGENTS.md" "$REPO_ROOT"/skills/*/SKILL.md "$REPO_ROOT"/hooks/* "$LH"/rtproj*/.agentic/harness.yml 2>/dev/null | cksum; find "$LH" -type f ! -name sessions.db | sort | xargs cksum; }
 RD1="$(date -u +%Y-%m-%d)"; RD0="$(python3 -I -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=1)).strftime("%Y-%m-%d"))')"
 rl() { printf '{"ts":"%sT10:00:00Z","hook":"%s","project":"%s","%s":"%s"}\n' "$1" "$2" "$3" "$4" "$5" >> "$LH/.agentic/skill-runs.jsonl"; }
-printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"},{"root":"%s"},{"root":"%s"}]}\n' "$LH/r1" "$LH/r2" "$LH/rtproj1" "$LH/rtproj2" > "$LH/.agentic/projects.json"
-for i in 1 2 3 4 5 6 7 8 9 10; do mkdir -p "$LH/rtproj1/.docs/rt$i"; printf -- '- 1. nit · open · `a.py:1` — Rename the retro marker variable\n' > "$LH/rtproj1/.docs/rt$i/REVIEW.md"; done
+printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"}]}\n' "$LH/rtproj1" "$LH/rtproj2" > "$LH/.agentic/projects.json"
 mkdir -p "$LH/rtproj1/.agentic"; printf 'schema: 1\n' > "$LH/rtproj1/.agentic/harness.yml"
 rl "$RD0" guard-git rtproj1 block reset-hard; rl "$RD1" guard-git rtproj1 block reset-hard; rl "$RD1" guard-git rtproj2 block reset-hard
 rl "$RD0" protect-files rtproj1 block lockfile; rl "$RD1" protect-files rtproj1 block lockfile
@@ -2018,8 +1991,7 @@ printf -- '---\nkey: red\nstage: implementing\n---\n## Log\n- %sT01:00:00Z ended
 printf -- '---\nkey: red\nstage: implementing\n---\n## Log\n- %sT01:00:00Z ended-red — check.full failed 3 times in a row\n' "$RD1" > "$LH/rtproj2/.docs/red/TASK.md"
 rthash > "$SANDBOX/rt.before"; OUT="$(rtx retro)"; RC=$?; rthash > "$SANDBOX/rt.after"
 ck "retro says that it prints proposals only, and it edits nothing" '[ $RC = 0 ] && rtin "$OUT" "agentic retro: proposals only. Nothing was edited." && cmp -s "$SANDBOX/rt.before" "$SANDBOX/rt.after"'
-ck "retro gives one proposal with its 10 sources for a finding in 10 reviews" '[ "$(grep -c "Rename the retro marker variable  (10 reviews)" <<<"$OUT")" = 1 ] && [ "$(grep -c "/.docs/rt[0-9]*/REVIEW.md$" <<<"$OUT")" = 10 ]'
-ck "retro keeps the lessons proposals and names the cap of context/AGENTS.md" 'rtin "$OUT" "Lessons in 2 or more projects" && grep -Eq "^context/AGENTS.md has [0-9]+ of 120 lines" <<<"$OUT"'
+ck "retro prints no lesson and no review finding" '! rtin "$OUT" "Lessons in" && ! rtin "$OUT" "Review findings" && ! rtin "$OUT" "context/AGENTS.md has"'
 ck "3 block lines with one tag on 2 days give one proposal" '[ "$(grep -c "^  - guard-git: reset-hard  (3 lines, 2 day(s), 2 project(s))$" <<<"$OUT")" = 1 ]'
 ck "2 block lines, 3 lines on one day, and lines before the window give none" '! rtin "$OUT" lockfile && ! rtin "$OUT" "guard-git: clean" && ! rtin "$OUT" oldword'
 ck "retro groups the deny lines by the text before the tree hash" 'rtin "$OUT" "  - guard-git: No passed check.full for this tree (deny)  (3 lines, 2 day(s), 1 project(s))"'
@@ -2033,8 +2005,6 @@ OUT="$(rtx retro --since 2019-12-31 --min 3)"
 ck "retro --since widens the window" 'rtin "$OUT" "Window: since 2019-12-31." && rtin "$OUT" "guard-git: oldword  (3 lines, 3 day(s)"'
 OUT="$(rtx retro --min many)"; RC=$?
 ck "retro with a bad option prints the usage and exits 1" '[ $RC = 1 ] && rtin "$OUT" "usage: agentic retro"'
-rtx lessons > "$SANDBOX/lessons2.out"
-ck "lessons prints the same sections after the retro fixtures" 'head -3 "$SANDBOX/lessons2.out" | cmp -s - <(head -3 "$SANDBOX/lessons.out") && grep -qF "Missing null check on input  (3 reviews)" "$SANDBOX/lessons2.out"'
 
 area status
 echo "== status"
@@ -3652,18 +3622,18 @@ fi
 area areas
 echo "== area runner"
 ck "each section is in a named area"      'awk "/^area /{a=\$2} /^echo \"== /&&(a==\"\"||a==\"common\"){b=1} END{exit b}" "$REPO_ROOT/tests/smoke.sh"'
-AOUT="$(bash "$REPO_ROOT/bin/agentic" test lessons 2>&1)"; ARC=$?
-ck "one area runs alone and passes"       '[ "$ARC" = 0 ] && [ "$(grep -c "^== " <<<"$AOUT")" = 1 ] && grep -qx "== lessons" <<<"$AOUT" && [ "$(grep -c "^  pass" <<<"$AOUT")" -ge 12 ] && grep -qx "smoke: all checks passed" <<<"$AOUT"'
+AOUT="$(bash "$REPO_ROOT/bin/agentic" test retro 2>&1)"; ARC=$?
+ck "one area runs alone and passes"       '[ "$ARC" = 0 ] && [ "$(grep -c "^== " <<<"$AOUT")" = 1 ] && grep -qx "== retro" <<<"$AOUT" && [ "$(grep -c "^  pass" <<<"$AOUT")" -ge 12 ] && grep -qx "smoke: all checks passed" <<<"$AOUT"'
 AOUT="$(bash "$REPO_ROOT/bin/agentic" test no-such-area 2>&1)"; ARC=$?
-ck "an unknown area exits 2 and lists the areas" '[ "$ARC" = 2 ] && grep -qx "lessons" <<<"$AOUT" && ! grep -q "^  pass\|^common$" <<<"$AOUT"'
+ck "an unknown area exits 2 and lists the areas" '[ "$ARC" = 2 ] && grep -qx "retro" <<<"$AOUT" && ! grep -q "^  pass\|^common$" <<<"$AOUT"'
 AR="$SANDBOX/area-repo"; mkdir -p "$AR/bin" "$AR/tests"; cp "$REPO_ROOT/bin/agentic" "$AR/bin/"
 for f in "$REPO_ROOT"/*; do case "${f##*/}" in bin|tests) ;; *) ln -s "$f" "$AR/${f##*/}" ;; esac; done
-awk '{ print } /^echo "== lessons"$/ { print "ck \"forced\" false" }' "$REPO_ROOT/tests/smoke.sh" > "$AR/tests/smoke.sh"
-AOUT="$(bash "$AR/bin/agentic" test lessons 2>&1)"; ARC=$?
+awk '{ print } /^echo "== retro"$/ { print "ck \"forced\" false" }' "$REPO_ROOT/tests/smoke.sh" > "$AR/tests/smoke.sh"
+AOUT="$(bash "$AR/bin/agentic" test retro 2>&1)"; ARC=$?
 ck "a failed check in one area gives a non-zero exit" '[ "$ARC" = 1 ] && grep -qx "  FAIL  forced" <<<"$AOUT" && grep -qx "smoke: 1 check(s) failed" <<<"$AOUT"'
 ck "test --list prints each area once"    '[ "$(bash "$REPO_ROOT/bin/agentic" test --list)" = "$(sed -n "s/^area //p" "$REPO_ROOT/tests/smoke.sh" | grep -vx common | sort -u)" ]'
 printf 'type -P jq; echo "jq=$SMOKE_JQ args=$*"\n' > "$AR/tests/smoke.sh"
-ck "test --no-jq hides jq, keeps it in SMOKE_JQ and passes the area" '[ "$(bash "$AR/bin/agentic" test --no-jq lessons)" = "jq=${SMOKE_JQ:-$(type -P jq)} args=lessons" ]'
+ck "test --no-jq hides jq, keeps it in SMOKE_JQ and passes the area" '[ "$(bash "$AR/bin/agentic" test --no-jq retro)" = "jq=${SMOKE_JQ:-$(type -P jq)} args=retro" ]'
 cat > "$AR/tests/smoke.sh" <<'EOF'
 case "$1" in --list) printf 'a\nb\nc\n' ;; b) echo "  FAIL  forced"; exit 1 ;; c) exit 3 ;; *) echo "  pass  $1" ;; esac
 EOF

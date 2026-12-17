@@ -332,8 +332,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | `agentic status [--all] [--project <substr>]` | Each open `/flow` task of each registered project: stage, age, cost and what it waits for. A task with no change in 14 days shows only with `--all`. A task at `committed` or later whose branch is in the default branch counts as merged and does not show: by its commits, or by its content after a squash merge. Then each session of the last 24 hours with no task: branch, short id, age and cost. The cost is as new as the last Stop of a session. A last line counts the faults of the last 7 days. It reads local files only, and it prints no title and no prompt text. |
 | `agentic faults [--since <date>] [--project <substr>]` | What failed with no notice: hook failures in sessions by hook and exit code, `fault` lines that a harness hook logged when one of its helpers failed, a check command that the runner refused, or a review that wrote no review record, asks because a hook could not read its input, and registered projects with a missing root or a `harness.yml` that differs from the trusted copy. A plain guard refusal writes a `block` line to `~/.agentic/skill-runs.jsonl`, with the hook name and a fixed tag of the rule, and without the reason. |
 | `agentic corrections` | The typed prompts that look like corrections, cut to 300 characters and grouped by count and project count. |
-| `agentic lessons` | Proposals: lessons that 2 or more projects share, and review findings seen 3 or more times. |
-| `agentic retro [--since <date>] [--min <n>] [--project <substr>]` | The proposals of `agentic lessons` for the last 30 days, then what repeats in the run log: guard refusals (3 lines on 2 days), asks (5 lines; a merge and a message are left out), faults and hook failures (2), and red checks (3 `ended-red` lines of a project). Each line gives the count and a target. `--min` changes each threshold. It prints proposals only: it writes no file and edits no skill, hook, `harness.yml` or `context/AGENTS.md`. |
+| `agentic retro [--since <date>] [--min <n>] [--project <substr>]` | What repeats in the run log of the last 30 days: guard refusals (3 lines on 2 days), asks (5 lines; a merge and a message are left out), faults and hook failures (2), and red checks (3 `ended-red` lines of a project). Each line gives the count and a target. `--min` changes each threshold. It prints proposals only: it writes no file and edits no skill, hook, `harness.yml` or `context/AGENTS.md`. |
 | `agentic find <query>` | The indexed sessions that match, each with its resume command. |
 | `agentic sessions index --rebuild` | Nothing. It recreates the index from the transcripts. |
 
@@ -360,7 +359,6 @@ agentic check [quick|full] | growth [base] | debt [path]
 agentic sessions index [--rebuild] | find <query> | stats [--since <date>] [--project <substr>]
 agentic corrections [--since <date>] [--project <substr>]
 agentic history <key|PR URL|task>
-agentic lessons              # proposals: lessons in 2+ projects, findings seen 3+ times
 agentic ste <file>... | -    # STE pass rate; a .jsonl is read as a transcript
 ```
 

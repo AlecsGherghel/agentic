@@ -183,10 +183,6 @@ Close a session by writing down what the next one needs.
 - The `session-context` hook feeds that note back in at the start of the next
   session, in any tool on this machine. It does **not** travel with a clone.
 
-`agentic lessons` uses no LLM and prints proposals only: lessons from feedback
-memories that two or more registered projects share, and `REVIEW.md` findings
-that repeat three or more times. Matches are approximate.
-
 ## check
 Run the project's own commands from `.agentic/harness.yml` — quick first, then
 full — fix failures for at most three rounds, and report with real output.
