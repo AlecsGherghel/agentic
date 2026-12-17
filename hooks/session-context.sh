@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The baseline goes under ~/.agentic/sessions/, outside every repo, so on-stop
-# can tell whether a session changed anything without writing into the project.
+# The session file goes under ~/.agentic/sessions/, outside every repo, so the
+# hooks keep their state without writing into the project.
 set -uo pipefail
 . "${BASH_SOURCE[0]%/*}/_common.sh"
 disabled session-context && exit 0
@@ -9,15 +9,13 @@ EVENT="$(jqr '.hook_event_name')"; [ -n "$EVENT" ] || EVENT="SessionStart"
 ROOT="$(repo_root)"
 [ -n "$ROOT" ] || exit 0          # not a git repo (e.g. a workspace root): nothing to say
 
-# Moving within the same repo must not re-baseline: that would hide this
-# session's changes from on-stop.
+# A move within the same repo has nothing new to say.
 if [ "$EVENT" = "CwdChanged" ] && [ -n "$HOOK_SESSION" ] \
    && grep -qF "\"root\": \"$ROOT\"" "$HOME/.agentic/sessions/$HOOK_SESSION.json" 2>/dev/null; then
   exit 0
 fi
 
 BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-HEAD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"
 DIRTY="$(git -C "$ROOT" status --porcelain 2>/dev/null)"
 DIRTY_N=$(printf '%s' "$DIRTY" | grep -c . || true)
 TICKET="$(printf '%s' "$BRANCH" | grep -oE '[A-Z]+-[0-9]+' | head -1 || true)"
@@ -115,13 +113,9 @@ fi
 
 if [ -n "$HOOK_SESSION" ]; then
   mkdir -p "$HOME/.agentic/sessions"
-  TREE=""
-  if { [ -d "$ROOT/.agentic" ] || [ -d "$ROOT/.docs" ]; } && command -v python3 >/dev/null 2>&1; then
-    TREE="$(python3 "$HOOK_DIR/_defs.py" tree "$ROOT" 2>/dev/null)"
-  fi
-  python3 -I - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$HEAD_SHA" "$TICKET" "$DIRTY" "$TREE" "$HOOK_DIR" <<'PY' 2>/dev/null || true
+  python3 -I - "$HOME/.agentic/sessions/$HOOK_SESSION.json" "$ROOT" "$BRANCH" "$TICKET" "$HOOK_DIR" <<'PY' 2>/dev/null || true
 import json, os, sys, time
-path, root, branch, head, ticket, dirty, tree, hook_dir = sys.argv[1:9]
+path, root, branch, ticket, hook_dir = sys.argv[1:6]
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
 sys.path.insert(0, hook_dir)
 from _atomic import write_json
@@ -129,27 +123,13 @@ prev = {}
 if os.path.exists(path):
     try: prev = json.load(open(path, encoding="utf-8"))
     except Exception: prev = {}
-# Claude Code repeats SessionStart with the same id after a compaction; a new
-# baseline then would hide every edit made before it from on-stop, and each
-# once-per-session check would fire again. Another repo starts fresh.
-same = prev.get("root") == root
-if same:
-    tree = prev.get("tree") or tree
-    head = prev.get("head", head)
-    dirty = prev.get("dirty", dirty)
-entry = {"root": root, "branch": branch, "head": head, "ticket": ticket, "tree": tree,
-         "dirty": dirty, "started": prev.get("started", time.time()), "nudged": prev.get("nudged", False)}
-if same:
-    entry.update((k, v) for k, v in prev.items() if k.endswith("_flagged"))
-write_json(path, entry, ensure_ascii=False)
-# The definitions index and the once-per-name files belong to the previous repo.
-if prev.get("root") and prev["root"] != root:
-    for ext in (".defs", ".dupes", ".callers_done"):
-        try: os.remove(path[:-5] + ext)
-        except OSError: pass
+# Claude Code repeats SessionStart with the same id after a compaction, and guard-ask
+# compares the start time with the task, so the first start time stays.
+write_json(path, {"root": root, "branch": branch, "ticket": ticket, "started": prev.get("started", time.time())},
+           ensure_ascii=False)
 PY
   if [ -d "$ROOT/.agentic" ] && command -v python3 >/dev/null 2>&1; then
-    MAP="$(python3 "$HOOK_DIR/_defs.py" map "$ROOT" "$HOME/.agentic/sessions/$HOOK_SESSION.defs" 2>/dev/null)"
+    MAP="$(python3 "$HOOK_DIR/_defs.py" map "$ROOT" 2>/dev/null)"
     [ -n "$MAP" ] && OUT="$OUT
 
 $MAP"

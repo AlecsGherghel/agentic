@@ -78,8 +78,8 @@ hooks:
     # - format-on-edit
 stop_check: false          # true runs check.quick when a session stops, once
 budget:
-  lines: ~                 # ~ or absent = 300; 0 = no budget. /check and the
-                           # stop hook warn when a session adds more
+  lines: ~                 # ~ or absent = 300; 0 = no budget. /check warns
+                           # when a session adds more
 # flow:                    # /flow; omit for defaults
 #   tracks: [API, WEB]     # optional track names; without it /flow makes a track for each part with its own context
 #   models: { reviewer_high: opus }   # optional, by role: implementer, implementer_high, reviewer, reviewer_high, scout; without it /flow selects

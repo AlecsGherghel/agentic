@@ -71,9 +71,9 @@ def misses(root, key):
                    f" (code +{m['code_added']}, tests +{m['test_added']}; tests count half).")
     added, removed = _defs.changed_definitions(root, base)
     out += ["Measure duplicate: " + d
-            for d in _defs.duplicates(root, "", added, removed, _defs.index_at(root, base, [n for _, n in added]))]
+            for d in _defs.duplicates(added, removed, _defs.index_at(root, base, [n for _, n in added]))]
     out += [f"Measure callers: removed `{name}` still has callers: {', '.join(where)}."
-            for name, where in _defs.open_callers(root, "", removed)]
+            for name, where in _defs.open_callers(root, removed)]
     # The whole name, in the spelling of _deps.pep508: a go.mod path and a scoped npm name hold / and @.
     allowed = {d.lower().replace("_", "-") for d in str(go.get("deps") or "").split()}
     new = sorted({n for _, n in _deps.added_since(root, base) if n.lower().replace("_", "-") not in allowed})
@@ -83,7 +83,7 @@ def misses(root, key):
     ac, at, bc, bt = _comments.measure(root, base, tree)
     if _comments.over(ac, at, bc, bt):
         out.append(f"Measure comments: {ac} of the {at} added lines are comments, against {bc} of {bt} in those files at the base.")
-    debug = _bloat.debug_lines(root, "", base, tree)
+    debug = _bloat.debug_lines(root, base, tree)
     if debug:
         out.append(f"Measure debug: debug statements on added lines: {some(debug)}.")
     skips, before, after = tests(root, base, tree)
@@ -177,7 +177,7 @@ def gate(root, key, cmd, trusted, action):
     for rel, (_, numbers) in sorted(_comments.added_lines(root, base, head).items()):
         lines = (_comments.read(os.path.join(root, rel)) or "").splitlines()
         marks += [f"{rel}:{n}" for n in numbers if n <= len(lines) and MARKER.search(lines[n - 1])]
-    docs = _bloat.new_docs(root, base, "")
+    docs = _bloat.new_docs(root, base)
     measures = (over + [f.split(": ", 1)[-1] for f in found if not f.startswith(("Measure skip", "Measure assertions", "Measure growth"))]
                 + ([f"new shortcut: marker at {some(marks)}"] if marks else []) + ([f"ad-hoc docs {some(docs)}"] if docs else []))
     items.append(("Measures", "; ".join(measures), f"growth {_growth.weighted(m)}/{limit or 'off'}"))

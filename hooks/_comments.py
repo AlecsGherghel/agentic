@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # A run wrote 16-19% comment lines into files whose history held 2-4%
-# (2026-10-19). Measures that jump for on-stop and for the commit gate.
+# (2026-10-19). Measures that jump for the commit gate.
 import io
 import os
 import re

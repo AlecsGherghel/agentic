@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Write a short handoff note for the current repo (.docs/SESSION.md) so the next session — in any tool, on this machine — resumes where this one stopped. Use at the end of a working session, when switching projects, or when the stop hook asks for it.
+description: Write a short handoff note for the current repo (.docs/SESSION.md) so the next session — in any tool, on this machine — resumes where this one stopped. Use at the end of a working session, or when switching projects.
 allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(date:*), Bash(mkdir:*), Bash(cat:*), Read, Write, Edit, Grep, Glob
 ---
 
@@ -69,5 +69,3 @@ exact conversation. Suggest a name for it with `/rename <project> <ticket>
   `.docs/sessions/` hold the history.
 - Never write anything outside `.docs/`. This is the whole footprint of this
   skill.
-- The stop hook asks for this once per session when files changed. If you write the
-  note, the hook accepts it. If you tell the user you skip it, the hook also accepts that.

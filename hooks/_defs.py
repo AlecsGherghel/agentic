@@ -1,8 +1,7 @@
 # The only copy of the definition regexes and the test-path rule. A regex, not a
 # parser: nested and dynamic definitions are missed on purpose.
-import fnmatch, json, os, re, shutil, subprocess, sys, tempfile, time
+import fnmatch, os, re, subprocess, sys, time
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
-from _atomic import write_json
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing"}
 TEST_FILES = ("test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "*_spec.rb", "conftest.py", "tests.rs", "*.bats")
@@ -142,10 +141,6 @@ def render_map(index):
     return "\n".join([head] + lines)
 
 
-def stem(session_json):
-    return session_json[:-5] if session_json.endswith(".json") else session_json
-
-
 def read_lines(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -158,37 +153,6 @@ def append(path, lines):
     if lines:
         with open(path, "a", encoding="utf-8") as f:
             f.write("".join(l + "\n" for l in lines))
-
-
-def tree(root):
-    # Only source files under the read cap: a large untracked file must not be
-    # hashed into .git/objects on every session start.
-    scratch = tempfile.mkdtemp()
-    idx = os.path.join(scratch, "index")
-    env = {**os.environ, "GIT_INDEX_FILE": idx}
-    try:
-        real = git(root, "rev-parse", "--path-format=absolute", "--git-path", "index").stdout.strip()
-        try:
-            shutil.copyfile(real, idx)
-        except OSError:
-            pass   # no commits yet: git builds a fresh index at a path that does not exist
-        def run(*a, **kw):
-            return subprocess.run(["git", "-C", root, *a], env=env, capture_output=True, text=True,
-                                  errors="replace", **kw)
-        # ls-files, not add -u: git add fails outright when one glob matches nothing.
-        changed = run("ls-files", "-z", "--modified", "--", *GLOBS).stdout.split("\0")
-        listed = run("ls-files", "-z", "--others", "--exclude-standard", "--", *GLOBS).stdout.split("\0")
-        paths = [rel for rel in dict.fromkeys(changed) if rel]
-        paths += [rel for rel in listed if rel and os.lstat(os.path.join(root, rel)).st_size <= MAX_BYTES]
-        if paths:
-            run("--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
-                input="\0".join(paths))
-        out = run("write-tree")
-        return out.stdout.strip() if out.returncode == 0 else ""
-    except OSError:
-        return ""
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def baseline_blobs(root, base, rels):
@@ -220,8 +184,8 @@ def changed_definitions(root, base):
     def keep(listed):
         return [rel for rel in listed.split("\0")
                 if rel and "\n" not in rel and not ours(rel) and not is_skipped(rel) and lang(rel)]
-    # Every tracked file, uncapped: the baseline stays the session-start tree, so a
-    # removal skipped here is never reported. Only untracked files, which cannot
+    # Every tracked file, uncapped: the base stays the same, so a removal skipped
+    # here is never reported. Only untracked files, which cannot
     # remove a name, are capped.
     tracked = keep(git(root, "diff", "--name-only", "--no-renames", "-z", base, "--").stdout)
     seen = set(tracked)
@@ -233,11 +197,11 @@ def changed_definitions(root, base):
         if time.monotonic() > end:
             break
         if old is TOO_BIG:
-            continue   # read as no definitions on either side, as tree() leaves big files out
+            continue   # read as no definitions on either side
         try:
             path = os.path.join(root, rel)
             if old is None and os.lstat(path).st_size > MAX_BYTES:
-                continue   # tree() left it out too, so every name in it would look new
+                continue   # every name in it would look new
             with open(path, encoding="utf-8", errors="replace") as f:
                 new = f.read()
         except OSError:
@@ -264,18 +228,10 @@ def index_at(root, rev, names):
     return index
 
 
-# With no index, the session-start snapshot. With no session file, nothing is once-only: the commit gate.
-def duplicates(root, session_json, added, removed, index=None):
-    base = stem(session_json)
-    if index is None:
-        try:
-            with open(base + ".defs", encoding="utf-8") as f:
-                index = json.load(f)
-        except (OSError, ValueError):
-            return []
+def duplicates(added, removed, index):
     # The index is the tree at the base: a definition moved away still sits there.
     gone = set(removed)
-    seen, out, new = set(read_lines(base + ".dupes")) if base else set(), [], []
+    seen, out = set(), []
     for rel, name in added:
         norm = normalise(name)
         if norm in seen or generic(name) or is_test(rel):
@@ -287,16 +243,12 @@ def duplicates(root, session_json, added, removed, index=None):
         if hit:
             out.append(f"New definition `{name}` in {rel}; `{hit[2]}` exists at {hit[0]}:{hit[1]}. "
                        "Lean rung 2: reuse it or say why not.")
-            new.append(norm); seen.add(norm)
-    if base:
-        append(base + ".dupes", new)
+            seen.add(norm)
     return out
 
 
-def open_callers(root, session_json, removed):
-    base = stem(session_json)
-    done = set(read_lines(base + ".callers_done")) if base else set()
-    todo = [n for n in dict.fromkeys(n for _, n in removed) if n not in done]
+def open_callers(root, removed):
+    todo = list(dict.fromkeys(n for _, n in removed))
     refs, rows = [], []
     if todo:
         # -e, not --: after -- git grep reads a pathspec.
@@ -316,32 +268,12 @@ def open_callers(root, session_json, removed):
         at = [f"{rel}:{n}" for rel, n, text in hits if call.search(text)]
         if at:
             refs.append((name, at[:10] + (["…"] if len(at) > 10 else [])))
-    if base:
-        append(base + ".callers_done", todo)
     return refs
 
 
-def main(argv):
-    cmd, root = argv[1], os.path.realpath(argv[2])
-    if cmd == "tree":
-        sha = tree(root)
-        if sha:
-            print(sha)
-        return
-    path = argv[3]
-    if cmd == "map":
-        index = build_index(root)
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        write_json(path, index)
-        out = render_map(index)
-        if out:
-            print(out)
-    elif cmd == "callers":
-        for name, at in open_callers(root, path, changed_definitions(root, "HEAD")[1]):
-            print(f"{name}: " + ", ".join(at))
-
-
 if __name__ == "__main__":
-    if not (len(sys.argv) == 4 and sys.argv[1] in ("map", "callers") or len(sys.argv) == 3 and sys.argv[1] == "tree"):
-        sys.exit("usage: _defs.py map|callers <root> <file> | tree <root>")
-    main(sys.argv)
+    if len(sys.argv) != 3 or sys.argv[1] != "map":
+        sys.exit("usage: _defs.py map <root>")
+    out = render_map(build_index(os.path.realpath(sys.argv[2])))
+    if out:
+        print(out)

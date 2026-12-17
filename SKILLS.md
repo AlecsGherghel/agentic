@@ -182,8 +182,6 @@ Close a session by writing down what the next one needs.
   else.
 - The `session-context` hook feeds that note back in at the start of the next
   session, in any tool on this machine. It does **not** travel with a clone.
-- The `on-stop` hook asks for a handoff once per session when files changed.
-  Writing the note satisfies it, and so does saying you are skipping it.
 
 `agentic lessons` uses no LLM and prints proposals only: lessons from feedback
 memories that two or more registered projects share, and `REVIEW.md` findings

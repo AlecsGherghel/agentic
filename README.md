@@ -118,7 +118,7 @@ A change that `/watch` makes needs a new check and a new review before
 | `guard-ask` | brief to report | Refuses a question while the task stage is `implementing`, `checked` or `reviewed`. |
 | `guard-git` | review to commit | Refuses a commit until the task Log shows a passed `agentic check full` and a `reviewer` agent run after the last implement line. Loading `/check` or `/review` does not count. Refuses it while `REVIEW.md` holds an open Blocking finding. |
 | `guard-outbound` | report to push, PR, comment, merge | Asks before each one. A push or a PR passes without the question only when its [gate mode](#gate-modes) covers it and the evidence gate holds. A comment and a merge always ask. |
-| `on-stop` | each turn end | Blocks the turn end for a stage that is not a `/flow` stage, a failed `stop_check`, and the clean-code measures in [Guardrails](#guardrails). |
+| `on-stop` | each turn end | Blocks the turn end for a stage that is not a `/flow` stage and for a red check of the tree. |
 
 The stage of a task is in `.docs/<KEY>/TASK.md`. The hooks read it there, and
 a new session, or a different tool, resumes from it. The hooks also write the
@@ -170,8 +170,6 @@ Without these files, the skills and the hooks use defaults.
 - Growth is the code lines plus half of the test lines, against
   `budget.lines`. Docs, lock files and generated files do not count. `bin/agentic growth` prints it, and `/check` reports it.
 - A session in a managed repo starts with a map of the definitions that exist.
-- A new definition whose name exists elsewhere blocks the turn end once. So
-  does a removed definition that is still called.
 - `bin/agentic debt` lists the `shortcut:` markers.
 - These checks read the diff, so an edit through the shell counts.
 
@@ -320,7 +318,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
 | `skill-run` | after Skill, Agent, Bash, their failures, a file edit, compaction, the start and the stop of a `reviewer` agent | Appends `ran /<skill>`, `spawned <type>`, `compacted`, `<stage> (session <id>)` after an edit that changes the `stage:` of a `TASK.md`, `resumed (session <id>)` at the first edit of it by another session, and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log, also for an `agentic check` call; notes once a session that a bare run writes no check record; `ended-red` after 3 identical failing check runs. At the start and the stop of a `reviewer` agent, writes the `review` record of the tree and one Log line. At the stage `implementing`, writes the `go` record with the terms of the brief and each action whose trusted mode is `task` to `~/.agentic/records/`. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. Every guard ask goes to the same file. |
 | `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, and the codebase map; after a compaction, the task's stage and last Log lines. |
-| `on-stop` | turn end | Blocks the turn end, each at most once a session, for growth over budget and new ad-hoc `.md` docs in a session bound to a `/flow` task with a `go` record, a comment-share jump, debugger calls on added lines, or a missing handoff; and for a new definition whose name exists elsewhere, a removed name still called, a "files outside the scope" finding, or a bad task stage. A session bound to a task with a `go` record counts each of these from the task base. Blocks up to 3 times for each tree, also with `stop_hook_active`, while the newest check record of that tree is red; then it writes `stop — red check (3 attempts)` to the Log. `stop_check` writes such a record. |
+| `on-stop` | turn end | Blocks the turn end for a bad task stage. Once a session, it says that `harness.yml` changed since the trust. Blocks up to 3 times for each tree, also with `stop_hook_active`, while the newest check record of that tree is red; then it writes `stop — red check (3 attempts)` to the Log. `stop_check` writes such a record. |
 | `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
 | `permission-mode` | prompt submit | Adds the line `Permission mode: <mode>` to the context, so the `/flow` brief can show the mode. |
 

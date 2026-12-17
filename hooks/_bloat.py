@@ -15,35 +15,25 @@ DEBUG = {
 }
 
 
-def _at_start(rel, before):
-    return any(rel == b or (b.endswith("/") and rel.startswith(b)) for b in before)
-
-
-def _paths(porcelain):
-    return [l[3:].split(" -> ")[-1] for l in porcelain.splitlines() if len(l) > 3]
-
-
-def new_docs(root, base, dirty_at_start):
-    before = _paths(dirty_at_start)
+def new_docs(root, base):
     found = set(git(root, "ls-files", "--others", "--exclude-standard").stdout.splitlines())
-    if base:
-        found |= set(git(root, "diff", "--name-only", "--diff-filter=A", base, "--").stdout.splitlines())
+    found |= set(git(root, "diff", "--name-only", "--diff-filter=A", base, "--").stdout.splitlines())
     out = []
     for rel in sorted(found):
         parts = rel.split("/")
         if not rel.endswith(".md") or DOC_DIRS & set(parts[:-1]) or is_test(rel):
             continue
-        if any(fnmatch.fnmatchcase(parts[-1], g) for g in DOC_NAMES) or _at_start(rel, before):
+        if any(fnmatch.fnmatchcase(parts[-1], g) for g in DOC_NAMES):
             continue
         out.append(rel)
     return out
 
 
-def debug_lines(root, dirty_at_start, base="HEAD", tree=None):
-    before, out = _paths(dirty_at_start), []
+def debug_lines(root, base, tree=None):
+    out = []
     for rel, (_, numbers) in sorted(added_lines(root, base, tree).items()):
         pattern = DEBUG.get(os.path.splitext(rel)[1])
-        if not pattern or is_test(rel) or _at_start(rel, before):
+        if not pattern or is_test(rel):
             continue
         text = read(os.path.join(root, rel))
         if text is None:

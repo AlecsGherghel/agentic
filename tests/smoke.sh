@@ -428,8 +428,7 @@ ck "session-context quiet when the local style is ste" 'out="$(h session-context
 rm -rf "$REPO/.claude"
 
 printf 'changed\n' >> "$REPO/a.txt"
-ck "on-stop nudges once"                  'h on-stop.sh stop | grep -q "\"decision\":\"block\""'
-ck "on-stop stays quiet after nudging"    '[ -z "$(h on-stop.sh stop)" ]'
+ck "on-stop is quiet for a change outside a task" '[ -z "$(h on-stop.sh stop)" ]'
 
 python3 -c "
 import json,sys,pathlib
@@ -501,21 +500,8 @@ node "$REPO_ROOT/lib/projects.mjs" remove "$KR" >/dev/null 2>&1
 ck "init, update and remove keep an old .agentic/kb folder" 'grep -qF "worker reads queue" "$KR/.agentic/kb/services.md"'
 
 area phase1
-echo "== stop nudge is scoped to onboarded repos"
 BARE="$SANDBOX/bare-repo"; git init -q -b main "$BARE"
 ( cd "$BARE" && printf 'x\n' > f.txt && git add f.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-python3 - "$SANDBOX" "$BARE" <<'PYEOF'
-import json, pathlib, sys
-d, repo = pathlib.Path(sys.argv[1]), sys.argv[2]
-(d / "bare-start.json").write_text(json.dumps({"session_id": "bare-1", "cwd": repo, "hook_event_name": "SessionStart"}))
-(d / "bare-stop.json").write_text(json.dumps({"session_id": "bare-1", "cwd": repo, "hook_event_name": "Stop", "stop_hook_active": False}))
-PYEOF
-bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/bare-start.json" >/dev/null 2>&1
-printf 'changed\n' >> "$BARE/f.txt"
-ck "no nudge in a non-onboarded repo"     '[ -z "$(bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/bare-stop.json")" ]'
-mkdir -p "$BARE/.docs"
-ck "nudge once it is onboarded"           'bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/bare-stop.json" | grep -q block'
-
 echo "== guard gaps and quieter hooks"
 python3 - "$SANDBOX" "$REPO" <<'PYEOF'
 import json, sys, pathlib
@@ -911,70 +897,39 @@ P5="$SANDBOX/proj5"; git init -q "$P5"; node "$REPO_ROOT/lib/projects.mjs" updat
 ck "--only=exclude creates no .agentic/"  '[ ! -e "$P5/.agentic" ]'
 
 area session-end
-echo "== growth budget at session end"
+echo "== growth budget and measures of a task"
 GR="$SANDBOX/grow"; git init -q -b main "$GR"; mkdir -p "$GR/.agentic" "$GR/.docs"
 ( cd "$GR" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-: > "$GR/.docs/SESSION.md"
-# Dated ahead so every case below counts as having a fresh handoff, leaving the
-# growth question as the only thing the hook can raise.
-python3 -c 'import os,sys,time; t=time.time()+3600; os.utime(sys.argv[1],(t,t))' "$GR/.docs/SESSION.md"
 gev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$GR" "$2" > "$SANDBOX/gr-$1-$2.json"; }
-# The task measures need a session that is bound to a task with a go record, so each session gets its own task.
+# The task measures need a task with a go record, so each case gets its own task.
 gbind() { local r="${2:-$GR}"; mkdir -p "$r/.docs/$1"
   printf -- '---\nkey: %s\ntier: standard\nstage: implementing\nbranch: main\n%b---\n## Log\n' "$1" "${3:-}" > "$r/.docs/$1/TASK.md"
   printf '{"session_id":"%s","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$1" "$r" "$r/.docs/$1/TASK.md" | bash "$REPO_ROOT/hooks/skill-run.sh"; }
 gstart() { gev "$1" SessionStart; bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/gr-$1-SessionStart.json" >/dev/null; }
 gbase() { gstart "$1"; gbind "$1"; }
 gstop() { gev "$1" Stop; bash "$REPO_ROOT/hooks/on-stop.sh" < "$SANDBOX/gr-$1-Stop.json"; }
+gmeas() { python3 "$REPO_ROOT/hooks/_measures.py" "$GR" "$1"; }
+ggrow() { python3 "$REPO_ROOT/hooks/_growth.py" "$GR"; }
 glines() { python3 -c "print('line\n'*$1)" > "$GR/$2"; }
 
 printf 'budget:\n  lines: ~\n' > "$GR/.agentic/harness.yml"
-gbase g1; glines 400 big.py
-ck "over the default budget, asks once"   'gstop g1 | grep -q "300-line budget"'
-ck "and stays quiet after asking"         '[ -z "$(gstop g1)" ]'
-rm "$GR/big.py"
-gbase g2; glines 50 small.py
-ck "under the budget, silent"             '[ -z "$(gstop g2)" ]'
+glines 400 big.py
+ck "over the default budget, growth exits 2" 'out="$(ggrow)"; [ $? = 2 ] && [[ "$out" == *"/300" ]]'
+rm "$GR/big.py"; glines 50 small.py
+ck "under the budget, growth exits 0"     'ggrow >/dev/null'
 rm "$GR/small.py"
 printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
-gbase g3; glines 40 mid.py
-ck "an explicit budget is honoured"       'gstop g3 | grep -q "10-line budget"'
+glines 40 mid.py
+ck "an explicit budget is honoured"       'out="$(ggrow)"; [ $? = 2 ] && [[ "$out" == *"/10" ]]'
 rm "$GR/mid.py"
 printf 'budget:\n  lines: 0\n' > "$GR/.agentic/harness.yml"
-gbase g4; glines 400 big.py
-ck "budget 0 switches it off"             '[ -z "$(gstop g4)" ]'
+glines 400 big.py
+ck "budget 0 switches it off"             'ggrow >/dev/null'
 rm "$GR/big.py"
 printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
-gbase g5; mkdir -p "$GR/.docs/d"; glines 400 .docs/d/note.md
-ck "harness files are not growth"         '[ -z "$(gstop g5)" ]'
+gstart g5; mkdir -p "$GR/.docs/d"; glines 400 .docs/d/note.md
+ck "harness files are not growth"         'ggrow >/dev/null'
 rm -rf "$GR/.docs/d"
-gbase g6; glines 400 big.py
-ck "growth nudge weighs tests at half"    'gstop g6 | grep -q "tests count half"'
-rm "$GR/big.py"
-gcompact() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"SessionStart","source":"compact"}' "$1" "${2:-$GR}" | bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null; }
-gbase g7; glines 395 big.py; gstop g7 >/dev/null
-gcompact g7; glines 398 big.py
-ck "a compacted start keeps the once-a-session flags" '! gstop g7 | grep -q "grew code"'
-rm "$GR/big.py"
-gbase g8; printf 'n\n' > "$GR/NOTES.md"; gcompact g8
-ck "work before a compaction is checked after it" 'gstop g8 | grep -q "New document file(s) in this task: NOTES.md"'
-rm "$GR/NOTES.md"
-GR2="$SANDBOX/grow2"; git init -q -b main "$GR2"; mkdir -p "$GR2/.agentic"; cp "$GR/.agentic/harness.yml" "$GR2/.agentic/"
-( cd "$GR2" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-gbase g9; glines 400 big.py; gstop g9 >/dev/null; rm "$GR/big.py"
-gcompact g9 "$GR2"; gbind g9 "$GR2"; glines 400 "../grow2/big.py"
-ck "another repo does not inherit the flags" 'printf "{\"session_id\":\"g9\",\"cwd\":\"%s\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}" "$GR2" | bash "$REPO_ROOT/hooks/on-stop.sh" | grep -q "grew code"'
-gbase g10; glines 15 mid.py; gstop g10 > "$SANDBOX/g10-1.out"
-ck "growth past the budget asks once"     'grep -q "over the 10-line budget" "$SANDBOX/g10-1.out" && grep -q "This will not ask again" "$SANDBOX/g10-1.out"'
-glines 18 mid.py; gstop g10 > "$SANDBOX/g10-2.out"
-ck "growth under the next threshold is quiet" '[ ! -s "$SANDBOX/g10-2.out" ]'
-glines 25 mid.py; gstop g10 > "$SANDBOX/g10-3.out"
-ck "growth past twice the budget does not ask again" '[ ! -s "$SANDBOX/g10-3.out" ]'
-glines 35 mid.py; gstop g10 > "$SANDBOX/g10-4.out"
-ck "and is quiet until the doubled one after" '[ ! -s "$SANDBOX/g10-4.out" ]'
-glines 45 mid.py; gstop g10 > "$SANDBOX/g10-5.out"
-ck "and not past four times the budget" '[ ! -s "$SANDBOX/g10-5.out" ]'
-rm "$GR/mid.py"
 
 GW="$SANDBOX/growsplit"; git init -q -b main "$GW"; mkdir -p "$GW/.agentic" "$GW/tests"
 ( cd "$GW" && echo x > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -1003,15 +958,8 @@ echo b >> "$GO/app.py"; gpc "$GO" commit -qam mine; gpc "$GO" pull -q --no-rebas
 ck "growth on main skips a pulled merge"  'python3 "$REPO_ROOT/hooks/_growth.py" "$GO" "$GOBASE" | grep -q "^Growth: code +1 −0, tests +0 −0, in 1 files"'
 gpc "$GO" remote set-head origin -d
 ck "and does so with no origin/HEAD"      'python3 "$REPO_ROOT/hooks/_growth.py" "$GO" "$GOBASE" | grep -q "^Growth: code +1 −0, tests +0 −0, in 1 files"'
-GC="$SANDBOX/growcount"; git init -q -b main "$GC"; mkdir -p "$GC/.docs"; gcc() { git -C "$GC" -c user.email=t@t -c user.name=t "$@" >/dev/null 2>&1; }
-echo a > "$GC/app.py"; gcc add app.py; gcc commit -qm init; gcc switch -qc feat
-gcev() { printf '{"session_id":"gc","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$GC" "$1"; }
-gcev SessionStart | bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null
-gcc switch -q main; echo u > "$GC/up.py"; gcc add up.py; gcc commit -qm up1; echo v >> "$GC/up.py"; gcc commit -qam up2
-gcc switch -q feat; echo c >> "$GC/app.py"; gcc commit -qam mine; gcc merge -q --no-edit main
-ck "handoff counts only this session's commits" 'gcev Stop | bash "$REPO_ROOT/hooks/on-stop.sh" | grep -q "now has 1 new commit(s)"'
 
-echo "== comment share at session end"
+echo "== comment share of a task"
 CM="$SANDBOX/cmt"; git init -q -b main "$CM"
 ( cd "$CM" && printf '# c\nx = 1\n' > m.py && git add m.py && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
 printf 'def f():\n    """doc\n    more"""\n    return "# not a comment"\n' >> "$CM/m.py"
@@ -1021,58 +969,42 @@ ck "comment counts use tokenize and HEAD" '[ "$(python3 "$REPO_ROOT/hooks/_comme
 printf 'budget:\n  lines: 0\n' > "$GR/.agentic/harness.yml"
 gcode() { python3 -c "print('# note\n' * $1 + 'x = 1\n' * $2, end='')" > "$GR/$3"; }
 gbase c1; gcode 30 20 heavy.py
-ck "a comment-heavy diff is flagged"      'gstop c1 | grep -q "Comments are 60% of the lines added"'
-ck "and only once a session"              '[ -z "$(gstop c1)" ]'
+ck "a comment-heavy diff is a miss"       'gmeas c1 | grep -q "^Measure comments: 30 of the 50 added lines are comments"'
 rm "$GR/heavy.py"
 gbase c2; gcode 2 48 lean.py
-ck "a lean diff is silent"                '[ -z "$(gstop c2)" ]'
+ck "a lean diff is no miss"               '[ -z "$(gmeas c2)" ]'
 rm "$GR/lean.py"
 gbase c3; gcode 8 32 small.py
-ck "a new file under the floor is silent" '[ -z "$(gstop c3)" ]'
+ck "a new file under the floor is no miss" '[ -z "$(gmeas c3)" ]'
 rm "$GR/small.py"
 gbase c4; gcode 11 489 long.py
-ck "a new file at 2% comments is silent"  '[ -z "$(gstop c4)" ]'
+ck "a new file at 2% comments is no miss" '[ -z "$(gmeas c4)" ]'
 rm "$GR/long.py"
 gbase c5; gcode 30 20 SKILL.md
-ck "prose files are not measured"         '[ -z "$(gstop c5)" ]'
+ck "prose files are not measured"         '[ -z "$(gmeas c5)" ]'
 rm "$GR/SKILL.md"
 gbase c6; gcode 12 28 fresh.py
-ck "a new file at 30% comments is flagged" 'gstop c6 | grep -q "Comments are 30% of the lines added"'
+ck "a new file at 30% comments is a miss" 'gmeas c6 | grep -q "^Measure comments: 12 of the 40 added lines are comments"'
 rm "$GR/fresh.py"
 gcode 12 10 keep.py; ( cd "$GR" && git add keep.py && git -c user.email=t@t -c user.name=t commit -qm keep ) >/dev/null 2>&1
 gbase c7; git -C "$GR" mv keep.py moved.py
-ck "a git mv is not new comments"         '[ -z "$(gstop c7)" ]'
+ck "a git mv is not new comments"         '[ -z "$(gmeas c7)" ]'
 git -C "$GR" mv moved.py keep.py
-cp -R "$REPO_ROOT/hooks" "$SANDBOX/hk"; printf 'def measure(root):\n    raise RuntimeError\n' > "$SANDBOX/hk/_comments.py"
-printf 'budget:\n  lines: 10\n' > "$GR/.agentic/harness.yml"
-gbase c8; glines 400 big.py; gev c8 Stop
-ck "a failing measure keeps other nudges" 'bash "$SANDBOX/hk/on-stop.sh" < "$SANDBOX/gr-c8-Stop.json" | grep -q "over the 10-line budget"'
-rm "$GR/big.py"
 
-echo "== ad-hoc docs and debug lines at session end"
+echo "== ad-hoc docs and debug lines of a task"
 printf 'budget:\n  lines: 0\n' > "$GR/.agentic/harness.yml"
-gbase b1; printf 'n\n' > "$GR/NOTES.md"; printf 'r\n' > "$GR/README.md"; mkdir -p "$GR/docs" "$GR/.github" "$GR/tests"; printf 'g\n' > "$GR/docs/guide.md"
+gdocs() { python3 -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _bloat; print(" ".join(_bloat.new_docs(sys.argv[2], "HEAD")))' "$REPO_ROOT/hooks" "$GR"; }
+printf 'n\n' > "$GR/NOTES.md"; printf 'r\n' > "$GR/README.md"; mkdir -p "$GR/docs" "$GR/.github" "$GR/tests"; printf 'g\n' > "$GR/docs/guide.md"
 for f in CLAUDE.md requirements.txt .github/PULL_REQUEST_TEMPLATE.md tests/fixture.md; do printf 'k\n' > "$GR/$f"; done
-ck "a new ad-hoc doc is flagged, project docs are not" 'gstop b1 | grep -q "New document file(s) in this task: NOTES.md\. Delete them"'
-ck "and only once a session"              '[ -z "$(gstop b1)" ]'
+ck "a new ad-hoc doc is named, project docs are not" '[ "$(gdocs)" = NOTES.md ]'
 rm -rf "$GR/NOTES.md" "$GR/README.md" "$GR/docs" "$GR/CLAUDE.md" "$GR/requirements.txt" "$GR/.github" "$GR/tests"
-printf 'o\n' > "$GR/old.md"; gbase b2; : > "$GR/data.dat"
-ck "a doc already there at start is silent" '[ -z "$(gstop b2)" ]'
-rm -f "$GR/old.md" "$GR/data.dat"
-printf 's\n' > "$GR/staged.md"; git -C "$GR" add staged.md; gbase b3; : > "$GR/data.dat"
-ck "a doc staged before the session is silent" '[ -z "$(gstop b3)" ]'
-git -C "$GR" rm -q --cached staged.md; rm -f "$GR/staged.md" "$GR/data.dat"
 mkdir -p "$GR/tests"; gbase d1
 printf 'breakpoint()\n' > "$GR/tests/test_a.py"; printf 'const a = 1\ndebugger\n' > "$GR/app.js"; printf 'x = 1\nbreakpoint()\n' > "$GR/dbg.py"
 printf 'print("usage: cli")\n' > "$GR/cli.py"; printf 'console.log("done") // debugger off\n' > "$GR/out.mjs"
-ck "debug statements on added lines are flagged" 'gstop d1 | grep -q "Debug statements on added lines: app.js:2, dbg.py:2\. Remove them"'
-ck "and only once a session"              '[ -z "$(gstop d1)" ]'
+ck "debug statements on added lines are a miss" '[ "$(gmeas d1)" = "Measure debug: debug statements on added lines: app.js:2, dbg.py:2." ]'
 rm -rf "$GR/tests" "$GR/app.js" "$GR/dbg.py" "$GR/cli.py" "$GR/out.mjs"
-printf 'breakpoint()\n' > "$GR/scratch.py"; gbase d3; : > "$GR/data.dat"
-ck "a debug line already there at start is silent" '[ -z "$(gstop d3)" ]'
-rm -f "$GR/scratch.py" "$GR/data.dat"
 gbase d2; printf 'x = 1\nprinted = x\n' > "$GR/clean.py"
-ck "code without debug statements is silent" '[ -z "$(gstop d2)" ]'
+ck "code without debug statements is no miss" '[ -z "$(gmeas d2)" ]'
 rm -f "$GR/clean.py"
 mkdir -p "$SANDBOX/failred"; printf '#!/bin/sh\ncase "$*" in *"_records.py red "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v python3)" > "$SANDBOX/failred/python3"; chmod +x "$SANDBOX/failred/python3"
 gbase d3; FN="$(grep -c '"fault"' "$JL" 2>/dev/null)"; OUT="$(PATH="$SANDBOX/failred:$PATH" gstop d3)"
@@ -1096,11 +1028,9 @@ ck "the go record has a time"             'grec t1 0 ts | grep -Eq "^[0-9T:-]+Z$
 gedit t1 t1
 ck "an edit with no stage change writes no go record" '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 1 ]'
 glines 20 mid.py
-ck "the budget of the go record outranks the project budget" '[ -z "$(gstop t1)" ]'
+ck "the budget of the go record outranks the project budget" '[ -z "$(gmeas t1)" ]'
 glines 60 mid.py
-ck "growth past the budget of the go record blocks" 'gstop t1 | grep -q "in this task: 61 weighted lines over the 50-line budget"'
-glines 61 mid.py
-ck "a second session on the branch gets no measure" '[ -z "$(gstop t2)" ]'
+ck "growth past the budget of the go record is a miss" 'gmeas t1 | grep -q "^Measure growth: 61 weighted lines over the 50-line budget of the go"'
 ck "a session with no Log line is not bound" '[ -z "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; task_for_session \"\$2\" t2" _ "$REPO_ROOT" "$GR")" ]'
 ck "a session with a Log line is bound"   '[ "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; task_for_session \"\$2\" t1" _ "$REPO_ROOT" "$GR")" = "$GR/.docs/t1/TASK.md" ]'
 ck "no session id binds no task"          '[ -z "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; task_for_session \"\$2\" \"\"" _ "$REPO_ROOT" "$GR")" ]'
@@ -1109,24 +1039,23 @@ ck "the first edit of TASK.md by a new session writes the resumed line" 'tail -1
 gedit t2 t1
 ck "and only one resumed line"            '[ "$(grep -c "resumed (session t2)" "$GR/.docs/t1/TASK.md")" = 1 ]'
 ck "a resumed line writes no go record"   '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 1 ]'
-glines 62 mid.py
-ck "the resumed session gets the measure" 'gstop t2 | grep -q "over the 50-line budget"'
+ck "the resumed session is bound to the task" '[ "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; task_for_session \"\$2\" t2" _ "$REPO_ROOT" "$GR")" = "$GR/.docs/t1/TASK.md" ]'
 gcommit mid.py; gsetstage t1 committed; gedit t1 t1; gsetstage t1 implementing; gedit t1 t1
 ck "a later go writes a second go record" '[ "$(grep -c "\"key\": \"t1\"" "$GREC")" = 2 ]'
 ck "and it keeps the first base"          '[ "$(grec t1 1 base)" = "$T0" ] && [ "$(git -C "$GR" rev-parse HEAD)" != "$T0" ]'
 gsetstage t1 merged; gedit t1 t1
 gstart t3
 glines 40 other.py; gcommit other.py; gbind t3; glines 5 small.py
-ck "a commit of another session does not count" '[ -z "$(gstop t3)" ]'
+ck "a commit of another session does not count" '[ -z "$(gmeas t3)" ]'
 glines 11 small.py
-ck "growth counts from the task base"     'gstop t3 | grep -q "grew code +12 −0, tests +0 −0 across 1 file(s) (1 new) in this task"'
+ck "growth counts from the task base"     'gmeas t3 | grep -q "^Measure growth: 12 weighted lines over the 10-line budget of the go (code +12, tests +0"'
 rm -f "$GR/small.py"; gsetstage t3 merged
 gbase t4; mkdir -p "$GR/.docs/t5"
 printf -- '---\nkey: t5\ntier: quick\nstage: implementing\nbranch: main\n---\n## Log\n- t implementing (session t5)\n' > "$GR/.docs/t5/TASK.md"
 gstart t5
 glines 400 big.py; printf 'n\n' > "$GR/NOTES.md"
-ck "no go record gives no signal"         '[ -z "$(gstop t5)" ]'
-ck "the same tree blocks the session with a go record" 'gstop t4 | grep -q "over the 10-line budget"'
+ck "no go record gives no miss"           '[ -z "$(gmeas t5)" ]'
+ck "the same tree is a miss for the task with a go record" 'gmeas t4 | grep -q "^Measure growth: 401 weighted lines over the 10-line budget"'
 rm -f "$GR/big.py" "$GR/NOTES.md"; rm -rf "$GR/.docs/t5"
 gbudget() { python3 -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _records; print(_records.task_base(sys.argv[2], sys.argv[3])[1])' "$REPO_ROOT/hooks" "$GR" "$1"; }
 gagain() { gsetstage "$1" committed; gedit "$1" "$1"; python3 -c 'import re,sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(s.replace("branch: main\n", "branch: main\nbudget: 900\n", 1) if "budget:" not in s else re.sub(r"(?m)^budget: .*$", "budget: 900", s))' "$GR/.docs/$1/TASK.md"; gsetstage "$1" implementing; gedit "$1" "$1"; }
@@ -1142,20 +1071,14 @@ ck "budget 0 in a go is no limit, so the other go holds" '[ "$(gbudget td)" = 90
 gsetstage td merged
 gstart ts; gbind ts "$GR" 'scope: src/ lib/*.py\n'; mkdir -p "$GR/src" "$GR/lib"
 printf 'a = 1\n' > "$GR/src/in.py"; printf 'b = 1\n' > "$GR/lib/in.py"; printf 'c = 1\n' > "$GR/out.py"
-gstop ts > "$SANDBOX/ts-1.out"
-ck "a file outside the scope gives the scope signal" 'grep -q "1 file(s) outside the scope of the task: out.py\." "$SANDBOX/ts-1.out"'
-ck "the scope signal fires once"          '[ -z "$(gstop ts)" ]'
+ck "a file outside the scope is named"   '[ "$(python3 -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _records; b, _, sc = _records.task_base(sys.argv[2], \"ts\"); print(\" \".join(_records.outside(sys.argv[2], b, sc)))" "$REPO_ROOT/hooks" "$GR")" = out.py ]'
 rm -rf "$GR/src" "$GR/lib" "$GR/out.py"; gsetstage ts merged
 rm -rf "$GR/big.py" "$GR/NOTES.md" "$GR/.docs/t5"; gsetstage t4 merged
 git -C "$GR" switch -q -c feat/tb; gstart t6; mkdir -p "$GR/.docs/t6"
 printf -- '---\nkey: t6\ntier: quick\nstage: implementing\nbranch: feat/tb\n---\n## Log\n' > "$GR/.docs/t6/TASK.md"
 glines 8 one.py; gcommit one.py; gedit t6 t6; glines 8 two.py
-ck "on a task branch the base is the merge base" 'gstop t6 | grep -q "grew code +18 −0"'
+ck "on a task branch the base is the merge base" 'gmeas t6 | grep -q "^Measure growth: 18 weighted lines"'
 git -C "$GR" switch -q main; git -C "$GR" branch -q -D feat/tb; rm -rf "$GR/two.py" "$GR/.docs/t6"
-gbase t7; git -C "$GR" checkout -q --orphan lost; gcommit a.txt; git -C "$GR" branch -q -M lost main 2>/dev/null
-glines 400 big.py
-ck "a base that HEAD does not hold gives no signal" '[ -z "$(gstop t7)" ]'
-rm -f "$GR/big.py"; gsetstage t7 merged
 
 GD="$SANDBOX/growdocs"; git init -q -b main "$GD"; mkdir -p "$GD/.agentic" "$GD/agents"
 ( cd "$GD" && echo x > a.py && git add a.py && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -1373,25 +1296,14 @@ fctx s2 >/dev/null; : > "$FX/new-a.txt"
 ftask() { printf -- '---\nkey: a\ntier: standard\nstage: %s\nbranch: feat/a\npr: %s\nupdated_at: %s\n---\n## Log\n- t planned\n' "$1" "$2" "$3" > "$FX/.docs/a/TASK.md"; }
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 ftask "implementing   # c" null "$NOW"
-ck "mid-run task: no handoff nudge"       'out="$(fl on-stop.sh stop-s2)" && [ -z "$out" ]'
-ck "mid-run task: nudged stays unset"     'grep -q "\"nudged\": false" "$SANDBOX/.agentic/sessions/s2.json"'
-ftask committed null "$NOW"
-ck "end gate: still no handoff nudge"     'out="$(fl on-stop.sh stop-s2)" && [ -z "$out" ]'
-ftask in-pr 7 "$NOW"
-FR="$(freason s2)"
-ck "stop nudge leads with the stage"      'case "$FR" in "Task a is at stage in-pr (standard tier). "*) true ;; *) false ;; esac'
-ck "stop nudge still asks for /handoff"   'printf "%s" "$FR" | grep -q "Run /handoff"'
-fctx s4 >/dev/null; : > "$FX/new-a2.txt"
-ftask committed null 2020-01-01T00:00:00Z
-FR="$(freason s4)"
-ck "task left at a gate: later session is nudged" 'case "$FR" in "Task a is at stage committed (standard tier). "*) true ;; *) false ;; esac'
+ck "a stage with a comment does not block the stop" 'out="$(fl on-stop.sh stop-s2)" && [ -z "$out" ]'
 ftask ci-red 7 "$NOW"; mkdir -p "$FX/.docs/w"
 printf -- '---\nkey: w\ntier: standard\nstage: review-requested\nbranch: feat/w\npr: 8\n---\n## Log\n' > "$FX/.docs/w/TASK.md"
 WCTX="$(fctx sw)"; rm -rf "$FX/.docs/w"
 ck "red CI points at /watch"              'case "$WCTX" in *"a · standard · stage ci-red · pr 7 · next: /watch"*) true ;; *) false ;; esac'
 ck "review comments point at /watch"      'case "$WCTX" in *"w · standard · stage review-requested · pr 8 · next: /watch"*) true ;; *) false ;; esac'
 
-# Stamped at write time: on-stop and guard-ask compare updated_at to the session start.
+# Stamped at write time: guard-ask compares updated_at to the session start.
 flog() { printf -- '---\nkey: a\ntier: standard\nstage: %s\nbranch: feat/a\npr: null\nupdated_at: %s\n---\n## Log\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$FX/.docs/a/TASK.md"; printf '%b' "$2" >> "$FX/.docs/a/TASK.md"; }
 fden() { fl "$1" "$2" | grep -q '"permissionDecision":"deny"'; }
 fctx s5 >/dev/null; : > "$FX/new-a3.txt"
@@ -1538,17 +1450,12 @@ flog implementing '- 2026-01-02T00:00:00Z sized — x\n- 2026-01-01T00:00:00Z pl
 ck "a backwards Log does not block the stop" 'out="$(fl on-stop.sh stop-s5)" && [ -z "$out" ]'
 ftask committed null 2020-01-01T00:00:00Z
 git -C "$FX" switch -q feat/none
-fctx s3 >/dev/null; : > "$FX/new-none.txt"
-FR="$(freason s3)"
-ck "no matching task, no stage line"      'printf "%s" "$FR" | grep -q "Run /handoff" && ! printf "%s" "$FR" | grep -q "is at stage"'
 
 git -C "$FX" switch -q -c feat/x; mkdir -p "$FX/.docs/x"
 printf -- '---\nkey: x\ntier: standard\nbranch: feat/x\n---\n## Log\n' > "$FX/.docs/x/TASK.md"
 ck "stage-less TASK.md gets no skill run" 'fnoop check'
-FCTX="$(fctx sx)"; : > "$FX/new-x.txt"
+FCTX="$(fctx sx)"
 ck "stage-less TASK.md is not listed"     '! has ".docs/x/TASK.md"'
-FR="$(freason sx)"
-ck "stage-less TASK.md, no stage line"    'printf "%s" "$FR" | grep -q "Run /handoff" && ! printf "%s" "$FR" | grep -q "is at stage"'
 
 TB="$SANDBOX/flow-tfb"; git init -q -b main "$TB"
 ( cd "$TB" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && git switch -q -c feat/t ) >/dev/null 2>&1
@@ -1626,155 +1533,86 @@ printf 'x = 1\n' > "$SC/x.py"
 printf 'echo ran >> "%s"\n' "$SANDBOX/quick.log" > "$SANDBOX/quick.sh"
 printf 'stop_check: true\ncheck:\n  quick: sh %s\n' "$SANDBOX/quick.sh" > "$SC/.agentic/harness.yml"
 dev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}\n' "$2" "$3" "$4" > "$SANDBOX/defs-$1.json"; }
-dev ss defs-1 "$DF" SessionStart; dev stop defs-1 "$DF" Stop; dev bare defs-2 "$DN" SessionStart
-dev scss defs-3 "$SC" SessionStart; dev scstop defs-3 "$SC" Stop; dev ss4 defs-4 "$DF" SessionStart; dev stop4 defs-4 "$DF" Stop
-dev ss5 defs-5 "$DF" SessionStart; dev stop5 defs-5 "$DF" Stop; dev ss6 defs-6 "$DF" SessionStart; dev stop6 defs-6 "$DF" Stop
+dev ss defs-1 "$DF" SessionStart; dev bare defs-2 "$DN" SessionStart
+dev scss defs-3 "$SC" SessionStart; dev scstop defs-3 "$SC" Stop
 dh() { bash "$REPO_ROOT/hooks/$1" < "$SANDBOX/defs-$2.json"; }
+# The duplicate and callers findings of the commit gate, from the base commit.
+dm() { python3 -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _defs
+r, b = sys.argv[2], sys.argv[3]; a, rm = _defs.changed_definitions(r, b)
+print("\n".join(_defs.duplicates(a, rm, _defs.index_at(r, b, [n for _, n in a]))
+                + ["Removed `%s` still has callers: %s." % (n, ", ".join(w)) for n, w in _defs.open_callers(r, rm)]))' "$REPO_ROOT/hooks" "$1" "${2:-HEAD}"; }
 DMAP="$(dh session-context.sh ss)"
 ck "map lists a known definition"         'printf "%s" "$DMAP" | grep -q "Codebase map" && printf "%s" "$DMAP" | grep -q "lib/: format_price"'
-ck "definitions cache is written"         'grep -q format_price "$SANDBOX/.agentic/sessions/defs-1.defs"'
 ck "no map without .agentic/"             '! dh session-context.sh bare | grep -q "Codebase map"'
-ck "no baseline tree without .agentic/"   'grep -q "\"tree\": \"\"" "$SANDBOX/.agentic/sessions/defs-2.json"'
 cp "$DF/lib/money.py" "$SANDBOX/money.py"
 printf '\n\ndef formatPrice(c):\n    return c\n' >> "$DF/lib/money.py"
-ck "a match in the same file is silent"   '! dh on-stop.sh stop | grep -q "New definition"'
+ck "a match in the same file is silent"   '! dm "$DF" | grep -q "New definition"'
 cp "$SANDBOX/money.py" "$DF/lib/money.py"
 printf 'def formatPrice(c):\n    return c\n' > "$DF/lib/cart.py"
-ck "a Bash edit duplicating a name blocks" 'dh on-stop.sh stop | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
-ck "the same duplicate is not asked twice" '! dh on-stop.sh stop | grep -q "formatPrice"'
+ck "a Bash edit duplicating a name is named" 'dm "$DF" | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
 printf 'class cart_total:\n    pass\n' > "$DF/lib/cart.py"
-ck "a renamed-case class is named"        'dh on-stop.sh stop | grep -q "cart_total. in lib/cart.py; .CartTotal. exists at lib/money.py:8"'
+ck "a renamed-case class is named"        'dm "$DF" | grep -q "cart_total. in lib/cart.py; .CartTotal. exists at lib/money.py:8"'
 printf 'def Load():\n    return 2\n' > "$DF/lib/cart.py"
-ck "a generic name is silent"             '! dh on-stop.sh stop | grep -q "New definition"'
+ck "a generic name is silent"             '! dm "$DF" | grep -q "New definition"'
 printf 'class Command:\n    pass\n' > "$DF/lib/cmd.py"
-ck "a Django Command class is silent"     '! dh on-stop.sh stop | grep -q "New definition"'
+ck "a Django Command class is silent"     '! dm "$DF" | grep -q "New definition"'
 rm "$DF/lib/cmd.py"
 mkdir -p "$DF/bots"; printf 'def apply_discount(t):\n    return t\n' > "$DF/bots/forms.py"
-ck "a match in another top folder is silent" '! dh on-stop.sh stop | grep -q "New definition"'
+ck "a match in another top folder is silent" '! dm "$DF" | grep -q "New definition"'
 rm -r "$DF/bots"
 printf 'def TaxRate():\n    return 0\n' > "$DF/lib/new.py"
-ck "an untracked file counts"             'dh on-stop.sh stop | grep -q "TaxRate. in lib/new.py; .tax_rate. exists at lib/money.py:16"'
+ck "an untracked file counts"             'dm "$DF" | grep -q "TaxRate. in lib/new.py; .tax_rate. exists at lib/money.py:16"'
+rm "$DF/lib/new.py"
 printf 'import os\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
-ck "a removed name with a caller blocks"  'dh on-stop.sh stop | grep -q "Removed .format_price. still has callers: app.py:2"'
-ck "and only once for that name"          '! dh on-stop.sh stop | grep -q "Removed"'
+ck "a removed name with a caller is named" 'dm "$DF" | grep -q "Removed .format_price. still has callers: app.py:2"'
 printf 'import os\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef tax_rate():\n    return 0\n' > "$DF/lib/money.py"
-ck "a name still defined elsewhere is silent" '! dh on-stop.sh stop | grep -q "Removed"'
-dh session-context.sh ss4 >/dev/null
-printf 'import os\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n' > "$DF/lib/money.py"
-ck "callers are checked for a file dirty at start" 'dh on-stop.sh stop4 | grep -q "Removed .tax_rate. still has callers: app.py:4"'
-dh session-context.sh ss5 >/dev/null
-printf 'class cart_total:\n    pass\n' > "$DF/lib/cart.py"; printf 'apply_discount(1)\n' >> "$DF/app.py"
-printf 'import os\n\n\nclass CartTotal:\n    pass\n' > "$DF/lib/money.py"
-dh on-stop.sh stop5 > "$SANDBOX/defs-5.out"
-ck "a session is blocked for its own findings" 'grep -q "New definition .cart_total." "$SANDBOX/defs-5.out" && grep -q "Removed .apply_discount. still has callers: app.py:5" "$SANDBOX/defs-5.out"'
-dh session-context.sh ss6 >/dev/null
-ck "a new session on that tree is not blocked again" '! dh on-stop.sh stop6 | grep -q "New definition\|Removed"'
-rm "$DF/lib/new.py"; printf 'def TaxRate():\n    return 0\n' > "$DF/lib/pricing.py"
-ck "a moved definition is not its own duplicate" '! dh on-stop.sh stop6 | grep -q "New definition\|Removed"'
-dev ss7 defs-7 "$DF" SessionStart; dev stop7 defs-7 "$DF" Stop
-dh session-context.sh ss7 >/dev/null; printf 'def tax_rate():\n    return 0\n' > "$DF/lib/cart.py"; dh session-context.sh ss7 >/dev/null
-ck "a repeated SessionStart keeps the start tree" 'dh on-stop.sh stop7 | grep -q "tax_rate. in lib/cart.py; .TaxRate. exists at lib/pricing.py:1"'
-dtree() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tree"])' "$SANDBOX/.agentic/sessions/$1.json"; }
-head -c 2097152 /dev/zero | tr '\0' x > "$DF/big.py"; printf 'y = 1\n' > "$DF/small.py"; printf 'z = 1\n' > "$DF/Up.PY"
-dev ss8 defs-8 "$DF" SessionStart; dh session-context.sh ss8 >/dev/null; DT="$(dtree defs-8)"
-ck "a large untracked file stays out of the tree" '! git -C "$DF" cat-file -e "$DT:big.py" 2>/dev/null && git -C "$DF" cat-file -e "$DT:small.py"'
-ck "an upper-case extension goes in"      'git -C "$DF" cat-file -e "$DT:Up.PY"'
+ck "a name still defined elsewhere is silent" '! dm "$DF" | grep -q "Removed .load."'
+cp "$SANDBOX/money.py" "$DF/lib/money.py"; printf 'x = 1\n' > "$DF/lib/cart.py"
+printf 'import os\n\n\ndef format_price(cents):\n    return cents\n\n\nclass CartTotal:\n    pass\n\n\ndef apply_discount(total):\n    return total\n\n\ndef load():\n    return 1\n' > "$DF/lib/money.py"
+printf 'def tax_rate():\n    return 0\n' > "$DF/lib/pricing.py"
+ck "a moved definition is not its own duplicate" '[ -z "$(dm "$DF")" ]'
+rm "$DF/lib/pricing.py"; cp "$SANDBOX/money.py" "$DF/lib/money.py"
 { printf 'import os\n'; head -c 1100000 /dev/zero | tr '\0' x | fold -w 78 | sed 's/^/# /'; printf '\n\nclass cart_total:\n    pass\n'; } > "$DF/big.py"
-dev ss10 defs-10 "$DF" SessionStart; dev stop10 defs-10 "$DF" Stop; dh session-context.sh ss10 >/dev/null
-ck "a large untracked file is not named as a duplicate" '! dh on-stop.sh stop10 | grep -q "New definition"'
-DZ="$SANDBOX/defs-nocommit"; git init -q -b main "$DZ"; mkdir -p "$DZ/.agentic" "$DZ/lib"; cp "$SANDBOX/money.py" "$DZ/lib/money.py"
-dev ss9 defs-9 "$DZ" SessionStart; dev stop9 defs-9 "$DZ" Stop; dh session-context.sh ss9 >/dev/null
-ck "a repo with no commits gets a tree"   '[ -n "$(dtree defs-9)" ]'
-printf 'def formatPrice(c):\n    return c\n' > "$DZ/lib/cart.py"
-ck "and its definitions are checked"      'dh on-stop.sh stop9 | grep -q "formatPrice. in lib/cart.py; .format_price. exists at lib/money.py:4"'
+ck "a large untracked file is not named as a duplicate" '! dm "$DF" | grep -q "New definition"'
+rm "$DF/big.py"
 DJ="$SANDBOX/defs-django"; git init -q -b main "$DJ"; mkdir -p "$DJ/.agentic" "$DJ/shop/migrations"
 printf 'class Migration(migrations.Migration):\n    pass\n' > "$DJ/shop/migrations/0001_initial.py"
 printf 'class Config(AppConfig):\n    pass\n' > "$DJ/shop/apps.py"
 ( cd "$DJ" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-dev ss27 defs-27 "$DJ" SessionStart; dev stop27 defs-27 "$DJ" Stop; dh session-context.sh ss27 >/dev/null
-cp "$DJ/shop/migrations/0001_initial.py" "$DJ/shop/migrations/0002_price.py"; dh on-stop.sh stop27 > "$SANDBOX/defs-27.out"
-ck "a Django migration is not a duplicate" '! grep -q "New definition" "$SANDBOX/defs-27.out"'
-mkdir -p "$DJ/blog"; cp "$DJ/shop/apps.py" "$DJ/blog/apps.py"; dh on-stop.sh stop27 > "$SANDBOX/defs-27b.out"
-ck "a framework class name is not a duplicate" '! grep -q "New definition" "$SANDBOX/defs-27b.out"'
-dsig() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("last_stop_sig",""))' "$SANDBOX/.agentic/sessions/$1.json"; }
-dev ss11 defs-11 "$DF" SessionStart; dev stop11 defs-11 "$DF" Stop; dh session-context.sh ss11 >/dev/null
-dh on-stop.sh stop11 >/dev/null; DS1="$(dsig defs-11)"
-ck "a stop stores its signature"          'printf "%s" "$DS1" | grep -qE "^[0-9a-f]{64}$"'
-dh on-stop.sh stop11 >/dev/null
-ck "an identical stop keeps it"           '[ "$(dsig defs-11)" = "$DS1" ]'
-printf 'w = 1\n' >> "$DF/small.py"; dh on-stop.sh stop11 >/dev/null
-ck "an edit changes it"                   '[ "$(dsig defs-11)" != "$DS1" ] && dsig defs-11 | grep -qE "^[0-9a-f]{64}$"'
-DW="$SANDBOX/defs-wt"; git init -q -b main "$DW"; mkdir -p "$DW/.agentic" "$DW/lib"; printf '/.agentic/\n' >> "$DW/.git/info/exclude"
-printf 'def format_price(c):\n    return c\n' > "$DW/lib/money.py"
-( cd "$DW" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-git -C "$DW" worktree add -q -b wt "$SANDBOX/defs-wt2" >/dev/null 2>&1; mkdir -p "$SANDBOX/defs-wt2/.agentic"
-dev ss19 defs-19 "$DW" SessionStart; dev stop19 defs-19 "$DW" Stop; dev wt19 defs-19 "$SANDBOX/defs-wt2" Stop
-dh session-context.sh ss19 >/dev/null; dh on-stop.sh stop19 >/dev/null
-printf 'def formatPrice(c):\n    return c\n' > "$DW/lib/cart.py"
-ck "a stop from a clean worktree is not skipped" 'dh on-stop.sh wt19 | grep -q "formatPrice. in lib/cart.py"'
-dh on-stop.sh stop19 >/dev/null; DS1="$(dsig defs-19)"; printf 'budget:\n  lines: 999\n' > "$DW/.agentic/harness.yml"
-dh on-stop.sh stop19 >/dev/null
-ck "a git-excluded harness.yml edit changes it" '[ -n "$DS1" ] && [ "$(dsig defs-19)" != "$DS1" ]'
+cp "$DJ/shop/migrations/0001_initial.py" "$DJ/shop/migrations/0002_price.py"
+ck "a Django migration is not a duplicate" '! dm "$DJ" | grep -q "New definition"'
+mkdir -p "$DJ/blog"; cp "$DJ/shop/apps.py" "$DJ/blog/apps.py"
+ck "a framework class name is not a duplicate" '! dm "$DJ" | grep -q "New definition"'
 DM="$SANDBOX/defs-many"; git init -q -b main "$DM"; mkdir -p "$DM/.agentic" "$DM/lib"
 printf 'def format_price(c):\n    return c\n\n\ndef apply_discount(t):\n    return t\n\n\ndef tax_rate():\n    return 0\n' > "$DM/lib/money.py"
 printf 'apply_discount(1)\ntax_rate()\nformat_price(2)\n' > "$DM/app.py"
 ( cd "$DM" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-dev ss12 defs-12 "$DM" SessionStart; dev stop12 defs-12 "$DM" Stop; dh session-context.sh ss12 >/dev/null
-printf 'def format_price(c):\n    return c\n' > "$DM/lib/money.py"; dh on-stop.sh stop12 > "$SANDBOX/defs-12.out"
-ck "two removed names are named in one block" 'grep -q "Removed .apply_discount. still has callers: app.py:1" "$SANDBOX/defs-12.out" && grep -q "Removed .tax_rate. still has callers: app.py:2" "$SANDBOX/defs-12.out"'
-dev ss13 defs-13 "$DM" SessionStart; dev stop13 defs-13 "$DM" Stop; dh session-context.sh ss13 >/dev/null
+printf 'def format_price(c):\n    return c\n' > "$DM/lib/money.py"; dm "$DM" > "$SANDBOX/defs-12.out"
+ck "two removed names are named together" 'grep -q "Removed .apply_discount. still has callers: app.py:1" "$SANDBOX/defs-12.out" && grep -q "Removed .tax_rate. still has callers: app.py:2" "$SANDBOX/defs-12.out"'
 rm "$DM/lib/money.py"
-ck "a deleted file's removed name is named" 'dh on-stop.sh stop13 | grep -q "Removed .format_price. still has callers: app.py:3"'
+ck "a deleted file's removed name is named" 'dm "$DM" | grep -q "Removed .format_price. still has callers: app.py:3"'
 DC="$SANDBOX/defs-cap"; git init -q -b main "$DC"; mkdir -p "$DC/.agentic" "$DC/lib" "$DC/yy"
 printf 'def format_price(c):\n    return c\n' > "$DC/lib/money.py"
 ( cd "$DC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-dev ss14 defs-14 "$DC" SessionStart; dev stop14 defs-14 "$DC" Stop; dh session-context.sh ss14 >/dev/null
 for i in $(seq 100 499); do printf 'def other_name_%s():\n    return 0\n' "$i" > "$DC/yy/g$i.py"; done
 printf 'def formatPrice(c):\n    return c\n' > "$DC/yy/g500.py"
-dh on-stop.sh stop14 > "$SANDBOX/defs-14.out"
-ck "past 400 untracked files the rest are skipped" '! grep -q "formatPrice" "$SANDBOX/defs-14.out"'
+ck "past 400 untracked files the rest are skipped" '! dm "$DC" | grep -q "formatPrice"'
 rm -rf "$DC"
 DC="$SANDBOX/defs-tracked"; git init -q -b main "$DC"; mkdir -p "$DC/.agentic" "$DC/zz"
 printf 'tax_rate()\n' > "$DC/app.py"
 for i in $(seq 100 499); do printf 'a = 0\n' > "$DC/zz/f$i.py"; done
 printf 'def tax_rate(): return 0\n' > "$DC/zz/f500.py"
 ( cd "$DC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-dev ss18 defs-18 "$DC" SessionStart; dev stop18 defs-18 "$DC" Stop; dh session-context.sh ss18 >/dev/null
 for i in $(seq 100 500); do printf 'a = 1\n' > "$DC/zz/f$i.py"; done
-ck "past 400 tracked files a removal is named" 'dh on-stop.sh stop18 | grep -q "Removed .tax_rate. still has callers: app.py:1"'
+ck "past 400 tracked files a removal is named" 'dm "$DC" | grep -q "Removed .tax_rate. still has callers: app.py:1"'
 rm -rf "$DC"
 DK="$SANDBOX/defs-skip"; git init -q -b main "$DK"; mkdir -p "$DK/.agentic" "$DK/lib"
 printf 'def format_price(c):\n    return c\n\n\ndef tax_rate():\n    return 0\n' > "$DK/lib/money.py"
 head -c 1100000 /dev/zero | tr '\0' x | fold -w 78 | sed 's/^/# /' > "$DK/lib/big.py"
 ( cd "$DK" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-dev ss15 defs-15 "$DK" SessionStart; dev stop15 defs-15 "$DK" Stop; dh session-context.sh ss15 >/dev/null
-printf 'def formatPrice(c):\n    return c\n' > "$DK/lib/cart.py"; dh on-stop.sh stop15 >/dev/null
-: > "$SANDBOX/.agentic/sessions/defs-15.dupes"
-ck "an unchanged tree skips the stop"     '[ -z "$(dh on-stop.sh stop15)" ]'
-printf 'w = 1\n' >> "$DK/lib/cart.py"
-ck "a changed tree runs it again"         'dh on-stop.sh stop15 | grep -q "formatPrice. in lib/cart.py"'
 printf '\n\ndef taxRate():\n    return 0\n' >> "$DK/lib/big.py"
-ck "a large tracked file is not read for names" '! dh on-stop.sh stop15 | grep -q "taxRate"'
-DU="$SANDBOX/defs-unborn"; git init -q -b main "$DU"; mkdir -p "$DU/.agentic" "$DU/lib"
-printf 'def format_price(c):\n    return c\n' > "$DU/lib/money.py"; printf 'x = 1\n' > "$DU/lib/cart.py"; git -C "$DU" add -A
-dev ss16 defs-16 "$DU" SessionStart; dev stop16 defs-16 "$DU" Stop; dh session-context.sh ss16 >/dev/null
-dh on-stop.sh stop16 >/dev/null; printf 'def formatPrice(c):\n    return c\n' > "$DU/lib/cart.py"
-ck "with no commits an edit to a staged file is seen" 'dh on-stop.sh stop16 | grep -q "formatPrice. in lib/cart.py"'
-DX="$SANDBOX/defs-excl"; git init -q -b feat/a "$DX"; mkdir -p "$DX/.agentic" "$DX/.docs/a"
-printf '/.docs/\n/.agentic/\n' >> "$DX/.git/info/exclude"; printf 'x = 1\n' > "$DX/x.py"
-( cd "$DX" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
-dev ss17 defs-17 "$DX" SessionStart; dev stop17 defs-17 "$DX" Stop; dh session-context.sh ss17 >/dev/null
-: > "$DX/.docs/SESSION.md"; printf 'x = 2\n' > "$DX/x.py"
-ck "a fresh handoff note is silent"       '[ -z "$(dh on-stop.sh stop17)" ]'
-rm "$DX/.docs/SESSION.md"
-ck "a deleted handoff note nudges again"  'dh on-stop.sh stop17 | grep -q "Run /handoff"'
-dev ss20 defs-20 "$DX" SessionStart; dev stop20 defs-20 "$DX" Stop; dh session-context.sh ss20 >/dev/null
-printf 'y = 1\n' > "$DX/y.py"
-printf -- '---\nkey: a\ntier: standard\nstage: implementing\nbranch: feat/a\npr: null\nupdated_at: %s\n---\n## Log\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DX/.docs/a/TASK.md"
-ck "a mid-run stage is silent"            '[ -z "$(dh on-stop.sh stop20)" ]'
-sed -i.bak 's/^stage: implementing$/stage: in-pr/' "$DX/.docs/a/TASK.md"; rm -f "$DX/.docs/a/TASK.md.bak"
-ck "a stage change alone runs the stop"   'dh on-stop.sh stop20 | grep -q "Task a is at stage in-pr"'
-rm -rf "$DK" "$DU" "$DX"
+ck "a large tracked file is not read for names" '! dm "$DK" | grep -q "taxRate"'
+rm -rf "$DK"
 
 dh session-context.sh scss >/dev/null; : > "$SANDBOX/quick.log"
 dh on-stop.sh scstop >/dev/null
@@ -2591,7 +2429,7 @@ printf -- '---\nkey: k\ntier: quick\nstage: implementing\nbranch: main\n---\n## 
 OUT="$(printf '{"session_id":"bk","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$BK/r" "$BK/r/.docs/k/TASK.md" | HOME="$BK/e" bash "$REPO_ROOT/hooks/skill-run.sh")"; RC=$?
 ck "a go record that cannot be written gives one fault line and the same hook output" '[ $RC = 0 ] && [ -z "$OUT" ] && grep -q "implementing" "$BK/r/.docs/k/TASK.md" && [ "$(grep -c "\"hook\":\"skill-run\",\"project\":\"r\",\"fault\":\"the go record was not written\"}$" "$BK/e/.agentic/skill-runs.jsonl")" -eq 1 ]'
 ck "each deny call of a guard names a fixed tag for its block line" '! grep -hE "(^|[ &)]) *deny \"" "$REPO_ROOT"/hooks/guard-*.sh "$REPO_ROOT"/hooks/protect-files.sh | grep -E "\"( ;;( esac)?)?$"'
-ck "each fault text in a hook is a fixed string" '! grep -hoE "fault \"[^\"]*\"" "$REPO_ROOT"/hooks/*.sh | grep -q "[\$\`\\\\]" && [ "$(grep -hoE "\|\| fault \"[^\"]+\"" "$REPO_ROOT"/hooks/*.sh | wc -l)" -eq 6 ]'
+ck "each fault text in a hook is a fixed string" '! grep -hoE "fault \"[^\"]*\"" "$REPO_ROOT"/hooks/*.sh | grep -q "[\$\`\\\\]" && [ "$(grep -hoE "\|\| fault \"[^\"]+\"" "$REPO_ROOT"/hooks/*.sh | wc -l)" -eq 5 ]'
 
 area gates
 echo "== gate modes"
@@ -3195,12 +3033,12 @@ printf 'def f():\n    return 1\n' > "$HR/m.py"
 ( cd "$HR" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
 hrun() { printf '{"session_id":"hard-1","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$HR" "$2" | bash "$REPO_ROOT/hooks/$1"; }
 SJ="$SANDBOX/.agentic/sessions/hard-1.json"
-hrun session-context.sh SessionStart >/dev/null; i0="$(ino "$SJ")"; d0="$(ino "${SJ%.json}.defs")"
+hrun session-context.sh SessionStart >/dev/null; i0="$(ino "$SJ")"
 hrun session-context.sh SessionStart >/dev/null
-ck "the session baseline is replaced by a rename" '[ -n "$i0" ] && [ "$(ino "$SJ")" != "$i0" ] && jok "$SJ"'
-ck "the definitions index is replaced by a rename" '[ -n "$d0" ] && [ "$(ino "${SJ%.json}.defs")" != "$d0" ] && jok "${SJ%.json}.defs"'
+ck "the session file is replaced by a rename" '[ -n "$i0" ] && [ "$(ino "$SJ")" != "$i0" ] && jok "$SJ"'
+printf 'stop_check: true\ncheck:\n  quick: true\n' > "$HR/.agentic/harness.yml"
 i0="$(ino "$SJ")"; printf 'x = 2\n' >> "$HR/m.py"; hrun on-stop.sh Stop >/dev/null
-ck "on-stop replaces the baseline by a rename" '[ -n "$i0" ] && [ "$(ino "$SJ")" != "$i0" ] && jok "$SJ" && notmp "$SANDBOX/.agentic/sessions"'
+ck "on-stop replaces the session file by a rename" '[ -n "$i0" ] && [ "$(ino "$SJ")" != "$i0" ] && jok "$SJ" && notmp "$SANDBOX/.agentic/sessions"'
 printf 'import os\nopen(os.path.join(os.path.dirname(__file__), "planted-ran"), "w")\n' > "$HR/json.py"; touch "$HR/shlex.py"
 # Claude runs a hook in the session folder, so python sees the repo as its current folder.
 printf 'y = 3\n' >> "$HR/m.py"; ( cd "$HR" && hrun session-context.sh SessionStart && hrun on-stop.sh Stop ) >/dev/null
@@ -3702,15 +3540,7 @@ ck "the scope is that of the first go"    '[ "$(python3 -c "import sys; sys.dont
 mgreset; : > "$MGREC"; mgpy 0 30 big.py
 ck "a task with no go record gets no measure" '[ -z "$(mgm)" ] && [ -z "$(mggit)" ]'
 mgreset; mgtask 'budget: 20\n'
-mgev() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","stop_hook_active":false}' "$1" "$MG" "$2"; }
-mgstop() { mgev "$1" SessionStart | bash "$REPO_ROOT/hooks/session-context.sh" >/dev/null; printf 'z = "%s"\n' "$1" > "$MG/z.py"; [ -z "${2:-}" ] || printf -- '- %s resumed (session %s)\n' "$NOW" "$1" >> "$MG/.docs/m/TASK.md"
-  mgev "$1" Stop | bash "$REPO_ROOT/hooks/on-stop.sh"; }
-printf 'x = 1\nbreakpoint()\n' > "$MG/dbg.py"; printf 'def formatPrice(c):\n    return c\n' > "$MG/lib/cart.py"; mgpy 12 4 heavy.py; mgc work; printf 'y = 1\n' > "$MG/y.py"
-out="$(mgstop mgs1)"
-ck "a session with no task of its own keeps the session baseline at Stop" '[[ "$out" != *"Debug statements"* && "$out" != *"Comments are"* && "$out" != *"New definition"* ]]'
-out="$(mgstop mgs2 bind)"
-ck "a bound session counts committed work from the task base at Stop" '[[ "$out" == *"Debug statements on added lines: dbg.py:2"* && "$out" == *"Comments are 55% of the lines added since the task base (12 of 22)"* && "$out" == *"formatPrice"*"exists at lib/money.py:1"* ]]'
-ck "in enforce the Stop text says that the commit gate refuses it, and in observe it does not" '[[ "$out" == *"Remove them, or say why each one stays. This will not ask again. The commit gate refuses this."* ]] && mgmode observe && [[ "$(mgstop mgs3 bind)" != *"The commit gate refuses this."* ]]'
+mgmode observe
 git -C "$MG" checkout -q --orphan lost; mgc lost; JN="$(jlines)"
 ck "an unknown base exits 3 and names the base" 'out="$(mgm)"; [ $? = 3 ] && [[ "$out" == "Measure base: the base of task m is not a commit that HEAD holds"* ]]'
 sed -i.bak 's/^branch: main$/branch: lost/' "$MG/.docs/m/TASK.md"
