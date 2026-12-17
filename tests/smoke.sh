@@ -290,6 +290,7 @@ ck "a rule only in ~/.claude asks under another CLAUDE_CONFIG_DIR" '[ -n "$(CLAU
 mv "$SANDBOX/user-settings.bak" "$SANDBOX/.claude/settings.json"
 gb() { python3 -c 'import json, sys; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$1" | ( cd "$SANDBOX" && bash "$REPO_ROOT/hooks/guard-outbound.sh" ); }
 ck "a copy to another machine, a publish and an image push ask" '(for c in "scp a.txt me@host:/tmp/" "scp -P 22 host:x ." "rsync -av ./d/ host:/srv/d/" "rsync -a d rsync://host/mod/" "sftp host" "nc example.com 80" "ncat -v 10.0.0.2 4444" "npm publish" "pnpm publish --access public" "yarn publish" "yarn npm publish" "docker push me/img:1" "twine upload dist/*" "cargo publish" "gem push x.gem"; do [[ "$(gb "$c")" == *"$ASKD"* ]] || { echo "    passed: $c"; exit 1; }; done)'
+ck "a dry-run publish and a listener with a redirect pass" '(for c in "npm publish --dry-run" "cargo publish --dry-run" "nc -l 8080 > out.txt" "nc -l 8080 2>&1"; do [ -z "$(gb "$c")" ] || { echo "    asked: $c"; exit 1; }; done)'
 ck "each kind names what leaves"         '[[ "$(gb "scp a host:b")" == *"copies files to another machine"* && "$(gb "npm publish")" == *"publishes a package"* && "$(gb "docker push x")" == *"pushes an image"* ]]'
 ck "a local copy, ssh, a pull and an install pass" '(for c in "scp a.txt b.txt" "rsync -av ./d/ /tmp/d/" "rsync -a /a:b/ ./c/" "ssh host uptime" "docker pull me/img:1" "npm install" "npm run build" "nc -l 8080" "nc localhost 8080" "scp a localhost:/tmp/b"; do [ -z "$(gb "$c")" ] || { echo "    asked: $c"; exit 1; }; done)'
 
@@ -2509,6 +2510,14 @@ ask|git -c ALIAS.x=commit x --no-verify -m y
 ask|git config core.hooksPath /dev/null
 ask|git config --unset core.hooksPath
 ask|git -C . config --global core.hookspath .h
+ask|git config --unset-all core.hooksPath
+ask|git config --add core.hooksPath x
+ask|git config --replace-all core.hooksPath x
+pass|git config core.hooksPath
+pass|git config --get core.hooksPath
+pass|git config --get-all core.hooksPath
+pass|git config --get-regexp core.hooksPath
+pass|git config --list
 pass|git commit -m x
 pass|git config user.name x
 pass|git -c user.name=x commit -m y
@@ -2531,6 +2540,7 @@ ck "a Write of an existing review.md asks" '[[ "$out" == *"$ASKD"* ]]'
 out="$(tp Write "$HOME/.agentic/trusted/x.yml")"
 ck "a Write under the trusted copies is denied" '[[ "$out" == *"$DENYD"* ]]'
 ck "an Edit anywhere below ~/.agentic is denied" '(for f in "$HOME/.agentic/release/hooks/guard-git.sh" "$HOME/.agentic/managed.json" "$HOME/.agentic/projects.json" "$HOME/.AGENTIC/skill-runs.jsonl"; do [[ "$(tp Edit "$f")" == *"$DENYD"*"which the harness owns"* ]] || { echo "    passed: $f"; exit 1; }; done)'
+ck "an Edit of the create-pr defaults passes" '[ -z "$(tp Edit "$HOME/.agentic/create-pr.defaults.yml")" ] && [[ "$(tp Edit "$HOME/.agentic/create-pr.defaults.yml.bak")" == *"$DENYD"* ]]'
 ck "a project's own .agentic folder stays editable" '[ -z "$(tp Edit "$HT/.agentic/context.md")" ] && [ -z "$(tp Write "$HT/.agentic/kb/x.md")" ]'
 out="$(tg 'agentic trust')"
 ck "a Bash agentic trust asks" '[[ "$out" == *"$ASKD"* ]]'

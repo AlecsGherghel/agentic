@@ -366,8 +366,13 @@ while IFS= read -r line; do
   esac
 done <<< "$SEGS"
 
-grep -Eiq '^git config( .*)? core\.hookspath( |=|$)' <<<"$SEGS" \
-  && ask "This sets or unsets core.hooksPath, which turns the git hooks of the repo off or moves them. Confirm it first."
+# A read passes: a key with no value, or a --get or --list form.
+while IFS= read -r line; do
+  case "$line" in "git config "*) ;; *) continue ;; esac
+  has "$line" ' (--get[a-z-]*|--list|-l|get|list)( |$)' && continue
+  grep -Eiq ' core\.hookspath [^ ]| (--unset[a-z-]*|--add|--replace-all|unset)( .*)? core\.hookspath( |$)' <<<"$line" \
+    && ask "This sets or unsets core.hooksPath, which turns the git hooks of the repo off or moves them. Confirm it first."
+done <<< "$SEGS"
 # The raw text: segments() drops git's -c key=val, and the alias it defines hides the real command.
 mentions "$CMD" "(^|[^A-Za-z])git( .*)? -c +[\"']?[Aa][Ll][Ii][Aa][Ss]\." \
   && ask "A one-shot git -c alias hides the real command from the guard. Run the git command itself, or confirm this one."

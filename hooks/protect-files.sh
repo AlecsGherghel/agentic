@@ -30,7 +30,10 @@ below() {
 }
 below trusted/ && deny "That is a trusted copy of a harness.yml, which the hooks obey. Only the user changes it, with agentic trust." trusted-copy
 below records/ && deny "That is the record store, which the gates read. Only the hooks write it." records
-below "" && deny "That is below ~/.agentic, which the harness owns. Change it with agentic release, agentic trust or agentic config." agentic-home
+# /create-pr saves the user's defaults there.
+DEFAULTS="create-pr.defaults.yml"
+{ [ "$LFILE" = "$(lc "$HOME/.agentic/$DEFAULTS")" ] || [ "$LREAL" = "$(lc "$AH/$DEFAULTS")" ]; } \
+  || ! below "" || deny "That is below ~/.agentic, which the harness owns. Change it with agentic release, agentic trust or agentic config." agentic-home
 # Below the trusted deny: one project's hooks.disable must not open every project's copy.
 disabled protect-files && exit 0
 

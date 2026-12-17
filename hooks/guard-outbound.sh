@@ -254,13 +254,14 @@ while IFS= read -r line; do
     sftp)
       ask "This copies files to another machine. Confirm the host and the files first." ;;
     nc|ncat)
-      # A listener names only ports; a word that is not a number is a host.
-      grep -Eq ' [^- 0-9/][^ ]*| [0-9][^ ]*[^ 0-9]' <<<" ${*:2}" && ! local_only "$line" \
+      # A listener names only ports; a word that is not a number is a host. A redirect is no host.
+      NCARGS="$(sed -E 's/ [0-9]*[<>]+(&[0-9-]*| *[^ ]*)//g' <<<" ${*:2}")"
+      grep -Eq ' [^- 0-9/][^ ]*| [0-9][^ ]*[^ 0-9]' <<<"$NCARGS" && ! local_only "$line" \
         && ask "This sends data to another machine. Confirm the host and the data first." ;;
     npm|pnpm|yarn|cargo|twine|gem|docker)
       case "$1 ${2:-} ${3:-}" in
         "npm publish "*|"pnpm publish "*|"yarn publish "*|"yarn npm publish"|"cargo publish "*|"twine upload "*|"gem push "*)
-          ask "This publishes a package. Confirm the package and the registry first." ;;
+          [[ " $line " == *" --dry-run "* ]] || ask "This publishes a package. Confirm the package and the registry first." ;;
         "docker push "*|"docker image push")
           ask "This pushes an image to a registry. Confirm the image and the registry first." ;;
       esac ;;
