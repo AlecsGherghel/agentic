@@ -127,6 +127,12 @@ remove_import_block() {
 doctor() {
   echo "agentic doctor (repo: $REPO_ROOT, tools: $TOOLS)"
   echo "Version: $(bash "$REPO_ROOT/lib/release.sh" version 2>/dev/null || echo unknown)"
+  # A --dev install links a work tree, whose changes are the point.
+  if [ -n "$PREV_ROOT" ] && [ -d "$RELEASE_DIR" ] && [ "$(cd -P "$PREV_ROOT" 2>/dev/null && pwd)" = "$(cd -P "$RELEASE_DIR" && pwd)" ]; then
+    n="$(git -C "$RELEASE_DIR" status --porcelain | grep -c .)" || true
+    if [ "$n" = 0 ]; then echo "  ok   $RELEASE_DIR matches its release tag"
+    else echo "  MISS $RELEASE_DIR has $n changed file(s), live in every session; see git -C $RELEASE_DIR status, then put the change in the repo and run agentic release <version>, or undo it and run agentic rollback <version>"; fi
+  fi
   echo "Dependencies:"
   for dep in node git python3 jq; do
     if [ "$dep" = python3 ] && ! python3 -c 'import json' >/dev/null 2>&1; then echo "  MISS python3 is required — the guard hooks ask for every command they cannot parse"

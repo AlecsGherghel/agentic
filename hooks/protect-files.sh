@@ -18,13 +18,19 @@ DIR="${FILE%/*}"
 while [ ! -d "$DIR" ] && [ "$DIR" != "${DIR%/*}" ]; do DIR="${DIR%/*}"; done
 REAL="$(cd -P "$DIR" 2>/dev/null && pwd)"
 REALFILE="$REAL${FILE#"$DIR"}"
-TRUSTED="$(cd -P "$HOME" 2>/dev/null && pwd)/.agentic/trusted/"
-NOTRUST="That is a trusted copy of a harness.yml, which the hooks obey. Only the user changes it, with agentic trust."
-case "$FILE" in "$HOME/.agentic/trusted/"*) deny "$NOTRUST" trusted-copy ;; esac
-[ -n "$REAL" ] && case "$REALFILE" in "$TRUSTED"*) deny "$NOTRUST" trusted-copy ;; esac
-NORECORDS="That is the record store, which the gates read. Only the hooks write it."
-case "$FILE" in "$HOME/.agentic/records/"*) deny "$NORECORDS" records ;; esac
-[ -n "$REAL" ] && case "$REALFILE" in "${TRUSTED%trusted/}records/"*) deny "$NORECORDS" records ;; esac
+AH="$(cd -P "$HOME" 2>/dev/null && pwd)/.agentic"
+[ -d "$AH" ] && AH="$(cd -P "$AH" && pwd)"
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+# Without letter case: a macOS disk opens ~/.AGENTIC/records as ~/.agentic/records.
+LFILE="$(lc "$FILE")"; LREAL="$([ -n "$REAL" ] && lc "$REALFILE")"
+below() {
+  case "$LFILE" in "$(lc "$HOME/.agentic/$1")"*) return 0 ;; esac
+  [ -n "$LREAL" ] && case "$LREAL" in "$(lc "$AH/$1")"*) return 0 ;; esac
+  return 1
+}
+below trusted/ && deny "That is a trusted copy of a harness.yml, which the hooks obey. Only the user changes it, with agentic trust." trusted-copy
+below records/ && deny "That is the record store, which the gates read. Only the hooks write it." records
+below "" && deny "That is below ~/.agentic, which the harness owns. Change it with agentic release, agentic trust or agentic config." agentic-home
 # Below the trusted deny: one project's hooks.disable must not open every project's copy.
 disabled protect-files && exit 0
 

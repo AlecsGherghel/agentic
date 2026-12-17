@@ -288,6 +288,10 @@ ck "silent when allowed in the user settings.json in ~/.claude" '[ -z "$(g homer
 ck "silent when allowed in the settings.json of CLAUDE_CONFIG_DIR" '[ -n "$(g cfgrule)" ] && [ -z "$(CLAUDE_CONFIG_DIR="$SANDBOX/cfg-allow" g cfgrule)" ]'
 ck "a rule only in ~/.claude asks under another CLAUDE_CONFIG_DIR" '[ -n "$(CLAUDE_CONFIG_DIR="$SANDBOX/cfg-allow" g homerule)" ]'
 mv "$SANDBOX/user-settings.bak" "$SANDBOX/.claude/settings.json"
+gb() { python3 -c 'import json, sys; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$1" | ( cd "$SANDBOX" && bash "$REPO_ROOT/hooks/guard-outbound.sh" ); }
+ck "a copy to another machine, a publish and an image push ask" '(for c in "scp a.txt me@host:/tmp/" "scp -P 22 host:x ." "rsync -av ./d/ host:/srv/d/" "rsync -a d rsync://host/mod/" "sftp host" "nc example.com 80" "ncat -v 10.0.0.2 4444" "npm publish" "pnpm publish --access public" "yarn publish" "yarn npm publish" "docker push me/img:1" "twine upload dist/*" "cargo publish" "gem push x.gem"; do [[ "$(gb "$c")" == *"$ASKD"* ]] || { echo "    passed: $c"; exit 1; }; done)'
+ck "each kind names what leaves"         '[[ "$(gb "scp a host:b")" == *"copies files to another machine"* && "$(gb "npm publish")" == *"publishes a package"* && "$(gb "docker push x")" == *"pushes an image"* ]]'
+ck "a local copy, ssh, a pull and an install pass" '(for c in "scp a.txt b.txt" "rsync -av ./d/ /tmp/d/" "rsync -a /a:b/ ./c/" "ssh host uptime" "docker pull me/img:1" "npm install" "npm run build" "nc -l 8080" "nc localhost 8080" "scp a localhost:/tmp/b"; do [ -z "$(gb "$c")" ] || { echo "    asked: $c"; exit 1; }; done)'
 
 area phase1
 echo "== phase 1 hooks"
@@ -2492,6 +2496,26 @@ ck "a forced branch move asks" '(for c in "git branch -f x HEAD" "git branch --f
 ck "a branch command that moves nothing is silent" '(for c in "git branch --show-current" "git branch" "git branch -vv" "git branch x" "git branch -m a b" "git branch -c a b" "git branch --merged" "git branch --format=x"; do [ "$(bgd guard-git.sh "$c")" = none ] || exit 1; done)'
 ck "git branch -d with a force form is denied like -D" '(for c in "git branch -d --forc x" "git branch --del --force x" "git branch --d -f x" "git branch -df x" "git branch -fd x" "git branch -d x --forc"; do [ "$(bgd guard-git.sh "$c")" = deny ] || exit 1; done)'
 ck "a plain git branch -d is still silent" '[ "$(bgd guard-git.sh "git branch -d x")" = none ] && [ "$(bgd guard-git.sh "git branch --delete x")" = none ]'
+# The record of what guard-git stops around the git hooks. The guards stop honest mistakes, not a
+# hostile agent, so the last three pass: a command fed to another shell or program is out of reach.
+printf 'git commit -m x\n' > "$BG/commit.sh"
+HOOKSKIP="deny|git commit --no-verify -m x
+deny|git commit -n -m x
+deny|git commit -am x --no-verif
+deny|git -c core.hooksPath=/dev/null commit -m x
+ask|git -c alias.ci=\"commit --no-verify\" ci -m x
+ask|git -c alias.ci=\"commit -n\" ci -m x
+ask|git -c ALIAS.x=commit x --no-verify -m y
+ask|git config core.hooksPath /dev/null
+ask|git config --unset core.hooksPath
+ask|git -C . config --global core.hookspath .h
+pass|git commit -m x
+pass|git config user.name x
+pass|git -c user.name=x commit -m y
+pass|echo \"git commit -n -m x\" | sh
+pass|python3 -c 'import subprocess; subprocess.run([\"git\", \"commit\", \"--no-verify\", \"-m\", \"x\"])'
+pass|sh $BG/commit.sh"
+ck "each hook-skipping spelling gets its decision" '(while IFS="|" read -r want c; do got="$(bgd guard-git.sh "$c")"; [ "$got" = none ] && got=pass; [ "$got" = "$want" ] || { echo "    $c: $got, not $want"; exit 1; }; done <<<"$HOOKSKIP")'
 
 HT="$SANDBOX/hooktrust"; git init -q -b main "$HT"; mkdir -p "$HT/.agentic" "$HT/.docs" "$HT/migrations"
 printf 'x\n' > "$HT/a.txt"; ( cd "$HT" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
@@ -2506,6 +2530,8 @@ out="$(tp Write "$HT/.agentic/review.md")"
 ck "a Write of an existing review.md asks" '[[ "$out" == *"$ASKD"* ]]'
 out="$(tp Write "$HOME/.agentic/trusted/x.yml")"
 ck "a Write under the trusted copies is denied" '[[ "$out" == *"$DENYD"* ]]'
+ck "an Edit anywhere below ~/.agentic is denied" '(for f in "$HOME/.agentic/release/hooks/guard-git.sh" "$HOME/.agentic/managed.json" "$HOME/.agentic/projects.json" "$HOME/.AGENTIC/skill-runs.jsonl"; do [[ "$(tp Edit "$f")" == *"$DENYD"*"which the harness owns"* ]] || { echo "    passed: $f"; exit 1; }; done)'
+ck "a project's own .agentic folder stays editable" '[ -z "$(tp Edit "$HT/.agentic/context.md")" ] && [ -z "$(tp Write "$HT/.agentic/kb/x.md")" ]'
 out="$(tg 'agentic trust')"
 ck "a Bash agentic trust asks" '[[ "$out" == *"$ASKD"* ]]'
 out="$(tg "sed -i '' s/a/b/ $HOME/.agentic/trusted/x.yml")"
@@ -3092,6 +3118,11 @@ ck "CLI link points at the release"       '[ "$(readlink "$AGENTIC_BIN_DIR/agent
 # Captured first: under pipefail, grep -q closing the pipe early fails doctor.
 doc="$("$AGENTIC_BIN_DIR/agentic" doctor 2>&1)"
 ck "version and doctor print v0.1.0"      '[ "$(bash "$A" version)" = v0.1.0 ] && grep -q "^Version: v0.1.0$" <<<"$doc"'
+ck "doctor says the release folder matches its tag" 'grep -qF "ok   $REL matches its release tag" <<<"$doc"'
+echo hand >> "$REL/skills/review/smoke-marker.txt"
+doc="$("$AGENTIC_BIN_DIR/agentic" doctor 2>&1)"; rc=$?
+ck "doctor flags a hand change in the release folder" '[ "$rc" = 1 ] && grep -qF "MISS $REL has 1 changed file(s)" <<<"$doc" && grep -q "agentic rollback" <<<"$doc" && [ "$(bash "$A" version)" = "v0.1.0 (changed)" ]'
+git -C "$REL" checkout -q -- .
 echo v2 > "$SRC/skills/review/smoke-marker.txt"
 ck "an edit in the copy is not live"      '[ "$(marker .claude)" = v1 ]'
 bash "$A" release v0.2.0 > "$SANDBOX/rel-dirty.log" 2>&1; rc=$?
@@ -3127,6 +3158,10 @@ bash "$A" release v0.3.0 > "$SANDBOX/rel3.log" 2>&1; rc=$?
 ck "failing tests stop the release"       '[ "$rc" != 0 ] && ! git -C "$SRC" rev-parse -q --verify refs/tags/v0.3.0 >/dev/null && [ "$(bash "$A" version)" = v0.1.0 ]'
 bash "$SRC/install.sh" --dev > "$SANDBOX/rel-dev.log" 2>&1
 ck "install --dev links the copy"         '[ "$(readlink "$SANDBOX/.claude/skills/review")" = "$SRC/skills/review" ] && bash "$A" version | grep -q "^dev ("'
+echo hand >> "$REL/skills/review/smoke-marker.txt"
+doc="$("$AGENTIC_BIN_DIR/agentic" doctor 2>&1)"
+ck "a --dev doctor has no release folder line" '[[ "$doc" == *"Version: dev ("* && "$doc" != *"$REL has"* && "$doc" != *"$REL matches"* ]]'
+git -C "$REL" checkout -q -- .
 # Last: the purge removes the sandbox install.
 bash "$REL/install.sh" > "$SANDBOX/rel-back.log" 2>&1
 bash "$REL/install.sh" --uninstall --purge > "$SANDBOX/rel-purge.log" 2>&1; rc=$?

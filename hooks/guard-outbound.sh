@@ -75,6 +75,15 @@ forge_reads() {
   return 1
 }
 
+# host:path, user@host:path, host::module or a URL. A path with a / before its first colon is local.
+remote_arg() {
+  local w
+  for w in "$@"; do
+    case "$w" in -*) ;; *://*) return 0 ;; *) [[ "$w" =~ ^[^/]*: ]] && return 0 ;; esac
+  done
+  return 1
+}
+
 local_only() {
   local hosts
   hosts="$(printf '%s' "$1" | grep -oiE 'https?://[^/: ]+' | sed -E 's#^[a-zA-Z]+://##')"
@@ -101,7 +110,7 @@ case "$TOOL" in
     exit 0 ;;
 esac
 
-load_segments '(^|[^A-Za-z])(git|gh|glab|curl|wget|http|xh)([^A-Za-z]|$)' || exit 0
+load_segments '(^|[^A-Za-z])(git|gh|glab|curl|wget|http|xh|scp|sftp|rsync|nc|ncat|npm|pnpm|yarn|docker|twine|cargo|gem)([^A-Za-z]|$)' || exit 0
 
 ROOT="$(repo_root)"
 BRANCH="$([ -n "$ROOT" ] && git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)"
@@ -238,6 +247,23 @@ while IFS= read -r line; do
       grep -Eiq ' (-d|--data[a-z-]*|-F|--form[a-z-]*|-T|--upload-file|--json|--post-data|--post-file|--body-data)( |=|$)| (-X|--request|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)|^(http|xh) (POST|PUT|PATCH|DELETE) ' <<<"$line" \
         && ! local_only "$line" \
         && ask "This sends data to a remote API. Confirm the endpoint and the payload first." ;;
+    # ssh alone passes: it is mostly a read, and a remote command it runs is out of reach here.
+    scp|rsync)
+      remote_arg "${@:2}" && ! local_only "$line" \
+        && ask "This copies files to another machine. Confirm the host and the files first." ;;
+    sftp)
+      ask "This copies files to another machine. Confirm the host and the files first." ;;
+    nc|ncat)
+      # A listener names only ports; a word that is not a number is a host.
+      grep -Eq ' [^- 0-9/][^ ]*| [0-9][^ ]*[^ 0-9]' <<<" ${*:2}" && ! local_only "$line" \
+        && ask "This sends data to another machine. Confirm the host and the data first." ;;
+    npm|pnpm|yarn|cargo|twine|gem|docker)
+      case "$1 ${2:-} ${3:-}" in
+        "npm publish "*|"pnpm publish "*|"yarn publish "*|"yarn npm publish"|"cargo publish "*|"twine upload "*|"gem push "*)
+          ask "This publishes a package. Confirm the package and the registry first." ;;
+        "docker push "*|"docker image push")
+          ask "This pushes an image to a registry. Confirm the image and the registry first." ;;
+      esac ;;
   esac
 done <<< "$SEGS"
 

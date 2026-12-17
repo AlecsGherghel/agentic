@@ -13,7 +13,7 @@ version() {
   local live
   live="$(cat "$HOME/.agentic/repo" 2>/dev/null)" || { echo "not installed"; return; }
   if [ -d "$RELEASE_DIR" ] && [ "$(physical "$live")" = "$(physical "$RELEASE_DIR")" ]; then
-    git -C "$RELEASE_DIR" describe --tags --always
+    echo "$(git -C "$RELEASE_DIR" describe --tags --always)$([ -z "$(git -C "$RELEASE_DIR" status --porcelain)" ] || echo ' (changed)')"
   else
     echo "dev ($live)"
   fi
