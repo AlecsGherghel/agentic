@@ -7,6 +7,7 @@ Version rule:
 
 ## v4.3.0
 - The hook writes the push and PR actions of a `go` record from the trusted modes. `/flow` no longer writes a `go:` line in `TASK.md`. The first `go` record of a task decides.
+- The word `none` in the `risk` field of a task is no risk area, so a task with no risk can pass the gate.
 - A review record names the tree that the reviewer read. A report with `at commit <sha>` in its Scope line gives a record for that commit, not for the work tree.
 - `protect-files` denies an Edit or Write below `~/.agentic`, but not `create-pr.defaults.yml`. A project's own `.agentic/` folder stays open.
 - `doctor` fails when a file in the release folder changed, and `version` then adds `(changed)`.

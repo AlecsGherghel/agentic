@@ -192,7 +192,7 @@ def gate(root, key, cmd, trusted, action, mode):
                   f"scope {len(changed)}/{len(changed)}"))
 
     # shortcut: a declared risk area asks too, upgrade with the content rows of annex D (migrations, workflows)
-    declared, extra = str(go.get("risk") or "").split(), project_risk(trusted)
+    declared, extra = [a for a in str(go.get("risk") or "").split() if a != "none"], project_risk(trusted)
     risky = [f"{r} ({a}, {'declared' if a in declared else 'not declared'})" for r in changed for a in [risk_area(r, extra)] if a]
     items.append(("Risk", some(risky) if risky else f"the go declares {' '.join(declared)}" if declared else "", "risk none"))
     return "", items

@@ -3020,6 +3020,12 @@ GM_RISK=hooks gm_task committed "$GOALL"
 ck "a risk path that the go declares still asks" 'egmiss Risk "hooks/x.sh (hooks, declared)"'
 GM_RISK=money eg src/b.py 'def b():\n    return 2\n'
 ck "a declared risk area with no risk path still asks" 'egmiss Risk "the go declares money"'
+GM_RISK=none eg src/b.py 'def b():\n    return 2\n'
+ck "risk none with no risk path passes the Risk item" '[ "$(gdec "$(gcmd push)")" = allow ] && grep -q "^ok    Risk: risk none$" <<<"$(eggate)"'
+GM_RISK=hooks eg src/b.py 'def b():\n    return 2\n'
+ck "risk hooks with no risk path still asks" 'egmiss Risk "the go declares hooks"'
+GM_RISK=none eg hooks/x.sh 'echo x\n'
+ck "risk none with a risk path is a Risk miss" 'egmiss Risk "hooks/x.sh (hooks, not declared)"'
 eg src/author.py 'x = 1\n' src/taxonomy.py 'y = 2\n'
 ck "a word matches a whole path part only" '[ "$(gdec "$(gcmd push)")" = allow ]'
 egrisk() { eg "$1" 'x\n'; egmiss Risk "$1 ($2, not declared)"; }

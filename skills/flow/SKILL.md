@@ -150,7 +150,7 @@ updated_at: <ISO>
   and a word that ends in `/` is a folder. `budget` is a number of weighted lines.
 - `risk` holds each area that the task touches: `auth`, `money`, `data`, `hooks`, `ci`, `infra`,
   `agent`, `deps`. A changed file in a risk area asks at the push, and the ask says whether
-  the brief declared the area.
+  the brief declared the area. When no area applies, omit `risk` or write `risk: none`.
 - In Claude, a hook freezes the terms when `stage:` becomes `implementing`. Write them before
   that edit. The task base is the merge base on a task branch, or the commit of that moment on
   the default branch. A later change of them changes no
