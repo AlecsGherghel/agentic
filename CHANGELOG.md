@@ -5,6 +5,19 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v4.2.0
+- A read of the record store or the trusted copies passes `guard-git` with no ask. A write, and a program that the guard cannot judge, still ask.
+- A linked worktree uses the trusted copy, the modes and the records of its main checkout. `agentic trust` from a worktree trusts the main checkout.
+- A check command from the trusted copy runs in `bash` with `pipefail`, so a `cd`, an env prefix or a pipe works. An untrusted command keeps the strict rule.
+- A check that leaves a detached child no longer hangs the runner after a timeout.
+- At the commit gate, `ran /check` and `ran /review` no longer count: a skill load is not evidence. A real check run and a spawned `reviewer` count.
+- A project with no check command needs only the review at the commit gate.
+- The commit deny names `agentic check full` and the reviewer. It names no way around the gate.
+- Add the owner key `gates: default: gate`: a push of the default branch then uses the evidence gate. Set it with `agentic config <project> default=gate`.
+- In mode `task` or `off`, each push or PR ask says why the gate did not open. The ask line holds a fixed `gate` tag, and `stats` and `retro` count the tags.
+- The skills run a push alone as `git push -u <remote> <branch>`.
+- `agentic test` runs the suite areas in parallel. `AGENTIC_TEST_JOBS` sets the count.
+
 ## v4.1.0
 - Add `agentic config`: a table of the `gates:` and `evidence:` modes of each project, as one level from 1 to 4.
 - `agentic config <project> level=<1-4>` writes the modes to `harness.yml` and prints the `agentic trust` line to run.
