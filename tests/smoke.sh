@@ -3504,9 +3504,18 @@ ck "a moved test with one more assertion is no miss" '[ -z "$(mgm)" ]'
 mgreset; mgless tests/run.sh >/dev/null; mgtask 'budget: 20\nwaive: tests\nscope: lib/ src/\n'
 ck "a later go does not waive the count rule" 'mgm | grep -q "^Measure assertions: 0 assertion"'
 : > "$MGREC"; mgtask 'budget: 20\nwaive: tests\nscope: lib/\n'; printf '@unittest.skip\n' >> "$MG/tests/test_a.py"
-ck "waive: tests lifts the count rule and not the skip rule" '[ "$(mgm)" = "Measure skip: added skip lines in tests: tests/test_a.py:10." ]'
+ck "waive: tests lifts the count rule and not the skip rule" '[ "$(mgm)" = "Measure skip: added skip lines in tests: tests/test_a.py:10.
+Measure scope: outside the scope of the go: tests/run.sh, tests/test_a.py. Move the change into the scope, or stop and ask the user for new terms." ]'
 mgtask 'scope: lib/ src/\n'
 ck "the scope is that of the first go"    '[ "$(python3 -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _records; print(_records.task_base(sys.argv[2], \"m\")[2])" "$REPO_ROOT/hooks" "$MG")" = "lib/" ]'
+mgreset; : > "$MGREC"; mgtask 'budget: 100\nscope: lib/\n'; mgmode enforce; printf 'n\n' > "$MG/NOTES.md"
+ck "at enforce a new ad-hoc doc denies the commit" '[[ "$(mggit)" == *"$DENYD"*"Measure docs: new ad-hoc docs: NOTES.md. Put each under .docs/ or remove it."* ]]'
+rm "$MG/NOTES.md"; printf 'x = 1\n' > "$MG/out.py"
+ck "at enforce a file outside the scope denies the commit" '[[ "$(mggit)" == *"$DENYD"*"Measure scope: outside the scope of the go: out.py. Move the change into the scope, or stop and ask the user for new terms."* ]]'
+printf 'n\n' > "$MG/NOTES.md"; mgmode observe; JN="$(jlines)"
+ck "at observe a doc and a file outside the scope pass, and the log holds both" '[ -z "$(mggit)" ] && [ "$(jlines)" = $((JN + 2)) ] && tail -2 "$JL" | head -1 | grep -q "\"would_deny\":\"Measure docs" && tail -1 "$JL" | grep -q "\"would_deny\":\"Measure scope: outside the scope of the go: NOTES.md, out.py"'
+rm "$MG/NOTES.md" "$MG/out.py"; mgmode enforce; printf 'x = 1\n' > "$MG/lib/in.py"
+ck "at enforce a file in the scope passes" '[ -z "$(mggit)" ]'
 mgreset; : > "$MGREC"; mgpy 0 30 big.py
 ck "a task with no go record gets no measure" '[ -z "$(mgm)" ] && [ -z "$(mggit)" ]'
 mgreset; mgtask 'budget: 20\n'

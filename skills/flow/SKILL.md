@@ -268,7 +268,7 @@ whose stage is skipped.
    `REVIEW.md` holds an open Blocking finding. With `evidence.review: enforce`, it wants a clean
    `review` record for the tree in place of both: no open Blocking and no open should-fix finding.
    With `evidence.measures: enforce`, it also refuses a clean-code measure over its limit,
-   counted from the task base. Bring the measure inside its limit. If you cannot, stop and
+   counted from the task base. A new ad-hoc doc and a file outside the scope count too. Bring the measure inside its limit. If you cannot, stop and
    report with `ASK:`. Never get around the gate.
 5. **In sync.** After `git fetch <remote> <base>`, `<remote>/<base>` is an ancestor of `HEAD`.
    Else run `/sync-branch`. A conflict is the Open item "run /sync-branch".

@@ -91,6 +91,13 @@ def misses(root, key):
         out.append(f"Measure skip: added skip lines in tests: {some(skips)}.")
     if after < before and "tests" not in str(go.get("waive") or "").split():
         out.append(f"Measure assertions: {after} assertion lines in the changed test files, {before} at the base.")
+    docs = _bloat.new_docs(root, base)
+    if docs:
+        out.append(f"Measure docs: new ad-hoc docs: {some(docs)}. Put each under .docs/ or remove it.")
+    outside = _records.outside(root, base, terms[2]) if terms[2] else []
+    if outside:
+        out.append(f"Measure scope: outside the scope of the go: {some(outside)}. Move the change into the scope,"
+                   " or stop and ask the user for new terms.")
     return out
 
 
@@ -178,7 +185,7 @@ def gate(root, key, cmd, trusted, action):
         lines = (_comments.read(os.path.join(root, rel)) or "").splitlines()
         marks += [f"{rel}:{n}" for n in numbers if n <= len(lines) and MARKER.search(lines[n - 1])]
     docs = _bloat.new_docs(root, base)
-    measures = (over + [f.split(": ", 1)[-1] for f in found if not f.startswith(("Measure skip", "Measure assertions", "Measure growth"))]
+    measures = (over + [f.split(": ", 1)[-1] for f in found if not f.startswith(("Measure skip", "Measure assertions", "Measure growth", "Measure docs", "Measure scope"))]
                 + ([f"new shortcut: marker at {some(marks)}"] if marks else []) + ([f"ad-hoc docs {some(docs)}"] if docs else []))
     items.append(("Measures", "; ".join(measures), f"growth {_growth.weighted(m)}/{limit or 'off'}"))
 
