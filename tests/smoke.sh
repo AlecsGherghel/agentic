@@ -2322,6 +2322,12 @@ printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"},{"root":"%s"},{"roo
 OUT="$(stx status --project work/p3)"
 ck "status hides a task whose branch is in the default branch, by a squash or a fast-forward" '! stin "$OUT" V-1 && ! stin "$OUT" V-4'
 ck "status keeps a task with a commit outside the default branch, and an empty branch before the commit" 'grep -Eq "^p3 +V-2 +in-pr " <<<"$OUT" && grep -Eq "^p3 +V-3 +implementing " <<<"$OUT"'
+p3task V-5 committed main; printf 'm\n' > "$P3/m.txt"; gc3 unpushed
+ck "a task on main with no origin stays" 'grep -Eq "^p3 +V-5 +committed " <<<"$(stx status --project work/p3)"'
+git init -q --bare "$ST/p3-origin.git"; git -C "$P3" remote add origin "$ST/p3-origin.git"; git -C "$P3" push -q origin main~1:refs/heads/main
+ck "a task on main stays while origin lacks its commit" 'grep -Eq "^p3 +V-5 +committed " <<<"$(stx status --project work/p3)"'
+git -C "$P3" push -q origin main
+ck "a task on main hides once origin holds its commit" '! stin "$(stx status --project work/p3)" V-5'
 echo "== faults"
 OUT="$(stx faults)"; RC=$?
 ck "faults lists a missing root and no other fault" '[ $RC = 0 ] && grep -Eq "^$ST/work/gone +the root is missing$" <<<"$OUT" && ! stin "$OUT" "Hook failures" && ! stin "$OUT" "harness.yml"'
