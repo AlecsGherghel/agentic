@@ -3648,6 +3648,19 @@ ck "a hand-back with no Verdict line gives no record" '[ "$(rvn)" = $((N1 + 2)) 
 rvreply "branch diff vs main: 1 files +1 −0" "Request changes — blocking 1 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. blocking · open · `a.js:1` — x\n'
 rvev SubagentStart h5; rvhb h5 "" "Verdict: Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"
 ck "a last message with a Verdict line holds, and the transcript is not read" '[ "$(rvn)" = $((N1 + 3)) ] && [ "$(rvlast verdict)" = "Approve" ]'
+# A session can ask the reviewer for another commit, as a branch of another worktree. The record is for the tree it read.
+OC="$(cd "$RV" && t="$(printf '100644 blob %s\tother.js\n' "$(printf 'o\n' | git hash-object -w --stdin)" | git mktree)" && git -c user.email=t@t -c user.name=t commit-tree -m other "$t")"
+OCT="$(python3 "$REPO_ROOT/hooks/_records.py" tree "$RV" "$OC")"; printf 'q\n' >> "$RV/a.js"; RT3="$(rvtree)"
+rvreply "branch diff vs main at commit $OC: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun o1
+ck "an Approve for another commit is a record for its tree" '[ -n "$OCT" ] && [ "$OCT" != "$RT3" ] && [ "$(rvlast tree)" = "$OCT" ] && rvlog | grep -q "review record .* Approve, blocking 0, tree ${OCT:0:7} (not this work tree)$"'
+ck "and it does not make the work tree clean" '! grep -q "\"tree\": \"$RT3\"" "$RVREC" && [[ "$(rvgit)" == *"$DENYD"* ]]'
+rvreply "branch diff vs main: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun o2
+ck "a Scope with no commit keeps the record for the work tree" '[ "$(rvlast tree)" = "$RT3" ] && [ -z "$(rvgit)" ]'
+rvreply "branch diff vs main (commit ${OC:0:7}): 1 files +1 −0" "Request changes — blocking 1 · should-fix 3 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. blocking · open · `other.js:1` — x\n- 2. should-fix · open · `other.js:1` — y\n'; rvrun o3
+ck "open findings for another commit do not make the work tree dirty" '[ "$(rvlast tree)" = "$OCT" ] && [ "$(rvlast blocking)" = 1 ] && [ -z "$(rvgit)" ]'
+N2="$(rvn)"; rvreply "branch diff vs main at commit deadbeefdeadbeef: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun o4
+ck "a Scope commit with no tree gives no record" '[ "$(rvn)" = "$N2" ] && rvlog | grep -q "no review record .* the Scope commit deadbeefdeadbeef has no tree here$"'
+( cd "$RV" && git checkout -q -- a.js )
 area measures
 echo "== measures at the commit gate"
 : "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"

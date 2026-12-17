@@ -121,6 +121,7 @@ VERDICT = re.compile(r"^\s*Verdict:\s*(Approve with comments|Approve|Request cha
 ORDER = ("Approve", "Approve with comments", "Request changes")
 FINDING = re.compile(r"^\s*- \d+\. (blocking|should-fix|nit|question) · (open|resolved|declined) · ", re.M)
 SCOPE = re.compile(r"^\s*Scope:\s*(?:re-review\b(?: of round (\d+))?|narrow review from tree ([0-9a-f]{64}|[0-9a-f]{40})\b)", re.M)
+AT = re.compile(r"^\s*Scope:[^\n]*?(?:\bcommit |\.\.\.?)([0-9a-f]{7,64})\b", re.M)
 
 
 # A background reviewer can end with a SubagentHandback tool call and no text, so its report is only in its transcript.
@@ -159,16 +160,22 @@ def review(root, start, payload):
         return "no review record — no start hash, so spawn a new reviewer"
     if start != tree(root):
         return "no review record — the tree changed in the review, so spawn the reviewer again"
+    # A reviewer can read another commit than the work tree, so its findings and its Approve hold for that tree only.
+    at = AT.search(reply)
+    read_tree = tree(root, at.group(1)) if at else start
+    if not read_tree:
+        return f"no review record — the Scope commit {at.group(1)} has no tree here"
     found, scope = FINDING.findall(reply), SCOPE.search(reply)
     blocking = found.count(("blocking", "open"))
-    write(root, {"kind": "review", "tree": start, "verdict": verdict.group(1), "blocking": blocking,
+    write(root, {"kind": "review", "tree": read_tree, "verdict": verdict.group(1), "blocking": blocking,
                   "should_fix": found.count(("should-fix", "open")),
                   "declined": found.count(("blocking", "declined")) + found.count(("should-fix", "declined")),
                   "agent": str(payload.get("agent_type") or ""), "model": str(payload.get("model") or ""),
                   "session": str(payload.get("session_id") or ""),
                   "from": (scope and scope.group(2)) or "", "re": int(scope.group(1) or 1) if scope and not scope.group(2) else 0,
                   "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-    return f"review record — {verdict.group(1)}, blocking {blocking}, tree {start[:7]}"
+    other = "" if read_tree == start else " (not this work tree)"
+    return f"review record — {verdict.group(1)}, blocking {blocking}, tree {read_tree[:7]}{other}"
 
 
 # Area reviewers of one round each write a record, so the worst one holds. A re-review and a

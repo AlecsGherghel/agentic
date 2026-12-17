@@ -95,7 +95,7 @@ record from it. Put the whole report in that one place. The record grammar witho
 one line per finding:
 
 ```
-Scope: <branch diff vs <base>: N files +A −D | re-review of round R-1: focus <files> | narrow review from tree <hash>: N files +A −D | audit <path>>
+Scope: <branch diff vs <base>[ at commit <sha>]: N files +A −D | re-review of round R-1: focus <files> | narrow review from tree <hash>: N files +A −D | audit <path>>
 Invariants: <each invariant the diff touches: "<short name> — held" or "<short name> — #n"; "none recorded" when neither file exists>
 Sheets: <languages whose sheet was loaded; "none for .<ext>" for the rest>
 Verdict: <Approve | Approve with comments | Request changes> — blocking B · should-fix S · nits N · questions Q · Lean: -L lines possible
@@ -111,6 +111,9 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
   `resolved` or `declined`. Separators are ` · `. Number the findings in severity order, blocking
   first.
 - Zero findings: write the header lines and no bullets.
+- When the diff ends at a commit and not at the work tree (for example, a branch of another
+  worktree), write `at commit <full sha>` in the Scope line. The hook then writes the record for
+  the tree of that commit. Name a base by its ref or bare sha, without the word `commit`.
 - Lean findings are `should-fix` when the code should not exist or duplicates something. They
   are `nit` when the fix only gives a shorter form.
 - Severity is blast radius: cross-tenant exposure, money errors and data loss outrank style.
