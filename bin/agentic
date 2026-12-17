@@ -65,7 +65,7 @@ case "${1:-help}" in
              [ -n "$task" ] || { echo "agentic gate: no open /flow task on this branch" >&2; exit 2; }
              echo "gates: push $(gate_mode "$root" push), pr $(gate_mode "$root" pr); evidence: check $(evidence_mode "$root" check), review $(evidence_mode "$root" review), measures $(evidence_mode "$root" measures)"
              gate_ready "$root" push "$(git -C "$root" rev-parse --abbrev-ref HEAD)" "${CLAUDE_CODE_SESSION_ID:-}" \
-               || { echo "MISS  ${GATE_WHY:-Evidence gate: the mode of push is ask, or the branch is the default branch.}"; exit 1; }
+               || { echo "MISS  ${GATE_WHY:-Evidence gate: the mode of push is ask.}"; exit 1; }
              python3 "$REPO_ROOT/hooks/_measures.py" items "$root" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$root" full)" \
                "$(trusted_harness "$root")" push "$GATE_MODE" ;;
   growth)    root="$(git rev-parse --show-toplevel)" || exit 1
@@ -111,7 +111,7 @@ usage: agentic <command>
   config               one table: the level, gate and evidence modes, and check commands of each project
   config <project> level=<1-4>
                        write the gates: and evidence: keys of that harness.yml; single keys work too
-                       (push=task); it prints the agentic trust command and never runs it
+                       (push=task, default=gate); it prints the agentic trust command and never runs it
   check [quick|full]   run the check command of harness.yml and record its exit code for this tree
   gate                 print the evidence gate items for the tree of this task; exit 1 on a miss; writes nothing
   growth [base]        code and test lines added since base (merge base by default); exit 2 over budget.lines

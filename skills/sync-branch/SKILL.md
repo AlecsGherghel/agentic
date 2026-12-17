@@ -46,6 +46,7 @@ Tell the user these facts:
 - The branch has **not** been pushed.
 
 If the branch was already pushed, say that the remote now needs a force-with-lease push. This push is a separate confirmed step.
+Run a plain push alone as `git push -u <remote> <branch>`, with no pipe and no redirect. A force push always asks.
 
 ## Notes
 - Never force-push here. The guard refuses a force-push to the default branch. Any push asks first.

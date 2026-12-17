@@ -58,8 +58,8 @@ a plain "fix X" request.
   at most. The `sync` stage runs `/sync-branch` only when the branch is behind
   its base; a conflict stops the stage and becomes an open item. In Claude,
   `guard-ask` refuses questions mid-run and `guard-git` refuses a commit
-  before the hook logged a check run (`/check` or the repo's check command)
-  and a review (`/review` or a spawned reviewer), or while `REVIEW.md` holds
+  before the hook logged a passed run of the repo's check command (as
+  `agentic check full` does) and a spawned `reviewer`, or while `REVIEW.md` holds
   an open Blocking finding; `on-stop` blocks an unknown stage or a Log out of
   order.
 - **End gate**: writes `.docs/<KEY>/REPORT.md` (changes, checks, review,

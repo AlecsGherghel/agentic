@@ -11,14 +11,15 @@ if command -v jq >/dev/null 2>&1 && printf '%s' "$HOOK_INPUT" | jq -e 'type=="ob
 elif printf '%s' "$HOOK_INPUT" | python3 -I -c 'import json,sys; sys.exit(not isinstance(json.load(sys.stdin), dict))' 2>/dev/null; then HOOK_PARSER=python3
 else HOOK_PARSER=""; fi
 
-# $1 is the reason, already a JSON string. $2 is the key of the line, ask when absent. A failed write must not change the decision, so the
+# $1 is the reason, already a JSON string. $2 is the key of the line, ask when absent. $3 is a fixed tag of
+# the evidence gate, so that stats can count a cause. A failed write must not change the decision, so the
 # subshell drops its output and status. tr keeps the names valid JSON with no jq and no python3.
 log_ask() {
   ( [ -n "$1" ] || exit
-    h="${0##*/}"; p="$(repo_root)"; p="${p:-${HOOK_CWD:-$PWD}}"
-    mkdir -p "$HOME/.agentic" && printf '{"ts":"%s","hook":"%s","project":"%s","%s":%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    h="${0##*/}"; p="$(repo_root)"; p="${p:-${HOOK_CWD:-$PWD}}"; g="$(printf '%s' "${3:-}" | tr -cd 'a-z0-9-')"
+    mkdir -p "$HOME/.agentic" && printf '{"ts":"%s","hook":"%s","project":"%s","%s":%s%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       "$(printf '%s' "${h%.sh}" | tr -cd 'A-Za-z0-9._-')" "$(printf '%s' "${p##*/}" | tr -cd 'A-Za-z0-9 ._-')" "${2:-ask}" "$1" \
-      >> "$HOME/.agentic/skill-runs.jsonl"
+      "${g:+,\"gate\":\"$g\"}" >> "$HOME/.agentic/skill-runs.jsonl"
   ) >/dev/null 2>&1
 }
 # The text is a fixed string of the hook. It must never hold the output of a command.
@@ -151,14 +152,16 @@ flow_stages() {
 }
 
 # Exit 1: the Log lacks a check or a review since its last implement line. Exit 2: REVIEW.md
-# holds an open Blocking finding, left in GREEN_OPEN. Only the exact lines skill-run.sh appends
-# count, or a passed check record of the present tree for the check. check.quick stands in for
-# the check only where the repo has no check.full.
+# holds an open Blocking finding, left in GREEN_OPEN. Only the exact check and spawned reviewer lines
+# of skill-run.sh count, or a passed check record of the present tree for the check. ran /check and
+# ran /review only say that a skill loaded. check.quick stands in where the repo has no check.full.
 # With enforce as $3 the review half is off: the review record of guard-git replaces it.
 green_evidence() {
   local stages nc=1 nr=1 ts revf k c
   stages="$(flow_stages "$1")"
   [ "${3:-}" != enforce ] || nr=0
+  # With no check command nothing can write check evidence, as the record rule of guard-git also says.
+  [ -n "$(harness_cmd "$1" full)$(harness_cmd "$1" quick)" ] || nc=0
   if [ -n "$stages" ]; then
     grep -qx check <<<"$stages" || nc=0
     grep -qx review <<<"$stages" || nr=0
@@ -168,8 +171,8 @@ green_evidence() {
       -v ts="$ts" -v ran="^- $ts ran " '
     BEGIN { c = !needc; r = !needr } /^## Log/ { L = 1; next } !L { next }
     /^- [^ ]+ (step [0-9]+\/[0-9]+ )?implement/ { c = !needc; r = !needr; next }
-    $0 ~ (ran "/check$") || $0 ~ (ran "check\\.full$") || (nofull && $0 ~ (ran "check\\.quick$")) { c = 1 }
-    $0 ~ (ran "/review$") || $0 ~ ("^- " ts " spawned reviewer( [(][^)]*[)])?$") { r = 1 }
+    $0 ~ (ran "check\\.full$") || (nofull && $0 ~ (ran "check\\.quick$")) { c = 1 }
+    $0 ~ ("^- " ts " spawned reviewer( [(][^)]*[)])?$") { r = 1 }
     END { exit !(c && r) }' "$2"; do
     # A check run with a pipe after it leaves no Log line. Its record names the tree and the real exit, so it counts.
     [ "$nc" = 1 ] || return 1
@@ -200,38 +203,45 @@ default_branch() {
   printf '%s' "$d"
 }
 
-# Any doubt prints ask. A tracked harness.yml is anyone's to write, so it sets no mode.
+# A tracked harness.yml is anyone's to write, so it sets nothing: only the trusted copy has a value.
+gates_value() {
+  local f; f="$(trusted_harness "$1")"; [ -n "$f" ] || return 0
+  sed -n '/^gates:/,/^[^[:space:]#]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
+    | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//"
+}
+
+# Any doubt prints ask.
 gate_mode() {
-  local f m
   case "$2" in push|pr) ;; *) echo ask; return ;; esac
-  f="$(trusted_harness "$1")"; [ -n "$f" ] || { echo ask; return; }
-  m="$(sed -n '/^gates:/,/^[^[:space:]#]/p' "$f" | sed -n "s/^[[:space:]][[:space:]]*$2:[[:space:]]*//p" | head -1 \
-    | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//")"
-  case "$m" in task|off) echo "$m" ;; *) echo ask ;; esac
+  case "$(gates_value "$1" "$2")" in task) echo task ;; off) echo off ;; *) echo ask ;; esac
 }
 
 # The tests before the items of the evidence gate, for ROOT ACTION BRANCH SESSION. Only the trusted
 # copy turns the gate on: a mode of task or off, and enforce for each evidence key. A failure
-# leaves its reason in GATE_WHY, empty where the ask of today holds. With no session, the binding is not tested.
+# leaves its reason in GATE_WHY and a fixed tag for the ask log in GATE_TAG, both empty for mode ask.
+# With no session, the binding is not tested.
 # shellcheck disable=SC2034  # read by the callers
 gate_ready() {
   local def k
-  GATE_WHY=""
+  GATE_WHY=""; GATE_TAG=""
   GATE_MODE="$(gate_mode "$1" "$2")"; [ "$GATE_MODE" != ask ] || return 1
   # push_ok passes only a push of the current branch, so the branch is the target.
-  # With no origin/HEAD the default is a guess between main and master, so both ask.
+  # With no origin/HEAD the default is a guess between main and master, so both count as default.
   if [ "$2" = push ]; then
+    GATE_WHY="Evidence gate: no default branch is known (no origin/HEAD, main or master)."; GATE_TAG=no-default-branch
     def="$(default_branch "$1")"; [ -n "$def" ] || return 1
-    case "$3" in "$def"|main|master) return 1 ;; esac
+    GATE_WHY="Evidence gate: this is the default branch, and gates.default is ask."; GATE_TAG=default-branch
+    case "$3" in "$def"|main|master) [ "$(gates_value "$1" default)" = gate ] || return 1 ;; esac
   fi
   GATE_WHY="Evidence gate: this session is not bound to an open task on the branch, at stage committed or later."
+  GATE_TAG=no-task
   GATE_TASK="$(task_for_branch "$1" "$4")"; [ -n "$GATE_TASK" ] || return 1
   case "$(tfield stage "$GATE_TASK")" in committed|in-pr|ci-red|ci-green|review-requested) ;; *) return 1 ;; esac
   for k in check review measures; do
-    GATE_WHY="Evidence gate: evidence.$k is not enforce in the trusted copy."
+    GATE_WHY="Evidence gate: evidence.$k is not enforce in the trusted copy."; GATE_TAG="evidence-$k"
     [ "$(evidence_mode "$1" "$k")" = enforce ] || return 1
   done
-  GATE_WHY=""
+  GATE_WHY=""; GATE_TAG=""
 }
 
 # Any doubt prints observe: only the user's trusted copy turns a new deny on.
@@ -262,6 +272,7 @@ allow() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissio
 # $2 is a fixed tag of the rule for the block line. The reason stays out of the log: it can hold a file name,
 # a path or text of a review. The tag - writes no block line: the evidence gate logs its own deny line.
 deny()  { [ "${2:-deny}" = - ] || log_ask "\"${2:-deny}\"" block; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(jstr "$1")"; exit 0; }
-ask()   { log_ask "$(jstr "${1:0:160}" 2>/dev/null)"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n'  "$(jstr "$1")"; exit 0; }
+# $2 is the fixed tag of an evidence gate miss, for the ask line.
+ask()   { log_ask "$(jstr "${1:0:160}" 2>/dev/null)" ask "${2:-}"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n'  "$(jstr "$1")"; exit 0; }
 context(){ printf '{"hookSpecificOutput":{"hookEventName":%s,"additionalContext":%s}}\n' "$(jstr "$2")" "$(jstr "$1")"; exit 0; }
 block() { printf '{"decision":"block","reason":%s}\n' "$(jstr "$1")"; exit 0; }

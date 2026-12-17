@@ -37,6 +37,8 @@ in these words:
   or absent `check.full` makes the level do nothing: each push still asks.
 - Offer a single key only when the user asks for a mix: `push=`, `pr=` (`ask|task|off`),
   `check=`, `review=`, `measures=` (`observe|enforce`).
+- `default=gate` lets a push of the default branch go through the evidence gate. With `ask`, that
+  push always asks. A level does not change it. Offer it only for a repo that commits to the default branch.
 
 ## 3. Write the change
 

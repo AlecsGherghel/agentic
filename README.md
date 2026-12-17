@@ -115,7 +115,7 @@ A change that `/watch` makes needs a new check and a new review before
 | Hook | Edge | What it does there |
 |---|---|---|
 | `guard-ask` | brief to report | Refuses a question while the task stage is `implementing`, `checked` or `reviewed`. |
-| `guard-git` | review to commit | Refuses a commit until the task Log shows a check run and a review after the last implement line. Refuses it while `REVIEW.md` holds an open Blocking finding. |
+| `guard-git` | review to commit | Refuses a commit until the task Log shows a passed `agentic check full` and a `reviewer` agent run after the last implement line. Loading `/check` or `/review` does not count. Refuses it while `REVIEW.md` holds an open Blocking finding. |
 | `guard-outbound` | report to push, PR, comment, merge | Asks before each one. A push or a PR passes without the question only when its [gate mode](#gate-modes) covers it and the evidence gate holds. A comment and a merge always ask. |
 | `on-stop` | each turn end | Blocks the turn end for a stage that is not a `/flow` stage, a failed `stop_check`, and the clean-code measures in [Guardrails](#guardrails). |
 
@@ -238,9 +238,11 @@ agentic trust ~/work/shop-api       # you put the change in force
 - `pending` shows that `harness.yml` differs from the trusted copy.
 - A write changes only the `gates:` and `evidence:` keys. Each other line and comment stays.
 - A single key works too: `agentic config shop-api push=task review=enforce`.
+- `default=gate` lets a push of the default branch go through the evidence gate. The `main` column shows it.
+  A level leaves it as it is.
 - The command prints the `agentic trust` line and never runs it. It writes no trusted copy and no settings file.
 - It warns when a level cannot work: `check.full` is refused or absent, or the current branch
-  is the default branch. The warning does not stop the write.
+  is the default branch while `default` is `ask`. The warning does not stop the write.
 - `/harness` shows the table and asks you for the level in these words.
 
 ## Gate modes
@@ -252,6 +254,7 @@ A `gates:` block in `harness.yml` sets a mode for each outbound action of a
 gates:
   push: task      # ask | task | off
   pr: task
+  default: ask    # ask | gate: a push of the default branch asks, or goes through the evidence gate
 ```
 
 | Mode | `guard-outbound` does this |
@@ -261,10 +264,12 @@ gates:
 | `off` | Passes the action with no `go:` line. |
 
 `task` and `off` pass a push or a PR only when the evidence gate holds. One miss gives
-the ask, and the ask names each miss. First, all of these are true:
+the ask, and the ask starts with the reason. The ask line in `~/.agentic/skill-runs.jsonl`
+holds a fixed `gate` tag, which `agentic stats` and `agentic retro` count. Run a push alone, as
+`git push -u <remote> <branch>`: a pipe, a redirect or a second command always asks. First, all of these are true:
 
 - The session is bound to a `/flow` task on the branch, at stage `committed` or later.
-- The branch is not the default branch.
+- The branch is not the default branch, or `default` is `gate`.
 - `evidence:` has `enforce` for `check`, `review` and `measures` in the trusted copy.
 - The work tree is the tree of `HEAD`.
 - The task has a `go` record. For `task`, that record names the action.
@@ -310,7 +315,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | Hook | Runs on | What it does |
 |---|---|---|
 | `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, or a non-read MCP tool. A push or a PR passes when its gate mode allows it and the evidence gate holds. |
-| `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command and a review ran, or while REVIEW.md holds an open Blocking finding. With `evidence.check: enforce`, also a commit of a tree with no passed check record. With `evidence.review: enforce`, a commit needs a clean review record for the tree, written by a hook from the reply of the `reviewer` agent, and REVIEW.md is not read. With `evidence.measures: enforce`, also a commit with a clean-code measure over its limit, counted from the task base. Asks before a command that names `~/.agentic/records`, and before a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. |
+| `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command passed and the `reviewer` agent ran, or while REVIEW.md holds an open Blocking finding. With `evidence.check: enforce`, also a commit of a tree with no passed check record. With `evidence.review: enforce`, a commit needs a clean review record for the tree, written by a hook from the reply of the `reviewer` agent, and REVIEW.md is not read. With `evidence.measures: enforce`, also a commit with a clean-code measure over its limit, counted from the task base. Asks before a command that names `~/.agentic/records`, and before a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, the record store `~/.agentic/records/`, and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |

@@ -34,6 +34,8 @@ Take the key from the branch name with the configured pattern. If that fails, ta
 
 Unless the user passed `--wip`, use this rule. If `/check` already passed in this session, proceed.
 If `/check` has not run, run the quick check. If it fails, do not commit. Report the failure and let the user decide.
+Under an open `/flow` task, the commit gate needs a passed `agentic check full` and a spawned `reviewer`
+after the last implement line. Run `/check` and `/review` first.
 
 With `--wip`, commit anyway. Say plainly in the report that you skipped the checks.
 

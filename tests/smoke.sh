@@ -1422,10 +1422,11 @@ mkdir -p "$FX/.agentic"; printf 'hooks:\n  disable: [guard-ask]\n' > "$FX/.agent
 ck "guard-ask can be disabled"            '[ -z "$(fl guard-ask.sh ask)" ]'
 rm -rf "$FX/.agentic"
 
-IMPL="- $NOW step 1/4 implement — done\n"; CHK="- $NOW ran /check\n"; REV="- $NOW ran /review\n"
+IMPL="- $NOW step 1/4 implement — done\n"; CHK="- $NOW ran check.full\n"; REV="- $NOW spawned reviewer\n"
 flog implementing '- t planned\n'
 ck "commit denied with no check or review" 'fden guard-git.sh commit'
-ck "commit deny names both ways to check" 'fl guard-git.sh commit | grep -qF "Run /check (or the repo'"'"'s check.full command)"'
+ck "commit deny names the check runner and the reviewer" 'fl guard-git.sh commit | grep -qF "Run agentic check full (check quick where the repo has no check.full) alone, and spawn the reviewer agent."'
+ck "commit deny names no way around the gate" '! fl guard-git.sh commit | grep -qiF "close the task"'
 flog implementing "$IMPL$CHK"
 ck "commit denied without a review"       'fden guard-git.sh commit'
 ck "deny text fits a check with no review" 'fl guard-git.sh commit | grep -qF "lacks a check run or a review"'
@@ -1446,7 +1447,9 @@ ck "other hook stage lines leave the gate open" '[ -z "$(fl guard-git.sh commit)
 flog implementing "$IMPL$CHK$REV- $NOW implement — fix round 1: y\n$CHK$REV"
 ck "commit allowed after the fix round is rechecked" '[ -z "$(fl guard-git.sh commit)" ]'
 flog reviewed "$IMPL- $NOW ran /check — pass: all green\n$REV"
+mkdir -p "$FX/.agentic"; printf 'check:\n  full: npm test\n' > "$FX/.agentic/harness.yml"
 ck "a hand-typed ran /check does not count" 'fden guard-git.sh commit'
+rm -rf "$FX/.agentic"
 flog reviewed "$CHK$REV- $NOW implemented — x\n"
 ck "an implemented line resets the gate"  'fden guard-git.sh commit'
 flog reviewed "$CHK$REV- $NOW implementing — x\n"
@@ -1461,7 +1464,7 @@ flog implementing '- t planned\n'
 ck "commit elsewhere via -C is not gated" '[ -z "$(fl guard-git.sh commit-C)" ]'
 ck "commit elsewhere via cd is not gated" '[ -z "$(fl guard-git.sh commit-cd)" ]'
 ck "commit via -C into this repo is gated" 'fden guard-git.sh commit-Cself'
-mkdir -p "$FX/.agentic"; printf 'flow:\n  stages: [implement, check, commit]\n' > "$FX/.agentic/harness.yml"
+mkdir -p "$FX/.agentic"; printf 'flow:\n  stages: [implement, check, commit]\ncheck:\n  full: npm test\n' > "$FX/.agentic/harness.yml"
 flog implementing "$IMPL$CHK"
 ck "review left out of flow.stages is not required" '[ -z "$(fl guard-git.sh commit)" ]'
 flog implementing "$IMPL"
@@ -1477,15 +1480,27 @@ printf 'check:\n  quick: node --check a.js\n  full: ~\n' > "$FX/.agentic/harness
 ck "check.quick counts when check.full is unset" '[ -z "$(fl guard-git.sh commit)" ]'
 printf 'check:\n  quick: node --check a.js\n  full: ~ # none\n' > "$FX/.agentic/harness.yml"
 ck "a commented ~ leaves check.full unset" '[ -z "$(fl guard-git.sh commit)" ]'
-rm -rf "$FX/.agentic"
+# A check command, so that the check half of the gate applies.
+mkdir -p "$FX/.agentic"; printf 'check:\n  full: npm test\n' > "$FX/.agentic/harness.yml"
+flog implementing "$IMPL- $NOW ran /check\n$SREV"
+ck "a ran /check line is not a check run" 'fden guard-git.sh commit'
+flog implementing "$IMPL$CHK- $NOW ran /review\n"
+ck "a ran /review line is not a review" 'fden guard-git.sh commit'
+flog implementing "$IMPL- $NOW ran /check\n- $NOW ran /review\n"
+ck "the two skill load lines together deny the commit" 'fden guard-git.sh commit'
 flog implementing "$IMPL$CHK$SREV"
-ck "ran /check and a reviewer spawn allow the commit" '[ -z "$(fl guard-git.sh commit)" ]'
+ck "ran check.full and a reviewer spawn allow the commit" '[ -z "$(fl guard-git.sh commit)" ]'
 flog implementing "$IMPL$CHK- $NOW spawned implementer (opus)\n"
 ck "another agent spawn is not a review"  'fden guard-git.sh commit'
 flog implementing "$IMPL$CHK- $NOW spawned reviewer looked fine\n"
 ck "a hand-typed spawned reviewer does not count" 'fden guard-git.sh commit'
 flog implementing "$IMPL- $NOW ran check.full — pass\n$SREV"
 ck "a hand-typed ran check.full does not count" 'fden guard-git.sh commit'
+rm -rf "$FX/.agentic"
+flog implementing "$IMPL$SREV"
+ck "a project with no check command commits with a reviewer spawn alone" '[ -z "$(fl guard-git.sh commit)" ]'
+flog implementing "$IMPL- $NOW ran /check\n"
+ck "a project with no check command still needs the reviewer" 'fden guard-git.sh commit'
 frev() { printf '%b' "$1" > "$FX/.docs/a/REVIEW.md"; }
 RH='# Review — a · round 1 · t\nVerdict: Request changes — blocking 1\n\n'
 flog reviewed "$IMPL$CHK$REV"
@@ -2076,6 +2091,10 @@ ck "stats counts the would_deny and deny lines by reason" 'grep -A3 "^Evidence g
 ck "a would_deny line is not a hook ask"  '! grep -q "^guard-git: No passed\|^guard-git: Measure" <<<"$OUT"'
 OUT="$(smx stats --since 2026-11-22)"; OUT2="$(smx stats --project alp)"
 ck "stats --since and --project filter the evidence gate lines" 'grep -Eq "^Measure growth +1 +0$" <<<"$OUT" && grep -Eq "^Measure growth +1 +1$" <<<"$OUT2" && ! grep -q "^No passed" <<<"$OUT2"'
+printf '%s\n' '{"ts":"2026-11-27T10:00:00Z","hook":"guard-outbound","project":"alpha","ask":"Evidence gate miss — Scope (1 of 6), task a. Scope: outside the scope: x.py.","gate":"miss-scope"}' \
+  '{"ts":"2026-11-27T11:00:00Z","hook":"guard-outbound","project":"alpha","ask":"Evidence gate miss — Scope (1 of 6), task b. Scope: outside the scope: y.py.","gate":"miss-scope"}' >> "$SM/.agentic/skill-runs.jsonl"
+OUT="$(smx stats)"
+ck "stats counts the gate asks by their tag, not by the text" 'grep -Eq "^guard-outbound: evidence gate miss-scope +2$" <<<"$OUT" && ! grep -q "task a. Scope" <<<"$OUT"'
 
 echo "== session corrections"
 SC="$SANDBOX/ss-corr"; CA_ID=eeee5555-0000-4000-8000-000000000005; CB_ID=ffff6666-0000-4000-8000-000000000006
@@ -2195,6 +2214,7 @@ rl "$RD0" protect-files rtproj1 block lockfile; rl "$RD1" protect-files rtproj1 
 rl "$RD1" guard-git rtproj1 block clean; rl "$RD1" guard-git rtproj1 block clean; rl "$RD1" guard-git rtproj1 block clean
 rl "$RD0" guard-git rtproj1 deny "No passed check.full for this tree (abc)"; rl "$RD1" guard-git rtproj1 deny "No passed check.full for this tree (def)"; rl "$RD1" guard-git rtproj1 deny "No passed check.full for this tree (123)"
 for i in 1 2 3 4 5; do rl "$RD1" guard-outbound rtproj1 ask "This pushes to a remote. Show it"; rl "$RD1" guard-outbound rtproj1 ask "gh pr merge can write to GitHub"; rl "$RD1" guard-outbound rtproj1 ask "This sends email. Confirm the recipients"; done
+for i in 1 2 3 4 5; do rl "$RD1" guard-outbound rtproj1 ask "Evidence gate: this is the default branch $i"; sed -i.bak '$ s/}$/,"gate":"default-branch"}/' "$LH/.agentic/skill-runs.jsonl"; done
 rl "$RD1" guard-git rtproj1 ask "fourasksword"; rl "$RD1" on-stop rtproj1 fault "the stop state was not written"; rl "$RD1" on-stop rtproj2 fault "the stop state was not written"
 rl "$RD1" skill-run rtproj1 fault "the go record was not written"; rl 2020-01-01 guard-git rtproj1 block oldword; rl 2020-01-02 guard-git rtproj1 block oldword; rl 2020-01-03 guard-git rtproj1 block oldword
 mkdir -p "$LH/rtproj1/.docs/red" "$LH/rtproj2/.docs/red"
@@ -2208,6 +2228,7 @@ ck "3 block lines with one tag on 2 days give one proposal" '[ "$(grep -c "^  - 
 ck "2 block lines, 3 lines on one day, and lines before the window give none" '! rtin "$OUT" lockfile && ! rtin "$OUT" "guard-git: clean" && ! rtin "$OUT" oldword'
 ck "retro groups the deny lines by the text before the tree hash" 'rtin "$OUT" "  - guard-git: No passed check.full for this tree (deny)  (3 lines, 2 day(s), 1 project(s))"'
 ck "5 asks give a proposal; 4 asks, a merge ask and an email ask give none" 'rtin "$OUT" "  - guard-outbound: This pushes to a remote. Show it  (5 lines" && ! rtin "$OUT" fourasksword && ! rtin "$OUT" "gh pr merge" && ! rtin "$OUT" "sends email"'
+ck "retro counts the gate asks by their tag" 'rtin "$OUT" "  - guard-outbound: evidence gate default-branch  (5 lines" && ! rtin "$OUT" "guard-outbound: Evidence gate  ("'
 ck "2 fault lines give a proposal and 1 gives none" 'rtin "$OUT" "  - on-stop: the stop state was not written  (2 lines, 1 day(s), 2 project(s))" && ! rtin "$OUT" "go record"'
 ck "3 ended-red lines of a project give a proposal and 1 gives none" 'rtin "$OUT" "  - look at check.full of rtproj1  (3 lines" && ! rtin "$OUT" "check.full of rtproj2"'
 OUT="$(rtx retro --min 1 --project rtproj2)"
@@ -2592,7 +2613,7 @@ gm_ev() { rm -f "$(gm_recs)"; local k GM_T; GM_T="$(python3 "$REPO_ROOT/hooks/_r
 GSTUB="$SANDBOX/gates-stub"; mkdir -p "$GSTUB"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/notices"\n' "$GSTUB" > "$GSTUB/osascript"; chmod +x "$GSTUB/osascript"
 GNOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-GLOG="- $GNOW implementing (session gm)\n- $GNOW step 1/1 implement — done\n- $GNOW ran /check\n- $GNOW ran /review\n"
+GLOG="- $GNOW implementing (session gm)\n- $GNOW step 1/1 implement — done\n- $GNOW ran check.full\n- $GNOW spawned reviewer\n"
 GOALL='go: push pr comment\n'
 gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n%b---\n## Log\n%b' "$1" "$2" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; gm_ev; }
 gout() { python3 -c 'import json, sys; print(json.dumps({"session_id": "gm", "cwd": sys.argv[1], "tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}))' \
@@ -2701,6 +2722,39 @@ for m in task off; do
   gm_on feat/g
   ck "a gated push of a work branch still passes in mode $m" '[ "$(gdec "$(gcmd push)")" = allow ]'
 done
+# Only the trusted copy sets gates.default. $2 = live writes the live harness.yml and trusts nothing.
+gm_default() { awk -v v="$1" '{ print } /^gates:$/ { print "  default: " v }' "$GM/.agentic/harness.yml" > "$GM/.agentic/h" \
+  && mv "$GM/.agentic/h" "$GM/.agentic/harness.yml"; [ "${2:-}" = live ] || node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1; }
+gm_cfg off off off; gm_on main; JN="$(jlines)"; out="$(gout "git push origin main")"
+ck "the default branch ask names gates.default" '[[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" == *"Evidence gate: this is the default branch, and gates.default is ask."* ]]'
+ck "the ask line of the default branch holds its tag and no branch name" '[ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"default-branch\"}$"'
+for m in task off; do
+  gm_cfg "$m" "$m" "$m"; gm_default gate; gm_on main
+  ck "default gate lets a clean push of the default branch pass in mode $m" '[ "$(gdec "git push origin main")" = allow ] && [ "$(gdec "git push")" = allow ]'
+done
+GM_SKIP=check gm_task committed "$GOALL"; sed "s|^branch: .*|branch: main|" "$GM/.docs/g/TASK.md" > "$GM/.docs/g/t" && mv "$GM/.docs/g/t" "$GM/.docs/g/TASK.md"
+ck "default gate keeps each item of the gate on the default branch" '[[ "$(gout "git push origin main")" == *"Evidence gate miss — Check (1 of 6)"* ]]'
+gm_cfg ask ask ask; gm_default gate; gm_on main; out="$(gout "git push origin main")"
+ck "default gate with mode ask keeps the ask of today" '[[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" != *"Evidence gate"* ]]'
+gm_cfg off off off; gm_default sometimes; gm_on main
+ck "an unknown default value asks" '[ "$(gdec "git push origin main")" = ask ]'
+gm_cfg off off off; gm_default gate live; gm_on main
+ck "default gate in the live harness.yml only asks" '[ "$(gdec "git push origin main")" = ask ]'
+gm_cfg off off off; gm_default gate; gm_on main
+ck "default gate leaves a force push of the default branch denied" '[ "$(gdec "git push -f origin main" Bash guard-git.sh)" = deny ]'
+# origin/HEAD names main, and gate_ready still counts a local master as a default branch: with default gate
+# a clean push of it goes through the items and passes; with default ask it asks for the default branch.
+git -C "$GM" update-ref refs/remotes/origin/main main; git -C "$GM" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+git -C "$GM" branch -q master main
+gm_cfg off off off; gm_default gate; gm_on master
+ck "default gate passes a clean push of master beside origin/HEAD main" '[ "$(gdec "git push -u origin master")" = allow ]'
+GM_SKIP=check gm_task committed "$GOALL"; sed "s|^branch: .*|branch: master|" "$GM/.docs/g/TASK.md" > "$GM/.docs/g/t" && mv "$GM/.docs/g/t" "$GM/.docs/g/TASK.md"
+ck "and that push still meets each item" '[[ "$(gout "git push -u origin master")" == *"Evidence gate miss — Check (1 of 6)"* ]]'
+gm_cfg off off off; gm_on master
+ck "default ask asks for master beside origin/HEAD main" '[[ "$(gout "git push -u origin master")" == *"Evidence gate: this is the default branch, and gates.default is ask."* ]]'
+git -C "$GM" switch -q main; git -C "$GM" branch -q -D master
+git -C "$GM" symbolic-ref --delete refs/remotes/origin/HEAD; git -C "$GM" update-ref -d refs/remotes/origin/main
+gm_cfg off off off; gm_on feat/g
 GM="$SANDBOX/gates-unknown"; git init -q -b trunk "$GM"; mkdir -p "$GM/.agentic" "$GM/.docs/g"
 ( cd "$GM" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
   && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
@@ -2772,16 +2826,35 @@ ck "a PR passes the same gate" '[ "$(gdec "$(gcmd pr)")" = allow ] && grep -q "g
 ck "a comment asks in every mode" 'gm_every "gh pr comment 1 --body x" && gm_every "gh issue comment 1 --body x" && gm_every "glab mr note 1 -m x" && gm_every "gh pr review 1 --comment -b x"'
 gm_cfg off off off; gm_task committed "$GOALL"
 ck "a PR of another branch asks" '[ "$(gdec "gh pr create --fill --head other")" = ask ] && [ "$(gdec "gh pr create --fill -H other")" = ask ] && [ "$(gdec "gh pr create --fill --head=other")" = ask ] && [ "$(gdec "glab mr create --fill -s other")" = ask ] && [ "$(gdec "glab mr create --fill --source-branch other")" = ask ]'
-gm_task committed "$GOALL" "- $GNOW implementing (session other)\n"
+NOTPLAIN='Evidence gate: the command is not one plain push; run `git push -u <remote> <branch>` alone. This pushes to a remote.'
+for c in "git push -u origin feat/g | cat" "git push -u origin feat/g > /tmp/x" "git status && git push -u origin feat/g" "git -C . push -u origin feat/g" "git push origin HEAD:other"; do
+  JN="$(jlines)"; out="$(gout "$c")"
+  ck "mode off names the plain push for: $c" '[[ "$out" == *"\"permissionDecisionReason\":\"$NOTPLAIN"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"not-plain\"}$"'
+done
+out="$(gout "gh pr create --fill > /tmp/pr")"
+ck "mode off names the plain PR create" '[[ "$out" == *"\"permissionDecisionReason\":\"Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. "* ]]'
+gm_cfg ask ask ask; gm_task committed "$GOALL"; JN="$(jlines)"; out="$(gout "git push -u origin feat/g | cat")"
+ck "mode ask keeps the text of today for a push that is not plain" '[[ "$out" == *"\"permissionDecisionReason\":\"This pushes to a remote."* && "$out" != *"Evidence gate"* ]] && ! tail -1 "$JL" | grep -q "\"gate\""'
+gm_cfg off off off; gm_task committed "$GOALL"
+out="$(python3 -c 'import json, sys; print(json.dumps({"cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": "git push -u origin feat/g"}}))' "$GM" \
+  | PATH="$GSTUB:$PATH" bash "$REPO_ROOT/hooks/guard-outbound.sh")"
+ck "a hook input with no session id names that reason" '[[ "$out" == *"\"permissionDecisionReason\":\"Evidence gate: the hook input has no session id"* ]]'
+gm_task committed "$GOALL" "- $GNOW implementing (session other)\n"; JN="$(jlines)"
 ck "a session that is not bound to the task asks" 'egask "Evidence gate: this session is not bound"'
+ck "the ask line of an unbound session holds the tag no-task" '[ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"no-task\"}$"'
 for k in check review measures; do
   GEV="$(for e in check review measures; do [ "$e" = "$k" ] && printf 'observe ' || printf 'enforce '; done)" gm_cfg off off off; gm_task committed "$GOALL"
-  ck "evidence.$k at observe asks" 'egask "Evidence gate: evidence.$k is not enforce"'
+  ck "evidence.$k at observe asks" 'egask "Evidence gate: evidence.$k is not enforce" && tail -1 "$JL" | grep -q "\"gate\":\"evidence-$k\"}$"'
 done
 out="$(eggate)"; rc=$?
 ck "agentic gate exits 1 when a mode is not enforce" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: evidence.measures is not enforce" <<<"$out"'
 gm_cfg ask ask ask; out="$(eggate)"; rc=$?
 ck "agentic gate exits 1 when the mode of push is ask" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: the mode of push is ask" <<<"$out"'
+gm_cfg off off off; gm_on main; out="$(eggate)"; rc=$?
+ck "agentic gate names gates.default on the default branch" '[ "$rc" = 1 ] && grep -qx "MISS  Evidence gate: this is the default branch, and gates.default is ask." <<<"$out"'
+gm_default gate; out="$(eggate)"
+ck "with default gate agentic gate judges the default branch by the items" '! grep -q "default branch" <<<"$out" && grep -q "^ok    Check: " <<<"$out"'
+gm_on feat/g
 gm_cfg off off off; gm_task reviewed "$GOALL"; out="$(eggate)"; rc=$?
 ck "agentic gate exits 1 before the stage committed, and for a session that is not bound" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: this session is not bound" <<<"$out" && gm_task committed "$GOALL" && ! eggate other >/dev/null && eggate "" >/dev/null'
 gm_cfg off off off; gm_task committed "$GOALL"; N0="$(grep -c . "$(gm_recs)")"; : > "$GM/new.py"
@@ -2866,6 +2939,7 @@ ck "a block list of risk paths adds to the list too" 'egrisk special/a.py projec
 gm_cfg off off off; GM_SCOPE='src/' eg hooks/x.sh 'echo x\n'; JN="$(jlines)"
 ck "two misses are both named" 'egask "Evidence gate miss — Scope, Risk (2 of 6), task g. Scope: outside the scope: hooks/x.sh. Risk: hooks/x.sh (hooks, not declared)."'
 ck "the ask log holds the items of the miss" '[ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"hook\":\"guard-outbound\".*\"ask\":\"Evidence gate miss — Scope, Risk (2 of 6)"'
+ck "the ask line of a miss holds the item names as its tag, with no path" 'tail -1 "$JL" | grep -q "\"gate\":\"miss-scope-risk\"}$"'
 out="$(eggate)"; rc=$?
 ck "agentic gate marks each miss and exits 1" '[ "$rc" = 1 ] && [ "$(grep -c "^MISS  " <<<"$out")" = 2 ] && grep -q "^MISS  Risk: hooks/x.sh (hooks, not declared)$" <<<"$out" && grep -q "^ok    Check: check full" <<<"$out"'
 eg src/b.py 'def b():\n    return 2\n'
@@ -3140,7 +3214,7 @@ printf 'x\n' > "$CR/a.txt"; printf 'exit "$(cat "%s")"\n' "$SANDBOX/cr-exit" > "
 ( cd "$CR" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
 crh() { printf "$@" > "$CR/.agentic/harness.yml"; }
 crh 'check:\n  quick: sh q.sh\n  full: sh full.sh\n'
-crtask() { printf -- '---\nkey: c\ntier: standard\nstage: implementing\nbranch: main\n---\n## Log\n- %s step 1/4 implement — done\n- %s ran /check\n- %s spawned reviewer (opus)\n%b' "$NOW" "$NOW" "$NOW" "${1:-}" > "$CR/.docs/c/TASK.md"; }
+crtask() { printf -- '---\nkey: c\ntier: standard\nstage: implementing\nbranch: main\n---\n## Log\n- %s step 1/4 implement — done\n- %s ran check.full\n- %s spawned reviewer (opus)\n%b' "$NOW" "$NOW" "$NOW" "${1:-}" > "$CR/.docs/c/TASK.md"; }
 crtask
 CRREC="$SANDBOX/.agentic/records/$(cd -P "$CR" && pwd | tr / %).jsonl"
 crtree() { python3 "$REPO_ROOT/hooks/_records.py" tree "$CR" "$@"; }
@@ -3225,8 +3299,8 @@ ck "and the deny goes to the log"         '[ "$(jlines)" = $((JN + 1)) ] && tail
 echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
 ck "a passed check on the exact tree allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
 ck "a record from a trusted copy is trusted" '[ "$(crlast trusted)" = True ]'
-crtask; sed -i.bak '/ran \/check$/d' "$CR/.docs/c/TASK.md"; rm "$CR/.docs/c/TASK.md.bak"
-ck "a passed record with no check Log line allows the commit" '! grep -q "ran /check" "$CR/.docs/c/TASK.md" && [ -z "$(crgit "git commit -m x")" ]'
+crtask; sed -i.bak '/ran check\.full$/d' "$CR/.docs/c/TASK.md"; rm "$CR/.docs/c/TASK.md.bak"
+ck "a passed record with no check Log line allows the commit" '! grep -q "ran check" "$CR/.docs/c/TASK.md" && [ -z "$(crgit "git commit -m x")" ]'
 echo 1 > "$SANDBOX/cr-exit"; crrun full >/dev/null
 ck "no check Log line and a red record for the tree denies" 'crgit "git commit -m x" | grep -qF "lacks a check run or a review"'
 echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
@@ -3239,7 +3313,7 @@ sed -i.bak 's/full: sh full.sh strict/full: sh full.sh/' "$CRT"; rm "$CRT.bak"
 printf 'y\n' >> "$CR/a.txt"; out="$(crgit "git commit -m x")"
 ck "an edit after the check denies the commit" '[[ "$out" == *"$DENYD"* && "$out" == *"The last record: exit 0 on ${T1:0:7}."* ]]'
 git -C "$CR" checkout -q a.txt; mv "$CRREC" "$CRREC.keep"
-ck "a ran /check line with no record denies the commit" 'crgit "git commit -m x" | grep -q "No passed check.full for this tree (${T1:0:7}). Run agentic check"'
+ck "a ran check.full line with no record denies the commit" 'crgit "git commit -m x" | grep -q "No passed check.full for this tree (${T1:0:7}). Run agentic check"'
 git init -q -b main "$SANDBOX/cr-other"
 ck "a commit in another repo through -C is not gated by this store" '[ -z "$(crgit "git -C $SANDBOX/cr-other commit -m x")" ]'
 printf 'evidence:\n  check: enforce\nflow:\n  stages: [implement, review, commit]\ncheck:\n  full: sh full.sh\n' > "$CRT"
@@ -3371,7 +3445,7 @@ printf 'x\n' > "$RV/a.js"; printf 'doc\n' > "$RV/NOTES.md"
 ( cd "$RV" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
 RVT="$(trusted_of "$RV")"; mkdir -p "${RVT%/*}"
 rvmode() { printf 'evidence:\n  review: %s\n%b' "$1" "${2:-}" > "$RVT"; }
-rvtask() { printf -- '---\nkey: r\ntier: standard\nstage: implementing\nbranch: main\n---\n## Log\n- %s implementing (session rv1)\n- %s step 1/4 implement — done\n- %s ran /check\n%b' "$NOW" "$NOW" "$NOW" "${1:-}" > "$RV/.docs/r/TASK.md"; }
+rvtask() { printf -- '---\nkey: r\ntier: standard\nstage: implementing\nbranch: main\n---\n## Log\n- %s implementing (session rv1)\n- %s step 1/4 implement — done\n- %s ran check.full\n%b' "$NOW" "$NOW" "$NOW" "${1:-}" > "$RV/.docs/r/TASK.md"; }
 RVREC="$SANDBOX/.agentic/records/$(cd -P "$RV" && pwd | tr / %).jsonl"
 rvtree() { python3 "$REPO_ROOT/hooks/_records.py" tree "$RV"; }
 rvn() { grep -c '"kind": "review"' "$RVREC" 2>/dev/null || true; }
@@ -3579,14 +3653,14 @@ cfrow() { cfg "${1:-shop-api}" | sed -n 2p | tr -s ' '; }
 cfmode() { bash -c '. "$1/hooks/_common.sh" </dev/null; gate_mode "$2" push; evidence_mode "$2" check' _ "$REPO_ROOT" "$CF" | tr '\n' ' '; }
 cfsum() { { ls "$SANDBOX/.agentic/trusted"; cat "$SANDBOX/.agentic/trusted"/*; find "$CF" "$SANDBOX"/.claude* -name 'settings*.json' -exec cksum {} + 2>/dev/null; } | cksum; }
 out="$(cfg)"
-ck "the table gives the modes, the check states, the hooks and the budget" '[ "$(grep "^shop-api " <<<"$out" | tr -s " ")" = "shop-api 1 ask ask observe observe observe ok ok format-on-edit 120 -" ]'
+ck "the table gives the modes, the check states, the hooks and the budget" '[ "$(grep "^shop-api " <<<"$out" | tr -s " ")" = "shop-api 1 ask ask ask observe observe observe ok ok format-on-edit 120 -" ]'
 : > "$CFT.shared"
-ck "with no trusted copy in force a check command with a cd is refused" '[ "$(cfrow | cut -d" " -f8-9)" = "ok refused" ]'
+ck "with no trusted copy in force a check command with a cd is refused" '[ "$(cfrow | cut -d" " -f9-10)" = "ok refused" ]'
 rm "$CFT.shared"
 ck "the table explains each level in owner words" '[[ "$out" == *"1  Ask me for everything, and only log quality faults."* && "$out" == *"4  Send any task work with no yes when the evidence is clean."* ]]'
 ck "the refuse rule is the rule of the runner" '[ "$(python3 "$REPO_ROOT/hooks/_records.py" refuse "cd a && b" "a && b" "A=1 b" | tr "\n" " ")" = "refused ok refused " ] && ( cd "$CF" && ! bash "$REPO_ROOT/bin/agentic" check full >/dev/null 2>&1 )'
 ck "the refuse rule accepts each trusted command" '[ "$(python3 "$REPO_ROOT/hooks/_records.py" refuse --trusted "cd a && b" "a | b" "A=1 b" | tr "\n" " ")" = "ok ok ok " ]'
-ck "with no python3 the check states print ?" '[[ "$(PATH="$JQPATH:$NOPY" cfg | grep "^shop-api " | tr -s " ")" == "shop-api 1 ask ask observe observe observe ? ? "* ]]'
+ck "with no python3 the check states print ?" '[[ "$(PATH="$JQPATH:$NOPY" cfg | grep "^shop-api " | tr -s " ")" == "shop-api 1 ask ask ask observe observe observe ? ? "* ]]'
 SUM0="$(cfsum)"
 out="$(cfg shop-api level=3)"
 ck "level=3 adds the two blocks and keeps each other line" '[ "$(cat "$CFH")" = "$(printf "${CF0}gates:\n  push: task\n  pr: task\nevidence:\n  check: enforce\n  review: enforce\n  measures: enforce\n")" ]'
@@ -3594,9 +3668,9 @@ ck "the write ends with the exact trust command" '[ "$(tail -1 <<<"$out")" = "ag
 ck "level 3 with a check.full that only a shell runs gives no warning" '[[ "$out" == *"level 3:"* && "$out" != *"warning   shop-api: "*"check.full"* ]]'
 ck "config runs no trust: the hooks still read ask and observe" '[ "$(cfmode)" = "ask observe " ]'
 ck "config writes nothing under trusted/ and no settings file" '[ "$(cfsum)" = "$SUM0" ]'
-ck "the table shows the level in force and the pending one" '[[ "$(cfrow)" == "shop-api 1 ask ask observe "*" level 3" ]]'
+ck "the table shows the level in force and the pending one" '[[ "$(cfrow)" == "shop-api 1 ask ask ask observe "*" level 3" ]]'
 node "$REPO_ROOT/lib/projects.mjs" trust "$CF" >/dev/null 2>&1
-ck "after the user's trust the level is in force" '[[ "$(cfrow)" == "shop-api 3 task task enforce enforce enforce "*" -" ]] && [ "$(cfmode)" = "task enforce " ]'
+ck "after the user's trust the level is in force" '[[ "$(cfrow)" == "shop-api 3 task task ask enforce enforce enforce "*" -" ]] && [ "$(cfmode)" = "task enforce " ]'
 ck "a write that changes nothing says so"  '[[ "$(cfg "$CF" level=3)" == *"no change in"*"This is in force"* ]]'
 sed -i.bak 's/^  push: task$/  push: task   # mine/' "$CFH"
 out="$(cfg shop-api push=off review=observe)"
@@ -3604,8 +3678,20 @@ ck "a single key keeps the comment of its line" 'grep -qx "  push: off   # mine"
 ck "a mix that fits no level prints as custom" '[[ "$out" == *"  custom"* ]] && [[ "$(cfrow)" == *" custom" ]]'
 git -C "$CF" switch -q main
 ck "a gate on the default branch gives a warning" '[[ "$(cfg shop-api level=4)" == *"the current branch is the default branch"* ]]'
+out="$(cfg shop-api default=gate)"
+ck "default=gate writes the key under gates: and prints the trust command" '[ "$(sed -n "/^gates:/,/^[a-z]/p" "$CFH" | grep -c "^  default: gate$")" = 1 ] && [ "$(tail -1 <<<"$out")" = "agentic trust $CF" ] && [[ "$out" == *"push off, pr off, default gate;"* ]]'
+ck "default=gate on the default branch gives no default branch warning" '[[ "$out" != *"the current branch is the default branch"* ]]'
+ck "default=gate leaves the level as it is" '[[ "$out" == *"level 4: "* ]]'
+ck "the table explains the main column" '[[ "$(cfg)" == *"main: a push of the default branch always asks (ask), or goes through the same evidence gate as other branches (gate)"* ]]'
+ck "the table shows default ask until the trust" '[ "$(cfrow | cut -d" " -f2-5)" = "3 task task ask" ]'
+node "$REPO_ROOT/lib/projects.mjs" trust "$CF" >/dev/null 2>&1
+ck "after the trust the main column shows gate" '[ "$(cfrow | cut -d" " -f2-5)" = "4 off off gate" ]'
+cfg shop-api level=2 >/dev/null
+ck "a level leaves default as it is" 'grep -qx "  default: gate" "$CFH" && grep -q "^  push: ask " "$CFH"'
+cfg shop-api default=ask >/dev/null
+ck "default=ask writes the value back" 'grep -qx "  default: ask" "$CFH"'
 git -C "$CF" switch -q feat/c; cp "$CFH" "$SANDBOX/cf-before"
-for bad in level=5 level=0 push=enforce check=task speed=fast level; do
+for bad in level=5 level=0 push=enforce check=task speed=fast level default=task default=off; do
   ck "config refuses $bad and writes nothing" '! cfg shop-api "$bad" level=1 >/dev/null && cmp -s "$CFH" "$SANDBOX/cf-before"'
 done
 ck "config refuses a project that is not registered" '! cfg no-such-project level=2 >/dev/null'
@@ -3618,7 +3704,7 @@ ck "a path selects one of them"            '[[ "$(cfg "$CF2" level=2 | tail -1)"
 cfcmd() { bash -c '. "$1/hooks/_common.sh" </dev/null; harness_cmd "$2" "$3"' _ "$REPO_ROOT" "$@"; }
 ck "harness_cmd keeps a quote at the end of a command" '[ "$(cfcmd "$CF2" full)" = "pytest -k \"a or b\"" ]'
 ck "the allow rule keeps that quote too" 'grep -qF "Bash(pytest -k \\\"a or b\\\")" "$CF2/.claude/settings.local.json"'
-ck "a block scalar reads as refused in the table" '[[ "$(cfrow "$CF2")" == "shop-api 1 ask ask observe observe observe refused ok "* ]]'
+ck "a block scalar reads as refused in the table" '[[ "$(cfrow "$CF2")" == "shop-api 1 ask ask ask observe observe observe refused ok "* ]]'
 out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
 ck "doctor flags a block scalar and no trusted check command" '[[ "$out" == *"todo      check.quick"*"is a block scalar"* && "$out" != *"put the command in a script"* ]]'
 : > "$CFT.shared"; out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"; rm "$CFT.shared"
@@ -3626,7 +3712,7 @@ ck "doctor flags a check command with a cd and no trusted copy" '[[ "$out" == *"
 CF3="$SANDBOX/cfgwork/docs-site"; mkdir -p "$CF3/.agentic"; git init -q -b main "$CF3"
 printf 'schema: 1\ncheck:\n  quick: "npm run lint"\n' > "$CF3/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" init "$CF3" >/dev/null 2>&1
 ck "enforce with no check.full gives a warning" '[[ "$(cfg docs-site level=2)" == *"no check.full is there to run"* ]]'
-ck "a matched pair of quotes still comes off" '[ "$(cfcmd "$CF3" quick)" = "npm run lint" ] && grep -qF "Bash(npm run lint)" "$CF3/.claude/settings.local.json" && [[ "$(cfrow docs-site)" == "docs-site 1 ask ask observe observe observe ok none "* ]]'
+ck "a matched pair of quotes still comes off" '[ "$(cfcmd "$CF3" quick)" = "npm run lint" ] && grep -qF "Bash(npm run lint)" "$CF3/.claude/settings.local.json" && [[ "$(cfrow docs-site)" == "docs-site 1 ask ask ask observe observe observe ok none "* ]]'
 mkdir -p "$SANDBOX/cf-nested/.agentic"; printf "schema: 1\ncheck:\n  quick: \"'npm run lint'\"\n" > "$SANDBOX/cf-nested/.agentic/harness.yml"
 ck "only one pair of quotes comes off" '[ "$(cfcmd "$SANDBOX/cf-nested" quick)" = "'"'"'npm run lint'"'"'" ]'
 ( cd "$CF3" && git add -f .agentic && git -c user.email=t@t -c user.name=t commit -qm share ) >/dev/null 2>&1; cp "$CF3/.agentic/harness.yml" "$SANDBOX/cf-before"

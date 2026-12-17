@@ -93,7 +93,7 @@ Give it no steps and no checklist. Its definition is the method.
   that prompt. Use a stronger model when any one file is in a risk area, because an error
   there costs most.
 - Under `/flow`, always spawn the reviewer. The driver never reviews a diff that it wrote while
-  it can spawn a reviewer.
+  it can spawn a reviewer. The commit gate counts only a spawned `reviewer`, not a load of this skill.
 - A hook writes a `review` record for the tree from the reply of each reviewer. Spawn a new
   reviewer each time, and never resume one. Do not edit a file while a reviewer runs, or the run
   gives no record.

@@ -168,20 +168,44 @@ forge_action() {
   case "$1 ${2:-} ${3:-}" in "gh pr create"|"glab mr create") echo pr ;; esac
 }
 
-# Each failure leaves its reason in GATE_WHY and gives the ask.
+# Each failure past mode ask leaves its reason in GATE_WHY and its tag in GATE_TAG, and gives the ask.
+# The tag of a miss holds only the item names: the text can hold a task key or a path.
 gate_passes() {
   local out
-  GATE_WHY=""
-  [ -n "$ROOT" ] && [ -n "$HOOK_SESSION" ] && gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
-  GATE_WHY="Evidence gate: guard-outbound could not compute the items."
+  GATE_WHY=""; GATE_TAG=""
+  [ -n "$ROOT" ] || return 1
+  if [ -z "$HOOK_SESSION" ]; then
+    [ "$(gate_mode "$ROOT" "$1")" = ask ] && return 1
+    GATE_WHY="Evidence gate: the hook input has no session id, so no task binding can be tested."; GATE_TAG=no-session
+    return 1
+  fi
+  gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
+  GATE_WHY="Evidence gate: guard-outbound could not compute the items."; GATE_TAG=items-error
   out="$(python3 "$HOOK_DIR/_measures.py" gate "$ROOT" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$ROOT" full)" \
     "$(trusted_harness "$ROOT")" "$1" "$GATE_MODE" 2>/dev/null)"
   case "$?" in
     0) [[ "$out" == "  "?* ]] || return 1 ;;
-    1) [ -z "$out" ] || GATE_WHY="$out"; return 1 ;;
+    1) [ -n "$out" ] || return 1
+       GATE_WHY="$out"; GATE_TAG=gate-other
+       case "$out" in
+         "Evidence gate miss"*) GATE_TAG="miss-$(printf '%s' "${out%% (*}" | sed 's/.*— //; s/, /-/g' | tr 'A-Z' 'a-z')" ;;
+         *"has no go record"*) GATE_TAG=no-go ;;
+         *"does not name"*) GATE_TAG=go-action ;;
+         *"not the tree of HEAD"*) GATE_TAG=dirty-tree ;;
+       esac
+       return 1 ;;
     *) return 1 ;;
   esac
-  GATE_WHY=""; GATE_VALUES="$out"
+  GATE_WHY=""; GATE_TAG=""; GATE_VALUES="$out"
+}
+
+# With a mode of task or off, the ask says why the gate could not judge the command. With ask the text stays.
+plain_ask() {
+  [ -n "$ROOT" ] && [ "$(gate_mode "$ROOT" "$1")" != ask ] || ask "$2"
+  case "$1" in
+    push) ask "Evidence gate: the command is not one plain push; run \`git push -u <remote> <branch>\` alone. $2" not-plain ;;
+    *) ask "Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. $2" not-plain ;;
+  esac
 }
 
 notice() {
@@ -191,9 +215,9 @@ notice() {
 }
 
 if seg '^git push( |$)'; then
-  elsewhere && ask "$PUSHASK"
+  elsewhere && plain_ask push "$PUSHASK"
   while IFS= read -r line; do
-    case "$line" in "git push"|"git push "*) push_ok "$line" || ask "$PUSHASK"; GATED+="push"$'\t'"$line"$'\t'"$PUSHASK"$'\n' ;; esac
+    case "$line" in "git push"|"git push "*) push_ok "$line" || plain_ask push "$PUSHASK"; GATED+="push"$'\t'"$line"$'\t'"$PUSHASK"$'\n' ;; esac
   done <<< "$SEGS"
 fi
 seg '^git send-email( |$)' && ask "This sends email. Confirm the recipients and the patch first."
@@ -207,7 +231,8 @@ while IFS= read -r line; do
       FORGECMD="$1 ${2:-}"; [ "${2:-}" = api ] || FORGECMD+=" ${3:-}"
       FORGEASK="'$FORGECMD' can write to $([ "$1" = gh ] && echo GitHub || echo GitLab), where others will see it. Confirm the exact target and content first."
       ACTION="$(forge_action "$1" "${2:-}" "${3:-}" "$line")"
-      { [ -n "$ACTION" ] && ! elsewhere; } || ask "$FORGEASK"
+      [ -n "$ACTION" ] || ask "$FORGEASK"
+      elsewhere && plain_ask "$ACTION" "$FORGEASK"
       GATED+="$ACTION"$'\t'"$line"$'\t'"$FORGEASK"$'\n' ;;
     curl|wget|http|xh)
       grep -Eiq ' (-d|--data[a-z-]*|-F|--form[a-z-]*|-T|--upload-file|--json|--post-data|--post-file|--body-data)( |=|$)| (-X|--request|--method)( |=)?(POST|PUT|PATCH|DELETE)( |$)|^(http|xh) (POST|PUT|PATCH|DELETE) ' <<<"$line" \
@@ -221,13 +246,13 @@ done <<< "$SEGS"
 # An allow covers the whole command, so every segment must be a gated action.
 FIRSTWHY="$(printf '%s' "$GATED" | head -1 | cut -f3)"
 { [ "$(printf '%s\n' "$SEGS" | grep -c .)" = "$(printf '%s' "$GATED" | grep -c .)" ] \
-  && plain_gated 2>/dev/null; } || ask "$FIRSTWHY"
+  && plain_gated 2>/dev/null; } || plain_ask "$(printf '%s' "$GATED" | head -1 | cut -f1)" "$FIRSTWHY"
 
 # Judged in full before anything is written: one asking segment means no Log line and no allow.
 PASSED=""
 while IFS=$'\t' read -r action line why; do
   [ -n "$action" ] || continue
-  gate_passes "$action" || ask "${GATE_WHY:+$GATE_WHY }$why"
+  gate_passes "$action" || ask "${GATE_WHY:+$GATE_WHY }$why" "$GATE_TAG"
   PASSED+="$action"$'\t'"$GATE_MODE"$'\t'"$line"$'\n'
 done <<< "$GATED"
 

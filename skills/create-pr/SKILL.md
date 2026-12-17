@@ -124,6 +124,7 @@ approval.
 
 Only after the user approves, or a gate mode covers the action:
 - When `push` is true, push the branch to `remote`, setting upstream if needed.
+  Run each push alone as `git push -u <remote> <branch>`, with no pipe and no redirect.
 - Open the PR with the configured `tool`:
   - `gh` → `gh pr create --base <base> --title <title> --body <body>` plus
     `--draft` / `--label` / `--reviewer` as configured. Build the title from

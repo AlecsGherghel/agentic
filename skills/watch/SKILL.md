@@ -133,6 +133,7 @@ proposes the push at its end gate.
 
 Otherwise, show the branch and the new commits. Ask for an explicit yes. Push to the PR branch
 only after the yes. If the user says no, keep the commits local and say so.
+Run each push alone as `git push -u <remote> <branch>`, with no pipe and no redirect.
 
 The `guard-outbound` hook also stops a push or a post for a prompt. That prompt is a backstop.
 It is not a yes that you already have.

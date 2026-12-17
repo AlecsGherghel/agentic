@@ -303,7 +303,7 @@ if seg '^git commit( |$)'; then
       RMODE="$(evidence_mode "$GROOT" review)"
       green_evidence "$GROOT" "$TASK" "$RMODE"
       case $? in
-        1) deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run /check (or the repo's check.full command) and /review (or spawn the reviewer) first, or close the task (stage: merged or abandoned)." no-check-or-review ;;
+        1) deny "Task $(tfield key "$TASK") is open on this branch and its Log lacks a check run or a review since the last implement stage. Run agentic check full (check quick where the repo has no check.full) alone, and spawn the reviewer agent." no-check-or-review ;;
         2) N="$(printf '%s\n' "$GREEN_OPEN" | grep -c .)"; FIRST="$(printf '%s\n' "$GREEN_OPEN" | head -1)"
            deny "REVIEW.md for task $(tfield key "$TASK") holds $N open Blocking finding(s); first: ${FIRST:0:120}. Fix and run /review again, or mark it resolved or declined with the reason." open-blocking ;;
       esac

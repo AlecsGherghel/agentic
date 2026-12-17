@@ -25,6 +25,8 @@ Run each check through the runner, alone, from the repo root: `agentic check qui
 `agentic check full`. Use `bin/agentic` when the repo root has it. The runner starts the command
 of the trusted copy of `harness.yml` in bash, and an untrusted command with no shell. It exits with the real exit code and prints the last lines of
 the output. It writes a check record for the tree, and the commit gate reads that record.
+Under a `/flow` task, only a passed `agentic check full` counts for the commit gate (`check quick`
+where the project has no `check.full`). Loading this skill counts for nothing.
 
 - A pipe, `;`, `&&` or a redirect after the runner call gives no Log line. Run it alone.
 - "no record: the run changed a file" means that a formatter ran. Run the runner again.

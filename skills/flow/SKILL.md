@@ -264,9 +264,10 @@ whose stage is skipped.
    - Then run `/check` and `/review` again. A finding that is open at a cap is an Open item.
 4. **Committed.** `/commit "<summary>"` for each done track, inside its `files:`, then for the
    rest. Leave out the edits of a blocked track. In Claude, guard-git refuses a commit until
-   the Log shows a check run and a review after the last implement line. It also refuses one
-   while `REVIEW.md` holds an open Blocking finding. With `evidence.review: enforce`, it wants
-   a clean `review` record for the tree in place of both. `ran /review` alone is not a review.
+   the Log shows a passed `agentic check full` and a spawned `reviewer` after the last implement
+   line. A `ran /check` or `ran /review` line counts for nothing. It also refuses one while
+   `REVIEW.md` holds an open Blocking finding. With `evidence.review: enforce`, it wants a clean
+   `review` record for the tree in place of both.
    With `evidence.measures: enforce`, it also refuses a clean-code measure over its limit,
    counted from the task base. Bring the measure inside its limit. If you cannot, stop and
    report with `ASK:`. Never get around the gate.
@@ -275,6 +276,7 @@ whose stage is skipped.
 6. **Sent, where a gate covers it.** Only when items 2 to 5 hold, and in Claude, with the mode
    of `push` at `task` or `off`, push the branch. Then, when the push ran and the mode of `pr`
    is `task` or `off`, run `/create-pr "<summary>"`. Each other action waits for the report.
+   Run each push alone as `git push -u <remote> <branch>`, with no pipe and no redirect.
    The hook passes a push or a PR only when the evidence gate holds for the tree of `HEAD`:
    a passed `check.full` record, a clean review record with no open should-fix and no
    declined finding, the measures, no changed assertion, the scope, and no risk area.
