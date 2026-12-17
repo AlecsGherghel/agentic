@@ -3231,8 +3231,33 @@ crrun quick >/dev/null
 ck "and check.quick stands in"            '[ -z "$(crgit "git commit -m x")" ]'
 mv "$CRREC.keep" "$CRREC"; printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n  full: sh full.sh\n' > "$CRT"
 
-out="$(crgit "cat $HOME/.agentic/records/x.jsonl")"
-ck "a command that names the record store asks" '[[ "$out" == *"$ASKD"* && "$out" == *"record store"* ]]'
+out="$(crgit "cp a $HOME/.agentic/records/x.jsonl")"
+ck "a command that writes the record store asks" '[[ "$out" == *"$ASKD"* && "$out" == *"record store"* ]]'
+STR=~/.agentic/records/x.jsonl; STT=~/.agentic/trusted/x.yml
+SREADS=("jq -r 'select(.kind==\"check\")' $STR > /tmp/scratch/rec.tsv" "cat $STR" "grep check $STR" "wc -l < $STR"
+  "ls ~/.agentic/records" "ls -la ~/.agentic/trusted/" "head -3 $STT" "tail -1 $STR | jq ." "diff $STT .agentic/harness.yml"
+  "shasum $STT" "sort $STR | uniq -c" "cut -c1-80 $STR" "stat $STR" "jq 'select(.ts > \"2026\")' $STR"
+  "cat $STR 2>&1 | head" "cat $STR 2>/dev/null")
+ck "a read of the record store or the trusted copies does not ask" '(for c in "${SREADS[@]}"; do [ -z "$(crgit "$c")" ] || { echo "    asked: $c"; exit 1; }; done)'
+SWRITES=("echo '{}' >> $STR" "cat x > $STR" "jq . x > $STT" "grep a x 2> $STR" "cat x >| $STR" "cat $STR >& $STR"
+  "cat $STR 1<> $STR" "cat $STR > ~/.agentic/./records/q" "cat $STR > \"\$S/x\"" "cat $STR > >(tee ~/x)"
+  "rm $STR" "mv x $STR" "cp x $STT" "tee $STR < x" "cat x | tee -a $STR" "sed -i '' s/a/b/ $STT"
+  "python3 -c 'open(1)' $STR" "node w.js $STR" "sh -c 'cat a > $STR'" "eval 'cat a > $STR'" "watch 'cat a > ~/.agentic/records/ls'"
+  "sudo -s 'cat a > $STR'" "echo \"\$(cat a > $STR)\"" "ls $STR | xargs rm" "find ~/.agentic/records -delete"
+  "awk '{print > \"/x\"}' $STR" "git -C ~/.agentic/records add ." "vim $STT" "touch $STR" "file $STR"
+  "sort -o $STR $STR" "sort -T ~/.agentic/records $STR" "sort --compress-program=rm $STR" "uniq $STR $STR"
+  "./cat $STR" "PATH=/tmp/e:\$PATH cat $STR" "DYLD_INSERT_LIBRARIES=/tmp/x cat $STR" "R=$STR; cp a \$R"
+  "grep \"it's\" $STR > $STR; grep \"don't\" y" "cat $STR > /tmp/x; rm /tmp/y" "$(printf 'cat <<EOF > %s\nx\nEOF' "$STR")"
+  "cat a#b > $STR" $'cat <<EOF\n\'\nEOF\ncat x > '"$STR"$' \\\'' $'cat $\'\\\'\' > '"$STR"$' \\\''
+  "sort -{r,o} $STR /tmp/x" "sort -r\$'o' $STR /tmp/x" "sort -r\$\"o\" $STR /tmp/x" "ls $STR | xargs -J cat rm cat"
+  $'cat '"$STR"$' > ~/.agen\\\ntic/records/y' $'sort -\\\no '"$STR"' /tmp/x' "uniq -- - -/../.agentic/records/x.jsonl < /dev/null"
+  "HOME=\$HOME/.agentic/records; cat a > ~/x.jsonl; cat $STR" "TMPDIR=~/.agentic/records sort $STR" "OLDPWD=~/.agentic/records; cat $STR > ~-/y"
+  ">/tmp/\"cat\" HOME=\$HOME/.agentic/records; cat a > ~/x.jsonl" "2>/tmp/\"cat\" PATH=/tmp/e:\$PATH; cat $STR"
+  "HOME+=/.agentic/records/\"cat\"; cat a > ~" ">/tmp/\"cat\" rm $STR" "</tmp/c\"at\" rm $STR" $'cat '"$STR"$' > ~/x\r/../.agentic/records/y')
+ck "each write form on the record store or the trusted copies asks" '(for c in "${SWRITES[@]}"; do [[ "$(crgit "$c")" == *"$ASKD"* ]] || { echo "    passed: $c"; exit 1; }; done)'
+ck "a read from a cwd inside the store asks" '[[ "$(CR=$HOME/.agentic/records crgit "cat $STR")" == *"$ASKD"* ]]'
+ck "a relative write from a cwd under .agentic asks" '[[ "$(CR=$HOME/.agentic crgit "cat $STR > records/y")" == *"$ASKD"* ]] && [[ "$(CR=$HOME/.agentic/release crgit "cat $STR > ../records/y")" == *"$ASKD"* ]]'
+ck "a redirect to a case-changed store path asks" '[[ "$(crgit "cat $STR > ~/.AGENTIC/records/y")" == *"$ASKD"* ]]'
 out="$(crgit "echo '{}' >> ~/.agentic/records/x.jsonl && git reset --hard")"
 ck "a git deny still wins over the record store ask" '[[ "$out" == *"$DENYD"* ]]'
 ck "the runner call does not ask"         '[ -z "$(crgit "bin/agentic check full")" ]'

@@ -9,7 +9,7 @@ import shlex
 import sys
 
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=")
 WRAPPERS = {
     "if", "then", "else", "elif", "do", "while", "until", "!", "{", "}",
     "time", "nohup", "command", "builtin", "exec", "sudo", "doas", "caffeinate",
@@ -270,8 +270,52 @@ def segments(text, depth=0):
     return [s for s in out if s.strip()]
 
 
+# "?" marks what a guard cannot judge: shlex sees no $( or backtick inside quotes, and
+# no command that a shell, eval or a wrapper such as watch, sudo or xargs runs.
+WRITE_OPS = {">", ">>", ">|", "&>", "&>>", "<>", ">&"}
+OPAQUE = SHELLS | WRAPPERS | {"eval"}
+PUNCT = "();<>|&\n"
+
+
+# Any assignment is "?": HOME= moves a ~ target, TMPDIR= changes a reader. So is a redirect
+# before the command word, as normalize() then reads the program from the redirect target.
+def redirects(text):
+    lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
+    lex.whitespace = " \t"
+    lex.whitespace_split = True
+    # Bash reads a # inside a word as text. A real comment then gives only a false ask.
+    lex.commenters = ""
+    toks = list(lex)
+    out, named, target = [], False, False
+    for k, t in enumerate(toks):
+        nxt = toks[k + 1] if k + 1 < len(toks) else ""
+        punct = t.strip(PUNCT) == ""
+        redir = punct and ("<" in t or ">" in t)
+        if redir and not named:
+            out.append("?")
+        if punct:
+            named = named and redir
+            target = redir
+            if not redir:
+                continue
+        elif target or (t.isdigit() and nxt.strip(PUNCT) == "" and ("<" in nxt or ">" in nxt)):
+            target = False
+        else:
+            named = True
+        if "$(" in t or "`" in t or os.path.basename(t) in OPAQUE or ASSIGN.match(t):
+            out.append("?")
+        elif ">" in t and punct:
+            if t == ">&" and re.fullmatch(r"[0-9]+-?|-", nxt):
+                continue
+            out.append(nxt if t in WRITE_OPS and nxt and nxt.strip(PUNCT) else "?")
+    return out
+
+
 if __name__ == "__main__":
     try:
+        if sys.argv[1:] == ["--redirects"]:
+            print("\n".join(redirects(sys.stdin.read())))
+            sys.exit(0)
         print("\n".join(segments(sys.stdin.read())))
     except ValueError as e:
         print(e, file=sys.stderr)

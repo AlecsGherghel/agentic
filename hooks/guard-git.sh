@@ -7,6 +7,28 @@ set -uo pipefail
 disabled guard-git && exit 0
 need_payload guard-git
 
+# A read of the store passes, as an ask stops auto mode at each read. All else asks.
+READERS='cat|head|tail|wc|ls|grep|jq|cut|sort|uniq|stat|diff|shasum'
+store_read() {
+  local t
+  case "$(printf '%s/' "$HOOK_CWD" | tr A-Z a-z)" in */.agentic/*) return 1 ;; esac
+  # shlex lexes a heredoc body and $'...' unlike bash, so it can miss a redirect there.
+  mentions "$CMD" "(^|[^<])<<([^<]|\$)|\\\$['\"]" && return 1
+  mentions "$CMD" '\\$' && return 1
+  mentions "$CMD" "/($READERS)([^A-Za-z0-9_.-]|\$)" && return 1
+  # A lone fd number is the tail of 2>&1, which the splitter cuts at the &.
+  grep -Evq "^(($READERS)( |\$)|[0-9]+\$)" <<<"$SEGS" && return 1
+  seg '^sort( .*)? (-[A-Za-z]*[oT]|--)' && return 1
+  # Bash expands sort -{r,o} after the guard reads it, so only plain words pass.
+  seg '^sort( .*)? [^ ]*[^ A-Za-z0-9_./~,:+=-]' && return 1
+  seg '^uniq( .*)? ([^-]|--)' && return 1
+  t="$(printf '%s' "$CMD" | python3 -I "$HOOK_DIR/_segments.py" --redirects 2>/dev/null)" || return 1
+  while IFS= read -r t; do
+    [ -z "$t" ] && continue
+    [[ "$t" =~ ^[A-Za-z0-9_./~+@%:,=-]+$ && "$(printf '%s' "$t" | tr A-Z a-z)" != *.agentic* ]] || return 1
+  done <<<"$t"
+}
+
 # An ask, so it waits until every deny below has had its say.
 TRUSTASK=""
 # Raw text misses "$HOME/bin/agentic" trust; the segments strip quotes and paths.
@@ -15,10 +37,13 @@ if load_segments 'trust|unmanage|projects\.mjs|\.agentic/records'; then
     && TRUSTASK="agentic trust makes the live harness.yml the copy the hooks obey. Only the user decides that."
   seg '^((ba|z|da|k)?sh +)?([^ ]*/)?agentic +unmanage( |$)|(^| |/)projects\.mjs +remove( |$)' \
     && TRUSTASK="agentic unmanage deletes the trusted harness.yml copy, so the live file rules again. Only the user decides that."
-  seg '\.agentic/trust' \
-    && TRUSTASK="That touches the trusted harness.yml copies, which the hooks obey. Only the user changes them."
-  seg '\.agentic/records' \
-    && TRUSTASK="That touches the record store, which the gates read. Only the hooks write it."
+  # The raw text, not the segments: they drop an assignment, a git -C path and a >| target.
+  if mentions "$CMD" '\.agentic/(records|trust)' && ! store_read; then
+    mentions "$CMD" '\.agentic/trust' \
+      && TRUSTASK="That touches the trusted harness.yml copies, which the hooks obey. Only the user changes them."
+    mentions "$CMD" '\.agentic/records' \
+      && TRUSTASK="That touches the record store, which the gates read. Only the hooks write it."
+  fi
 fi
 
 load_segments '(^|[^A-Za-z])git([^A-Za-z]|$)' || { [ -n "$TRUSTASK" ] && ask "$TRUSTASK"; exit 0; }
