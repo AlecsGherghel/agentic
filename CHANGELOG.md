@@ -5,6 +5,19 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v4.3.0
+- The hook writes the push and PR actions of a `go` record from the trusted modes. `/flow` no longer writes a `go:` line in `TASK.md`. The first `go` record of a task decides.
+- A review record names the tree that the reviewer read. A report with `at commit <sha>` in its Scope line gives a record for that commit, not for the work tree.
+- `protect-files` denies an Edit or Write below `~/.agentic`, but not `create-pr.defaults.yml`. A project's own `.agentic/` folder stays open.
+- `doctor` fails when a file in the release folder changed, and `version` then adds `(changed)`.
+- `doctor` from a checkout that is not the live install runs the live `doctor`.
+- `guard-git` asks on `git -c alias.` and on a write of `core.hooksPath`.
+- `guard-outbound` asks on `scp`, `rsync` and `sftp` to a remote, `nc` to a host, a package publish and `docker push`. A package publish with `--dry-run` passes.
+- `status` hides a task when its branch is in the default branch. A task on the default branch stays until `origin` holds it.
+- `stats` counts the pushes and PRs that the evidence gate passed with no yes, and lists the last 10.
+- `faults` shows a refused check command and a review that ended with no record.
+- The installer keeps a user's hook whose command has arguments, such as `bash <path>`.
+
 ## v4.2.0
 - A read of the record store or the trusted copies passes `guard-git` with no ask. A write, and a program that the guard cannot judge, still ask.
 - A linked worktree uses the trusted copy, the modes and the records of its main checkout. `agentic trust` from a worktree trusts the main checkout.
