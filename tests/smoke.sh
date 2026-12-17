@@ -2339,7 +2339,7 @@ ck "a shared copy gives a worktree ask and observe" '[ "$(wtm "$WT")" = "ask obs
 rm "$(trusted_of "$WM").shared"; mv "$(trusted_of "$WM")" "$SANDBOX/wt-copy"
 ck "with no trusted copy a worktree reads the live file of its main checkout and trusts it not" '[ "$(wtf "$WT")" = "$(cd -P "$WM" && pwd)/.agentic/harness.yml" ] && [ "$(wtm "$WT")" = "ask observe " ]'
 mv "$SANDBOX/wt-copy" "$(trusted_of "$WM")"
-printf 'gates:\n  push: off\nevidence:\n  check: enforce\n' > "$WM/.agentic/harness.yml"
+printf 'gates:\n  push: task\nevidence:\n  check: enforce\n' > "$WM/.agentic/harness.yml"
 ( cd "$WT" && node "$REPO_ROOT/lib/projects.mjs" trust >/dev/null 2>&1 )
 ck "agentic trust from a worktree trusts the main checkout" 'cmp -s "$(trusted_of "$WM")" "$WM/.agentic/harness.yml" && [ ! -e "$(trusted_of "$WT")" ]'
 FG="$SANDBOX/fakegit"; mkdir -p "$FG"; printf '#!/bin/sh\nprintf -- "--path-format=absolute\\n/r/.git/worktrees/w\\n/r/.git\\n"\n' > "$FG/git"; chmod +x "$FG/git"
@@ -2643,7 +2643,7 @@ gcmd() { case "$1" in push) echo 'git push -u origin feat/g' ;; pr) echo 'gh pr 
 for m in ask task off; do
   gm_cfg "$m" "$m" "$m"
   for a in push pr comment; do
-    want=allow; { [ "$m" = ask ] || [ "$a" = comment ]; } && want=ask
+    want=allow; { [ "$m" != task ] || [ "$a" = comment ]; } && want=ask
     gm_task committed "$GOALL"
     ck "$a in mode $m gives $want" '[ "$(gdec "$(gcmd "$a")")" = "$want" ]'
   done
@@ -2677,14 +2677,14 @@ gm_cfg ask ask ask; gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
 ck "an ask appends no gate Log line" '! grep -q "gate —" "$GM/.docs/g/TASK.md"'
 gm_cfg sometimes sometimes sometimes
 ck "an unknown mode asks" '[ "$(gdec "$(gcmd pr)")" = ask ]'
-gm_cfg off off off
+gm_cfg task task task
 out="$(gout 'gh issue create -t x')"
 ck "an unknown action keeps the ask of today" '[[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" == *"can write to GitHub"* ]]'
 printf 'schema: 1\n' > "$GM/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1
 ck "no gates: block asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
-gm_cfg off off off; rm -f "$(trusted_of "$GM")"
+gm_cfg task task task; rm -f "$(trusted_of "$GM")"
 ck "no trusted copy asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
-gm_cfg off off off; git -C "$GM" add -f .agentic/harness.yml
+gm_cfg task task task; git -C "$GM" add -f .agentic/harness.yml
 ck "a tracked harness.yml asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
 git -C "$GM" rm -q --cached .agentic/harness.yml
 ck "the untracked harness.yml passes again" '[ "$(gdec "$(gcmd push)")" = allow ]'
@@ -2697,16 +2697,16 @@ ck "no check record for the tree asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
 GM_SKIP=review gm_task committed "$GOALL"
 gm_rec '{"kind":"review","tree":"@T","verdict":"Request changes","blocking":1,"should_fix":0,"declined":0,"agent":"reviewer","model":"sonnet","from":"","re":0}'
 ck "a review record with an open Blocking finding asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
-GEV="observe observe observe" gm_cfg off off off; gm_task committed "$GOALL"
+GEV="observe observe observe" gm_cfg task task task; gm_task committed "$GOALL"
 printf -- '- 1. blocking · open · `a.js:1` — x\n' > "$GM/.docs/g/REVIEW.md"
 ck "the shared evidence check still denies the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = deny ]'
 rm -f "$GM/.docs/g/REVIEW.md"
 ck "the shared evidence check still allows the commit" '[ "$(gdec "git commit -m x" Bash guard-git.sh)" = none ]'
-gm_every() { for m in ask task off; do gm_cfg "$m" "$m" "$m"; gm_task committed 'push pr comment merge'
+gm_every() { for m in ask task; do gm_cfg "$m" "$m" "$m"; gm_task committed 'push pr comment merge'
   [ "$(gdec "$@")" = ask ] || return 1; done; }
 ck "gh pr merge asks in every mode" 'gm_every "gh pr merge 1 --squash"'
 ck "an MCP send tool asks in every mode" 'gm_every "" mcp__claude_ai_Slack__slack_send_message'
-gm_cfg off off off; gm_task committed "$GOALL"
+gm_cfg task task task; gm_task committed "$GOALL"
 ck "a force push asks" '[ "$(gdec "git push -f origin feat/g")" = ask ]'
 ck "a push of another branch asks" '[ "$(gdec "git push origin main")" = ask ]'
 ck "git push --tags asks" '[ "$(gdec "git push --tags")" = ask ] && [ "$(gdec "git push origin --tags")" = ask ]'
@@ -2752,7 +2752,7 @@ ck "doctor --projects prints the gate modes line" '[[ "$out" == *"gates: push ta
 GM0="$GM"
 gm_on() { git -C "$GM" switch -q "$1"; gm_task committed "$GOALL"
   sed "s|^branch: .*|branch: $1|" "$GM/.docs/g/TASK.md" > "$GM/.docs/g/t" && mv "$GM/.docs/g/t" "$GM/.docs/g/TASK.md"; }
-for m in task off; do
+for m in task; do
   gm_cfg "$m" "$m" "$m"; gm_on main
   ck "a gated push of the default branch asks in mode $m" '[ "$(gdec "git push origin main")" = ask ] && [ "$(gdec "git push")" = ask ]'
   gm_on feat/g
@@ -2761,10 +2761,10 @@ done
 # Only the trusted copy sets gates.default. $2 = live writes the live harness.yml and trusts nothing.
 gm_default() { awk -v v="$1" '{ print } /^gates:$/ { print "  default: " v }' "$GM/.agentic/harness.yml" > "$GM/.agentic/h" \
   && mv "$GM/.agentic/h" "$GM/.agentic/harness.yml"; [ "${2:-}" = live ] || node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1; }
-gm_cfg off off off; gm_on main; JN="$(jlines)"; out="$(gout "git push origin main")"
+gm_cfg task task task; gm_on main; JN="$(jlines)"; out="$(gout "git push origin main")"
 ck "the default branch ask names gates.default" '[[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" == *"Evidence gate: this is the default branch, and gates.default is ask."* ]]'
 ck "the ask line of the default branch holds its tag and no branch name" '[ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"default-branch\"}$"'
-for m in task off; do
+for m in task; do
   gm_cfg "$m" "$m" "$m"; gm_default gate; gm_on main
   ck "default gate lets a clean push of the default branch pass in mode $m" '[ "$(gdec "git push origin main")" = allow ] && [ "$(gdec "git push")" = allow ]'
 done
@@ -2772,29 +2772,29 @@ GM_SKIP=check gm_task committed "$GOALL"; sed "s|^branch: .*|branch: main|" "$GM
 ck "default gate keeps each item of the gate on the default branch" '[[ "$(gout "git push origin main")" == *"Evidence gate miss — Check (1 of 6)"* ]]'
 gm_cfg ask ask ask; gm_default gate; gm_on main; out="$(gout "git push origin main")"
 ck "default gate with mode ask keeps the ask of today" '[[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" != *"Evidence gate"* ]]'
-gm_cfg off off off; gm_default sometimes; gm_on main
+gm_cfg task task task; gm_default sometimes; gm_on main
 ck "an unknown default value asks" '[ "$(gdec "git push origin main")" = ask ]'
-gm_cfg off off off; gm_default gate live; gm_on main
+gm_cfg task task task; gm_default gate live; gm_on main
 ck "default gate in the live harness.yml only asks" '[ "$(gdec "git push origin main")" = ask ]'
-gm_cfg off off off; gm_default gate; gm_on main
+gm_cfg task task task; gm_default gate; gm_on main
 ck "default gate leaves a force push of the default branch denied" '[ "$(gdec "git push -f origin main" Bash guard-git.sh)" = deny ]'
 # origin/HEAD names main, and gate_ready still counts a local master as a default branch: with default gate
 # a clean push of it goes through the items and passes; with default ask it asks for the default branch.
 git -C "$GM" update-ref refs/remotes/origin/main main; git -C "$GM" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 git -C "$GM" branch -q master main
-gm_cfg off off off; gm_default gate; gm_on master
+gm_cfg task task task; gm_default gate; gm_on master
 ck "default gate passes a clean push of master beside origin/HEAD main" '[ "$(gdec "git push -u origin master")" = allow ]'
 GM_SKIP=check gm_task committed "$GOALL"; sed "s|^branch: .*|branch: master|" "$GM/.docs/g/TASK.md" > "$GM/.docs/g/t" && mv "$GM/.docs/g/t" "$GM/.docs/g/TASK.md"
 ck "and that push still meets each item" '[[ "$(gout "git push -u origin master")" == *"Evidence gate miss — Check (1 of 6)"* ]]'
-gm_cfg off off off; gm_on master
+gm_cfg task task task; gm_on master
 ck "default ask asks for master beside origin/HEAD main" '[[ "$(gout "git push -u origin master")" == *"Evidence gate: this is the default branch, and gates.default is ask."* ]]'
 git -C "$GM" switch -q main; git -C "$GM" branch -q -D master
 git -C "$GM" symbolic-ref --delete refs/remotes/origin/HEAD; git -C "$GM" update-ref -d refs/remotes/origin/main
-gm_cfg off off off; gm_on feat/g
+gm_cfg task task task; gm_on feat/g
 GM="$SANDBOX/gates-unknown"; git init -q -b trunk "$GM"; mkdir -p "$GM/.agentic" "$GM/.docs/g"
 ( cd "$GM" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
   && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
-gm_cfg off off off; gm_on feat/g
+gm_cfg task task task; gm_on feat/g
 ck "an unknown default branch asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
 git -C "$GM" update-ref refs/remotes/origin/trunk HEAD; git -C "$GM" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
 ck "a work branch passes when origin/HEAD names the default" '[ "$(gdec "$(gcmd push)")" = allow ]'
@@ -2803,7 +2803,7 @@ ck "a gated push of the default branch that origin/HEAD names asks" '[ "$(gdec "
 GM="$SANDBOX/gates-both"; git init -q -b master "$GM"; mkdir -p "$GM/.agentic" "$GM/.docs/g"
 ( cd "$GM" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
   && git remote add origin "$SANDBOX/gates-remote.git" && git branch main && git switch -q -c feat/g ) >/dev/null 2>&1
-gm_cfg off off off; gm_on feat/g
+gm_cfg task task task; gm_on feat/g
 ck "a work branch passes beside main and master" '[ "$(gdec "$(gcmd push)")" = allow ]'
 gm_on master
 ck "a gated push of master asks when main also exists and origin/HEAD is unset" '[ "$(gdec "git push origin master")" = ask ]'
@@ -2812,13 +2812,13 @@ GM="$SANDBOX/gates-link"; git init -q -b main "$GM"; mkdir -p "$GM/cfg" "$GM/.do
   && git remote add origin "$SANDBOX/gates-remote.git" && git switch -q -c feat/g ) >/dev/null 2>&1
 # cfg is the target of the link and is not committed, so the work tree would not be the tree of HEAD.
 echo cfg >> "$GM/.git/info/exclude"
-gm_cfg off off off; gm_task committed "$GOALL"; node "$REPO_ROOT/lib/projects.mjs" init "$GM" >/dev/null 2>&1
+gm_cfg task task task; gm_task committed "$GOALL"; node "$REPO_ROOT/lib/projects.mjs" init "$GM" >/dev/null 2>&1
 gm_doc() { node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1 | grep -A40 -F "$(cd "$GM" && pwd -P)" | grep -m1 'gates:'; }
 ck "GIT_LITERAL_PATHSPECS cannot hide a committed .agentic" '[ "$(GIT_LITERAL_PATHSPECS=1 gdec "$(gcmd push)")" = ask ] && [[ "$(GIT_LITERAL_PATHSPECS=1 gm_doc)" == *"gates: push ask, pr ask" ]]'
 ck "a committed .agentic symlink gives ask" '[ -f "$(trusted_of "$GM")" ] && [ ! -e "$(trusted_of "$GM").shared" ] && [ "$(gdec "$(gcmd push)")" = ask ]'
 ck "doctor prints ask for the symlink repo" '[[ "$(gm_doc)" == *"gates: push ask, pr ask" ]]'
 git -C "$GM" rm -q --cached .agentic
-ck "the same repo passes with .agentic out of the index" '[ "$(gdec "$(gcmd push)")" = allow ] && [[ "$(gm_doc)" == *"gates: push off, pr off" ]]'
+ck "the same repo passes with .agentic out of the index" '[ "$(gdec "$(gcmd push)")" = allow ] && [[ "$(gm_doc)" == *"gates: push task, pr task" ]]'
 git -C "$GM" update-index --add --cacheinfo "160000,$(git -C "$GM" rev-parse HEAD),.agentic"
 ck "a committed .agentic submodule gives ask" '[ "$(gdec "$(gcmd push)")" = ask ] && [[ "$(gm_doc)" == *"gates: push ask, pr ask" ]]'
 git -C "$GM" update-index --force-remove .agentic
@@ -2844,34 +2844,34 @@ printf 'from src.a import a\n\n\ndef test_a():\n    assert a() == 1\n    assert 
 eg() { ( cd "$GM" && git reset -q --hard main && while [ $# -gt 1 ]; do mkdir -p "$(dirname "$1")"; printf '%b' "$2" > "$1"; shift 2; done \
   && git add -A && git -c user.email=t@t -c user.name=t commit -q -m work ) >/dev/null 2>&1; gm_task committed "$GOALL"; }
 egask() { local out; out="$(gout "$(gcmd "${2:-push}")")"; [[ "$out" == *'"permissionDecision":"ask"'* && "$out" == *"$1"* ]]; }
-gm_cfg off off off; eg src/b.py 'def b():\n    return 2\n'
+gm_cfg task task task; eg src/b.py 'def b():\n    return 2\n'
 git -C "$GM" update-ref refs/remotes/origin/feat/g main; rm -f "$GSTUB/notices"
 T0="$(cat "$GM/.docs/g/TASK.md")"; R0="$(cat "$(gm_recs)")"
 eggate() { ( cd "$GM" && CLAUDE_CODE_SESSION_ID="${1-gm}" bash "$REPO_ROOT/bin/agentic" gate 2>&1 ); }
 out="$(eggate)"; rc=$?
-ck "agentic gate prints six items that hold and exits 0" '[ "$rc" = 0 ] && [ "$(grep -c "^ok    " <<<"$out")" = 6 ] && grep -q "^gates: push off, pr off; evidence: check enforce, review enforce, measures enforce$" <<<"$out"'
+ck "agentic gate prints six items that hold and exits 0" '[ "$rc" = 0 ] && [ "$(grep -c "^ok    " <<<"$out")" = 6 ] && grep -q "^gates: push task, pr task; evidence: check enforce, review enforce, measures enforce$" <<<"$out"'
 ck "agentic gate writes nothing" '[ "$T0" = "$(cat "$GM/.docs/g/TASK.md")" ] && [ "$R0" = "$(cat "$(gm_recs)")" ]'
 ck "each item holds, so the push passes" '[ "$(gdec "$(gcmd push)")" = allow ]'
-ck "the Log line names the remote, the branch, the range and the tree" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode off: origin feat/g [0-9a-f]{7}\.\.[0-9a-f]{7} \(1 commits\), tree [0-9a-f]{7}$" "$GM/.docs/g/TASK.md"'
+ck "the Log line names the remote, the branch, the range and the tree" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode task: origin feat/g [0-9a-f]{7}\.\.[0-9a-f]{7} \(1 commits\), tree [0-9a-f]{7}$" "$GM/.docs/g/TASK.md"'
 ck "the second Log line holds the six values" 'grep -Eqx "  check full 14:02 · review r1 sonnet 0/0 · growth 2/300 · tests ok · scope 1/1 · risk none" "$GM/.docs/g/TASK.md"'
 ck "a pass writes the gate record" 'grep -q "\"kind\": \"gate\", \"action\": \"push\".*\"branch\": \"feat/g\", \"remote\": \"origin\", \"items\": \"check review measures tests scope risk\"" "$(gm_recs)"'
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
 ck "a pass sends the desktop notice" 'grep -q "push passed the evidence gate with no yes: origin feat/g" "$GSTUB/notices"'
 gm_task committed "$GOALL"
-ck "a PR passes the same gate" '[ "$(gdec "$(gcmd pr)")" = allow ] && grep -q "gate — pr passed, mode off: gh pr create --fill, tree " "$GM/.docs/g/TASK.md"'
+ck "a PR passes the same gate" '[ "$(gdec "$(gcmd pr)")" = allow ] && grep -q "gate — pr passed, mode task: gh pr create --fill, tree " "$GM/.docs/g/TASK.md"'
 ck "a comment asks in every mode" 'gm_every "gh pr comment 1 --body x" && gm_every "gh issue comment 1 --body x" && gm_every "glab mr note 1 -m x" && gm_every "gh pr review 1 --comment -b x"'
-gm_cfg off off off; gm_task committed "$GOALL"
+gm_cfg task task task; gm_task committed "$GOALL"
 ck "a PR of another branch asks" '[ "$(gdec "gh pr create --fill --head other")" = ask ] && [ "$(gdec "gh pr create --fill -H other")" = ask ] && [ "$(gdec "gh pr create --fill --head=other")" = ask ] && [ "$(gdec "glab mr create --fill -s other")" = ask ] && [ "$(gdec "glab mr create --fill --source-branch other")" = ask ]'
 NOTPLAIN='Evidence gate: the command is not one plain push; run `git push -u <remote> <branch>` alone. This pushes to a remote.'
 for c in "git push -u origin feat/g | cat" "git push -u origin feat/g > /tmp/x" "git status && git push -u origin feat/g" "git -C . push -u origin feat/g" "git push origin HEAD:other"; do
   JN="$(jlines)"; out="$(gout "$c")"
-  ck "mode off names the plain push for: $c" '[[ "$out" == *"\"permissionDecisionReason\":\"$NOTPLAIN"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"not-plain\"}$"'
+  ck "mode task names the plain push for: $c" '[[ "$out" == *"\"permissionDecisionReason\":\"$NOTPLAIN"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"not-plain\"}$"'
 done
 out="$(gout "gh pr create --fill > /tmp/pr")"
-ck "mode off names the plain PR create" '[[ "$out" == *"\"permissionDecisionReason\":\"Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. "* ]]'
+ck "mode task names the plain PR create" '[[ "$out" == *"\"permissionDecisionReason\":\"Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. "* ]]'
 gm_cfg ask ask ask; gm_task committed "$GOALL"; JN="$(jlines)"; out="$(gout "git push -u origin feat/g | cat")"
 ck "mode ask keeps the text of today for a push that is not plain" '[[ "$out" == *"\"permissionDecisionReason\":\"This pushes to a remote."* && "$out" != *"Evidence gate"* ]] && ! tail -1 "$JL" | grep -q "\"gate\""'
-gm_cfg off off off; gm_task committed "$GOALL"
+gm_cfg task task task; gm_task committed "$GOALL"
 out="$(python3 -c 'import json, sys; print(json.dumps({"cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": "git push -u origin feat/g"}}))' "$GM" \
   | PATH="$GSTUB:$PATH" bash "$REPO_ROOT/hooks/guard-outbound.sh")"
 ck "a hook input with no session id names that reason" '[[ "$out" == *"\"permissionDecisionReason\":\"Evidence gate: the hook input has no session id"* ]]'
@@ -2879,21 +2879,21 @@ gm_task committed "$GOALL" "- $GNOW implementing (session other)\n"; JN="$(jline
 ck "a session that is not bound to the task asks" 'egask "Evidence gate: this session is not bound"'
 ck "the ask line of an unbound session holds the tag no-task" '[ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"no-task\"}$"'
 for k in check review measures; do
-  GEV="$(for e in check review measures; do [ "$e" = "$k" ] && printf 'observe ' || printf 'enforce '; done)" gm_cfg off off off; gm_task committed "$GOALL"
+  GEV="$(for e in check review measures; do [ "$e" = "$k" ] && printf 'observe ' || printf 'enforce '; done)" gm_cfg task task task; gm_task committed "$GOALL"
   ck "evidence.$k at observe asks" 'egask "Evidence gate: evidence.$k is not enforce" && tail -1 "$JL" | grep -q "\"gate\":\"evidence-$k\"}$"'
 done
 out="$(eggate)"; rc=$?
 ck "agentic gate exits 1 when a mode is not enforce" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: evidence.measures is not enforce" <<<"$out"'
 gm_cfg ask ask ask; out="$(eggate)"; rc=$?
 ck "agentic gate exits 1 when the mode of push is ask" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: the mode of push is ask" <<<"$out"'
-gm_cfg off off off; gm_on main; out="$(eggate)"; rc=$?
+gm_cfg task task task; gm_on main; out="$(eggate)"; rc=$?
 ck "agentic gate names gates.default on the default branch" '[ "$rc" = 1 ] && grep -qx "MISS  Evidence gate: this is the default branch, and gates.default is ask." <<<"$out"'
 gm_default gate; out="$(eggate)"
 ck "with default gate agentic gate judges the default branch by the items" '! grep -q "default branch" <<<"$out" && grep -q "^ok    Check: " <<<"$out"'
 gm_on feat/g
-gm_cfg off off off; gm_task reviewed "$GOALL"; out="$(eggate)"; rc=$?
+gm_cfg task task task; gm_task reviewed "$GOALL"; out="$(eggate)"; rc=$?
 ck "agentic gate exits 1 before the stage committed, and for a session that is not bound" '[ "$rc" = 1 ] && grep -q "^MISS  Evidence gate: this session is not bound" <<<"$out" && gm_task committed "$GOALL" && ! eggate other >/dev/null && eggate "" >/dev/null'
-gm_cfg off off off; gm_task committed "$GOALL"; N0="$(grep -c . "$(gm_recs)")"; : > "$GM/new.py"
+gm_cfg task task task; gm_task committed "$GOALL"; N0="$(grep -c . "$(gm_recs)")"; : > "$GM/new.py"
 ck "a work tree that is not the tree of HEAD asks" 'egask "Evidence gate: the work tree is not the tree of HEAD"'
 ck "an ask writes no gate record and no Log line" '[ "$(grep -c . "$(gm_recs)")" = "$N0" ] && ! grep -q "gate —" "$GM/.docs/g/TASK.md"'
 rm -f "$GM/new.py"
@@ -2901,7 +2901,7 @@ GM_SKIP=go gm_task committed "$GOALL"
 ck "a task with no go record asks" 'egask "Evidence gate: task g has no go record"'
 gm_cfg task task task; gm_task committed push; awk '{ print } /^branch:/ { print "go: push pr" }' "$GM/.docs/g/TASK.md" > "$GM/t.tmp" && mv "$GM/t.tmp" "$GM/.docs/g/TASK.md"
 ck "mode task reads the go record, not TASK.md" 'egask "Evidence gate: the go of task g does not name pr" pr && [ "$(gdec "$(gcmd push)")" = allow ]'
-gm_cfg off off off
+gm_cfg task task task
 egmiss() { egask "Evidence gate miss — $1 (1 of 6), task g. $1: $2"; }
 CK='{"kind":"check","k":"full","tree":"@T","exit":%s,"cmd_sha":"%s","trusted":%s}'; SHA="$(printf true | shasum -a 256 | cut -c1-8)"
 GM_SKIP=check gm_task committed "$GOALL"
@@ -2914,10 +2914,10 @@ GM_SKIP=check gm_task committed "$GOALL"; gm_rec "$(printf "$CK" 0 00000000 true
 ck "a check record of another command is a Check miss" 'egmiss Check "no passed record"'
 gm_task committed "$GOALL"; gm_rec "$(printf "$CK" 1 "$SHA" true)"
 ck "a red run after a green run on the same tree is a Check miss" 'egmiss Check "no passed record"'
-GCFG='x: 1\n' gm_cfg off off off; sed -i.bak '/^check:/,/^evidence:/{/^check:/d;/full:/d;}' "$GM/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1
+GCFG='x: 1\n' gm_cfg task task task; sed -i.bak '/^check:/,/^evidence:/{/^check:/d;/full:/d;}' "$GM/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" trust "$GM" >/dev/null 2>&1
 gm_task committed "$GOALL"
 ck "a project with no check.full is a Check miss" 'egmiss Check "no check.full in the trusted copy"'
-gm_cfg off off off
+gm_cfg task task task
 RV='{"kind":"review","tree":"@T","verdict":"%s","blocking":%s,"should_fix":%s,"declined":%s,"agent":"%s","model":"sonnet","from":"","re":0}'
 GM_SKIP=review gm_task committed "$GOALL"
 ck "no review record is a Review miss" 'egmiss Review "no clean review record"'
@@ -2931,13 +2931,13 @@ GM_SKIP=review gm_task committed "$GOALL"; gm_rec "$(printf "$RV" Approve 0 0 0 
 ck "a review by another agent is a Review miss" 'egmiss Review "no record of the reviewer agent"'
 gm_task committed "$GOALL"; gm_rec "$(printf "$RV" "Approve with comments" 0 1 0 reviewer)"
 ck "the worst area review of the tree holds" 'egmiss Review "open should-fix 1"'
-GCFG='budget:\n  lines: 1\n' gm_cfg off off off; gm_task committed "$GOALL"
+GCFG='budget:\n  lines: 1\n' gm_cfg task task task; gm_task committed "$GOALL"
 ck "growth over the project budget is a Measures miss" 'egmiss Measures "growth 2/1"'
-gm_cfg off off off; gm_task committed "$GOALL"; sed -i.bak 's/"risk":""/"risk":"","budget":"1"/' "$(gm_recs)"
+gm_cfg task task task; gm_task committed "$GOALL"; sed -i.bak 's/"risk":""/"risk":"","budget":"1"/' "$(gm_recs)"
 ck "growth over a lower go budget is a Measures miss" 'egmiss Measures "growth 2/1"'
-GCFG='budget:\n  lines: 0\n' gm_cfg off off off; gm_task committed "$GOALL"
+GCFG='budget:\n  lines: 0\n' gm_cfg task task task; gm_task committed "$GOALL"
 ck "a project budget of 0 gives no growth limit" '[ "$(gdec "$(gcmd push)")" = allow ] && grep -q "growth 2/off" "$GM/.docs/g/TASK.md"'
-gm_cfg off off off
+gm_cfg task task task
 eg src/c.py 'def c():\n    return 3  # shortcut: no cache, add one at 1k rows\n'
 ck "a new shortcut marker is a Measures miss" 'egask "Evidence gate miss — Measures (1 of 6)" && egask "new shortcut: marker at src/c.py:2"'
 eg src/b.py 'def b():\n    return 2\n' NOTES.md 'notes\n'
@@ -2974,11 +2974,11 @@ eg src/author.py 'x = 1\n' src/taxonomy.py 'y = 2\n'
 ck "a word matches a whole path part only" '[ "$(gdec "$(gcmd push)")" = allow ]'
 egrisk() { eg "$1" 'x\n'; egmiss Risk "$1 ($2, not declared)"; }
 ck "each risk area has a path that asks" 'egrisk src/auth_token.py auth && egrisk src/Billing/x.py money && egrisk db/migrate/1.rb data && egrisk a.sql data && egrisk .husky/pre-commit hooks && egrisk .github/workflows/ci.yml ci && egrisk infra/main.tf infra && egrisk Dockerfile.dev infra && egrisk CLAUDE.md agent && egrisk sub/package.json deps && egrisk yarn.lock deps'
-GCFG='risk:\n  paths: [special/*, "*.proto"]\n' gm_cfg off off off
+GCFG='risk:\n  paths: [special/*, "*.proto"]\n' gm_cfg task task task
 ck "risk paths of the trusted copy add to the list" 'egrisk special/a.py project && egrisk api/a.proto project'
-GCFG='risk:\n  paths:\n    - special/*   # ours\n    - "*.proto"\n' gm_cfg off off off
+GCFG='risk:\n  paths:\n    - special/*   # ours\n    - "*.proto"\n' gm_cfg task task task
 ck "a block list of risk paths adds to the list too" 'egrisk special/a.py project && egrisk api/a.proto project'
-gm_cfg off off off; GM_SCOPE='src/' eg hooks/x.sh 'echo x\n'; JN="$(jlines)"
+gm_cfg task task task; GM_SCOPE='src/' eg hooks/x.sh 'echo x\n'; JN="$(jlines)"
 ck "two misses are both named" 'egask "Evidence gate miss — Scope, Risk (2 of 6), task g. Scope: outside the scope: hooks/x.sh. Risk: hooks/x.sh (hooks, not declared)."'
 ck "the ask log holds the items of the miss" '[ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"hook\":\"guard-outbound\".*\"ask\":\"Evidence gate miss — Scope, Risk (2 of 6)"'
 ck "the ask line of a miss holds the item names as its tag, with no path" 'tail -1 "$JL" | grep -q "\"gate\":\"miss-scope-risk\"}$"'
@@ -3743,7 +3743,7 @@ ck "the table gives the modes, the check states, the hooks and the budget" '[ "$
 : > "$CFT.shared"
 ck "with no trusted copy in force a check command with a cd is refused" '[ "$(cfrow | cut -d" " -f9-10)" = "ok refused" ]'
 rm "$CFT.shared"
-ck "the table explains each level in owner words" '[[ "$out" == *"1  Ask me for everything, and only log quality faults."* && "$out" == *"4  Send any task work with no yes when the evidence is clean."* ]]'
+ck "the table explains each of the three levels in owner words" '[[ "$out" == *"1  Ask me for everything, and only log quality faults."* && "$out" == *"3  Send approved work with no yes when the evidence is clean."* && "$out" != *"  4  "* ]]'
 ck "the refuse rule is the rule of the runner" '[ "$(python3 "$REPO_ROOT/hooks/_records.py" refuse "cd a && b" "a && b" "A=1 b" | tr "\n" " ")" = "refused ok refused " ] && ( cd "$CF" && ! bash "$REPO_ROOT/bin/agentic" check full >/dev/null 2>&1 )'
 ck "the refuse rule accepts each trusted command" '[ "$(python3 "$REPO_ROOT/hooks/_records.py" refuse --trusted "cd a && b" "a | b" "A=1 b" | tr "\n" " ")" = "ok ok ok " ]'
 ck "with no python3 the check states print ?" '[[ "$(PATH="$JQPATH:$NOPY" cfg | grep "^shop-api " | tr -s " ")" == "shop-api 1 ask ask ask observe observe observe ? ? "* ]]'
@@ -3759,25 +3759,25 @@ node "$REPO_ROOT/lib/projects.mjs" trust "$CF" >/dev/null 2>&1
 ck "after the user's trust the level is in force" '[[ "$(cfrow)" == "shop-api 3 task task ask enforce enforce enforce "*" -" ]] && [ "$(cfmode)" = "task enforce " ]'
 ck "a write that changes nothing says so"  '[[ "$(cfg "$CF" level=3)" == *"no change in"*"This is in force"* ]]'
 sed -i.bak 's/^  push: task$/  push: task   # mine/' "$CFH"
-out="$(cfg shop-api push=off review=observe)"
-ck "a single key keeps the comment of its line" 'grep -qx "  push: off   # mine" "$CFH" && grep -qx "  pr: task" "$CFH" && grep -qx "  review: observe" "$CFH"'
+out="$(cfg shop-api push=ask review=observe)"
+ck "a single key keeps the comment of its line" 'grep -qx "  push: ask   # mine" "$CFH" && grep -qx "  pr: task" "$CFH" && grep -qx "  review: observe" "$CFH"'
 ck "a mix that fits no level prints as custom" '[[ "$out" == *"  custom"* ]] && [[ "$(cfrow)" == *" custom" ]]'
 git -C "$CF" switch -q main
-ck "a gate on the default branch gives a warning" '[[ "$(cfg shop-api level=4)" == *"the current branch is the default branch"* ]]'
+ck "a gate on the default branch gives a warning" '[[ "$(cfg shop-api level=3)" == *"the current branch is the default branch"* ]]'
 out="$(cfg shop-api default=gate)"
-ck "default=gate writes the key under gates: and prints the trust command" '[ "$(sed -n "/^gates:/,/^[a-z]/p" "$CFH" | grep -c "^  default: gate$")" = 1 ] && [ "$(tail -1 <<<"$out")" = "agentic trust $CF" ] && [[ "$out" == *"push off, pr off, default gate;"* ]]'
+ck "default=gate writes the key under gates: and prints the trust command" '[ "$(sed -n "/^gates:/,/^[a-z]/p" "$CFH" | grep -c "^  default: gate$")" = 1 ] && [ "$(tail -1 <<<"$out")" = "agentic trust $CF" ] && [[ "$out" == *"push task, pr task, default gate;"* ]]'
 ck "default=gate on the default branch gives no default branch warning" '[[ "$out" != *"the current branch is the default branch"* ]]'
-ck "default=gate leaves the level as it is" '[[ "$out" == *"level 4: "* ]]'
+ck "default=gate leaves the level as it is" '[[ "$out" == *"level 3: "* ]]'
 ck "the table explains the main column" '[[ "$(cfg)" == *"main: a push of the default branch always asks (ask), or goes through the same evidence gate as other branches (gate)"* ]]'
 ck "the table shows default ask until the trust" '[ "$(cfrow | cut -d" " -f2-5)" = "3 task task ask" ]'
 node "$REPO_ROOT/lib/projects.mjs" trust "$CF" >/dev/null 2>&1
-ck "after the trust the main column shows gate" '[ "$(cfrow | cut -d" " -f2-5)" = "4 off off gate" ]'
+ck "after the trust the main column shows gate" '[ "$(cfrow | cut -d" " -f2-5)" = "3 task task gate" ]'
 cfg shop-api level=2 >/dev/null
 ck "a level leaves default as it is" 'grep -qx "  default: gate" "$CFH" && grep -q "^  push: ask " "$CFH"'
 cfg shop-api default=ask >/dev/null
 ck "default=ask writes the value back" 'grep -qx "  default: ask" "$CFH"'
 git -C "$CF" switch -q feat/c; cp "$CFH" "$SANDBOX/cf-before"
-for bad in level=5 level=0 push=enforce check=task speed=fast level default=task default=off; do
+for bad in level=5 level=4 level=0 push=off pr=off push=enforce check=task speed=fast level default=task default=off; do
   ck "config refuses $bad and writes nothing" '! cfg shop-api "$bad" level=1 >/dev/null && cmp -s "$CFH" "$SANDBOX/cf-before"'
 done
 ck "config refuses a project that is not registered" '! cfg no-such-project level=2 >/dev/null'
@@ -3811,9 +3811,14 @@ ck "config refuses a harness.yml that git tracks" '! cfg docs-site level=1 >/dev
 ( cd "$CF3" && git rm -rq --cached .agentic && git -c user.email=t@t -c user.name=t commit -qm unshare ) >/dev/null 2>&1
 cp "$CF3/.agentic/harness.yml" "$(trusted_of "$CF3")"; : > "$(trusted_of "$CF3").shared"
 ck "a copy that came from git is not in force" '[[ "$(cfg docs-site level=2 | tail -1)" == "agentic trust "*"/docs-site" ]]'
+CF4="$SANDBOX/cfgwork/old-off"; mkdir -p "$CF4/.agentic"; git init -q -b main "$CF4"
+printf 'schema: 1\ngates:\n  push: off\n  pr: "off"   # old\n' > "$CF4/.agentic/harness.yml"
+node "$REPO_ROOT/lib/projects.mjs" init "$CF4" >/dev/null 2>&1; node "$REPO_ROOT/lib/projects.mjs" trust "$CF4" >/dev/null 2>&1
+out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1 | awk '/^old-off /{p=1} p')"
+ck "a trusted off reads as ask, with a doctor todo for each key" '[[ "$out" == *"todo      gates.push"*"is off, which reads as ask"*"todo      gates.pr"*"gates: push ask, pr ask"* ]] && [ "$(bash -c ". \"\$1/hooks/_common.sh\" </dev/null; gate_mode \"\$2\" push; gate_mode \"\$2\" pr" _ "$REPO_ROOT" "$CF4" | tr "\n" " ")" = "ask ask " ]'
 HS="$REPO_ROOT/skills/harness/SKILL.md"
 ck "the harness skill grants only agentic config" '[ "$(sed -n "s/^allowed-tools: //p" "$HS")" = "Bash(agentic config:*), Bash(bin/agentic config:*), AskUserQuestion" ]'
-ck "the harness skill never runs trust and offers the four levels" 'grep -qF "Never run \`agentic trust\`" "$HS" && [ "$(grep -cE "^[1-4]\. (Ask me for everything|Send (approved|any task) work)" "$HS")" = 4 ]'
+ck "the harness skill never runs trust and offers the three levels" 'grep -qF "Never run \`agentic trust\`" "$HS" && [ "$(grep -cE "^[1-3]\. (Ask me for everything|Send approved work)" "$HS")" = 3 ] && ! grep -qE "^4\. " "$HS"'
 
 area shellcheck
 echo "== shellcheck, the line that CI runs"

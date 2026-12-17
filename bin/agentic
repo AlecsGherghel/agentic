@@ -73,7 +73,7 @@ case "${1:-help}" in
              gate_ready "$root" push "$(git -C "$root" rev-parse --abbrev-ref HEAD)" "${CLAUDE_CODE_SESSION_ID:-}" \
                || { echo "MISS  ${GATE_WHY:-Evidence gate: the mode of push is ask.}"; exit 1; }
              python3 "$REPO_ROOT/hooks/_measures.py" items "$root" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$root" full)" \
-               "$(trusted_harness "$root")" push "$GATE_MODE" ;;
+               "$(trusted_harness "$root")" push ;;
   growth)    root="$(git rev-parse --show-toplevel)" || exit 1
              python3 "$REPO_ROOT/hooks/_growth.py" "$root" "${@:2}" ;;
   debt)      node "$REPO_ROOT/lib/debt.mjs" "${@:2}" ;;
@@ -116,7 +116,7 @@ usage: agentic <command>
   unmanage <path>      stop managing a project, leaving its files in place
   trust [path]         show the harness.yml diff, then make it the copy the hooks read
   config               one table: the level, gate and evidence modes, and check commands of each project
-  config <project> level=<1-4>
+  config <project> level=<1-3>
                        write the gates: and evidence: keys of that harness.yml; single keys work too
                        (push=task, default=gate); it prints the agentic trust command and never runs it
   check [quick|full]   run the check command of harness.yml and record its exit code for this tree

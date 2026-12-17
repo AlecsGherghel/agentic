@@ -224,7 +224,6 @@ A level sets both. `agentic config` prints the level of each registered project:
 | 1 | Ask me for everything, and only log quality faults. This is the default. | `ask` | `observe` |
 | 2 | Ask me for everything, and stop bad commits. | `ask` | `enforce` |
 | 3 | Send approved work with no yes when the evidence is clean. | `task` | `enforce` |
-| 4 | Send any task work with no yes when the evidence is clean. | `off` | `enforce` |
 
 ```
 agentic config                      # one table for all projects
@@ -252,7 +251,7 @@ A `gates:` block in `harness.yml` sets a mode for each outbound action of a
 
 ```yaml
 gates:
-  push: task      # ask | task | off
+  push: task      # ask | task
   pr: task
   default: ask    # ask | gate: a push of the default branch asks, or goes through the evidence gate
 ```
@@ -261,9 +260,8 @@ gates:
 |---|---|
 | `ask` | Asks. This is the default. |
 | `task` | The owner's go on the `/flow` brief covers this action of that task. At the go, a hook writes the `go` record with each action whose mode is `task` in the trusted copy. The first `go` record of the task decides, so a later change of the mode opens nothing for that task. |
-| `off` | Passes the action whether or not the `go` record names it. |
 
-`task` and `off` pass a push or a PR only when the evidence gate holds. One miss gives
+`task` passes a push or a PR only when the evidence gate holds. One miss gives
 the ask, and the ask starts with the reason. The ask line in `~/.agentic/skill-runs.jsonl`
 holds a fixed `gate` tag, which `agentic stats` and `agentic retro` count. Run a push alone, as
 `git push -u <remote> <branch>`: a pipe, a redirect or a second command always asks. First, all of these are true:
@@ -360,7 +358,7 @@ Two benchmarks spend money:
 agentic install [--dev] | uninstall [--purge] | doctor [--projects] | build | test
 agentic release <version> | rollback [version] | version
 agentic init [path] | update [path...] | projects | unmanage <path> | trust [path]
-agentic config [<project> [level=<1-4>] [<key>=<mode>...]]
+agentic config [<project> [level=<1-3>] [<key>=<mode>...]]
 agentic check [quick|full] | growth [base] | debt [path]
 agentic sessions index [--rebuild] | find <query> | stats [--since <date>] [--project <substr>]
 agentic corrections [--since <date>] [--project <substr>]

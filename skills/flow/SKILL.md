@@ -32,8 +32,8 @@ not `merged` or `abandoned`) has the current branch as `branch:`, offer to resum
   `implementer_high` (for `complexity: high`), `reviewer`, `reviewer_high` (for a risk area) and
   `scout`. A model that the Agent tool rejects → the default of the agent, plus an Open item.
 - Read the gate modes of `push` and `pr` from the `gates:` line of
-  `bin/agentic doctor --projects`, else from `.agentic/harness.yml`. A mode is `ask`, `task` or
-  `off`. An absent mode is `ask`. The hooks read the trusted copy, so their decision wins. Only
+  `bin/agentic doctor --projects`, else from `.agentic/harness.yml`. A mode is `ask` or `task`.
+  An absent mode is `ask`. The hooks read the trusted copy, so their decision wins. Only
   Claude has the hooks. In other tools, every mode is `ask`.
 
 Some stages cannot apply. Put each one on the brief's `Skipped:` line, with the reason:
@@ -105,7 +105,7 @@ Permission mode: <mode>. In default mode, tool prompts can still appear. I never
 - `Plan` also carries the branch, the commit key and "config: defaults".
 - `Tracks` marks the tracks that run in turn because their `files:` overlap.
 - The permission mode comes from the newest `Permission mode:` line in the context, else `unknown`.
-- With a gate mode of `task` or `off`, the run sends that action without its own yes when the
+- With a gate mode of `task`, the run sends that action without its own yes when the
   evidence gate holds. The go approves this. A comment always asks. In other tools, print
   `Gates: ask (no hook)`.
 - Steps: take the first step that is not merged and not in a PR. When it needs a step that is
@@ -206,7 +206,7 @@ From the go to the report, these limits apply. In Claude, hooks enforce the firs
 - Ask no questions. The user approved the brief so that the run needs no person. A question
   from a skill or a subagent takes the plan's default, or it becomes an Open item.
 - Do not edit settings or permissions. They are the user's limits on this run.
-- Send only what a gate mode of `task` or `off` covers. The hook decides. In other tools, every
+- Send only what a gate mode of `task` covers. The hook decides. In other tools, every
   outbound action waits for the report.
 - Never answer a hook ask for the user, and do not retry the command. An ask is a decision that
   the user kept. That action goes to the report.
@@ -273,8 +273,8 @@ whose stage is skipped.
 5. **In sync.** After `git fetch <remote> <base>`, `<remote>/<base>` is an ancestor of `HEAD`.
    Else run `/sync-branch`. A conflict is the Open item "run /sync-branch".
 6. **Sent, where a gate covers it.** Only when items 2 to 5 hold, and in Claude, with the mode
-   of `push` at `task` or `off`, push the branch. Then, when the push ran and the mode of `pr`
-   is `task` or `off`, run `/create-pr "<summary>"`. Each other action waits for the report.
+   of `push` at `task`, push the branch. Then, when the push ran and the mode of `pr`
+   is `task`, run `/create-pr "<summary>"`. Each other action waits for the report.
    Run each push alone as `git push -u <remote> <branch>`, with no pipe and no redirect.
    The hook passes a push or a PR only when the evidence gate holds for the tree of `HEAD`:
    a passed `check.full` record, a clean review record with no open should-fix and no

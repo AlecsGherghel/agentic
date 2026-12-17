@@ -28,14 +28,12 @@ in these words:
 1. Ask me for everything, and only log quality faults.
 2. Ask me for everything, and stop bad commits.
 3. Send approved work with no yes when the evidence is clean.
-4. Send any task work with no yes when the evidence is clean.
 
 - At level 3, the user's go on a `/flow` brief covers the push and the PR of that task. A hook records it.
-- At level 4, the agent sends a push or a PR of each `/flow` task.
-- At levels 3 and 4, one miss of the evidence gives the ask again. A merge and a message always ask.
-- Before level 3 or 4, tell the user each warning of that project from the table. A refused
+- At level 3, one miss of the evidence gives the ask again. A merge and a message always ask.
+- Before level 3, tell the user each warning of that project from the table. A refused
   or absent `check.full` makes the level do nothing: each push still asks.
-- Offer a single key only when the user asks for a mix: `push=`, `pr=` (`ask|task|off`),
+- Offer a single key only when the user asks for a mix: `push=`, `pr=` (`ask|task`),
   `check=`, `review=`, `measures=` (`observe|enforce`).
 - `default=gate` lets a push of the default branch go through the evidence gate. With `ask`, that
   push always asks. A level does not change it. Offer it only for a repo that commits to the default branch.

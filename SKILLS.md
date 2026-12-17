@@ -140,7 +140,7 @@ Create a pull request that follows the conventions configured for the current re
 Show and change the gate and evidence settings of the registered projects.
 
 - Runs `agentic config` and shows its table: the level, the modes and the check commands of each project.
-- Asks which project to change, and offers the four levels in plain words.
+- Asks which project to change, and offers the three levels in plain words.
 - Writes the change with `agentic config <project> level=<n>`.
 - Ends with the `agentic trust <path>` command. It never runs that command: your run is the approval.
 

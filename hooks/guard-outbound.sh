@@ -191,7 +191,7 @@ gate_passes() {
   gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
   GATE_WHY="Evidence gate: guard-outbound could not compute the items."; GATE_TAG=items-error
   out="$(python3 "$HOOK_DIR/_measures.py" gate "$ROOT" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$ROOT" full)" \
-    "$(trusted_harness "$ROOT")" "$1" "$GATE_MODE" 2>/dev/null)"
+    "$(trusted_harness "$ROOT")" "$1" 2>/dev/null)"
   case "$?" in
     0) [[ "$out" == "  "?* ]] || return 1 ;;
     1) [ -n "$out" ] || return 1
@@ -208,7 +208,7 @@ gate_passes() {
   GATE_WHY=""; GATE_TAG=""; GATE_VALUES="$out"
 }
 
-# With a mode of task or off, the ask says why the gate could not judge the command. With ask the text stays.
+# With a mode of task, the ask says why the gate could not judge the command. With ask the text stays.
 plain_ask() {
   [ -n "$ROOT" ] && [ "$(gate_mode "$ROOT" "$1")" != ask ] || ask "$2"
   case "$1" in

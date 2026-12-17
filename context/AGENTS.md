@@ -20,8 +20,8 @@ releases), `git push` in any form, and messages through Slack, email and such.
 Propose the exact target and text, wait for a yes, then act. A permission
 prompt is a backstop, not the approval. Reads need no yes: `gh pr view`, `git log`.
 
-One exception, in Claude only: in a `/flow` task, a `gates:` mode of `task` or
-`off` (default `ask`) in the local `harness.yml` covers a push or a PR, never a comment.
+One exception, in Claude only: in a `/flow` task, a `gates:` mode of `task` (default `ask`)
+in the local `harness.yml` covers a push or a PR, never a comment.
 The guard hooks decide, and the report lists each one. A merge and a message always need a yes.
 
 ## Project context

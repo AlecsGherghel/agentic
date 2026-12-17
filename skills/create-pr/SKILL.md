@@ -111,7 +111,7 @@ Before a step that leaves this machine, show a preview and get explicit permissi
 **Always ask before a push, whatever the `push` value is.**
 
 The one exception is in Claude, in a `/flow` task on this branch. The project's gate mode for
-the action (`push` or `pr`) can be `task` or `off`. Then do not ask for that action. Run the
+the action (`push` or `pr`) can be `task`. Then do not ask for that action. Run the
 command, and let the hook decide. If the hook asks, stop. The action waits for the `/flow` end gate.
 
 The preview shows:

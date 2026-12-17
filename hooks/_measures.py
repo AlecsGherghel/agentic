@@ -138,7 +138,7 @@ def removed_assertions(root, base, tree):
 
 # The push column of table 3.6. Each item is (name, miss, value): one miss gives the ask, and a
 # precondition that fails comes back alone, as text. Any doubt is a miss.
-def gate(root, key, cmd, trusted, action, mode):
+def gate(root, key, cmd, trusted, action):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
         return "the work tree is not the tree of HEAD, so no record names what the push sends", []
@@ -146,7 +146,7 @@ def gate(root, key, cmd, trusted, action, mode):
     terms = _records.task_base(root, key)
     if not go or not terms or not terms[0]:
         return f"task {key} has no go record with a base that HEAD holds", []
-    if mode == "task" and action not in str(go.get("go") or "").split():
+    if action not in str(go.get("go") or "").split():
         return f"the go of task {key} does not name {action}", []
     base, budget, scope = terms
     items = []
@@ -210,7 +210,7 @@ def gate_text(key, pre, items):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) == 7 and a[0] in ("gate", "items"):
+    if len(a) == 6 and a[0] in ("gate", "items"):
         try:
             pre, items = gate(*a[1:])
         except Exception:
@@ -226,7 +226,7 @@ if __name__ == "__main__":
                               "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         sys.exit(0)
     if len(a) != 2:
-        sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action> <mode>"
+        sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action>"
                  " | passed <root> <action> <head> <branch> <remote>")
     for line in misses(*a):
         print(line)

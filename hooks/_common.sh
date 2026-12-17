@@ -213,11 +213,11 @@ gates_value() {
 # Any doubt prints ask.
 gate_mode() {
   case "$2" in push|pr) ;; *) echo ask; return ;; esac
-  case "$(gates_value "$1" "$2")" in task) echo task ;; off) echo off ;; *) echo ask ;; esac
+  case "$(gates_value "$1" "$2")" in task) echo task ;; *) echo ask ;; esac
 }
 
 # The tests before the items of the evidence gate, for ROOT ACTION BRANCH SESSION. Only the trusted
-# copy turns the gate on: a mode of task or off, and enforce for each evidence key. A failure
+# copy turns the gate on: a mode of task, and enforce for each evidence key. A failure
 # leaves its reason in GATE_WHY and a fixed tag for the ask log in GATE_TAG, both empty for mode ask.
 # With no session, the binding is not tested.
 # shellcheck disable=SC2034  # read by the callers
