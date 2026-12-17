@@ -29,7 +29,29 @@ case "${1:-help}" in
                done
                PATH="$P"; ! type -P jq >/dev/null || { echo "agentic test --no-jq: jq is still on PATH" >&2; exit 1; }
              fi
-             bash "$REPO_ROOT/tests/smoke.sh" "${@:2}" ;;
+             if [ $# -gt 1 ]; then bash "$REPO_ROOT/tests/smoke.sh" "${@:2}"; exit; fi
+             smoke="$REPO_ROOT/tests/smoke.sh"; areas="$(bash "$smoke" --list)"
+             jobs="$(getconf _NPROCESSORS_ONLN)"; [ "$jobs" -le 8 ] || jobs=8; jobs="${AGENTIC_TEST_JOBS:-$jobs}"
+             OUT="$(mktemp -d)"; trap 'rm -rf "$OUT" ${NOJQ:+"$NOJQ"}' EXIT
+             # shortcut: these areas run the real install.sh, whose build.mjs deletes and rewrites the shared dist/,
+             # and two builds at once crash; one lane runs them in turn. Drop the lane when build.mjs writes dist/ atomically.
+             lane=""; rest=""
+             for a in $areas; do
+               case "$a" in install|phase1|ask-status|permission-mode|git-rules) lane="$lane $a" ;; *) rest="$rest $a" ;; esac
+             done
+             printf '%s\n' "$lane" $rest | xargs -P "$jobs" -I{} bash -c \
+               'for a in $1; do bash "$0" "$a" > "$2/$a" 2>&1; echo $? > "$2/$a.rc"; done' "$smoke" {} "$OUT" || true
+             n=0
+             for a in $areas; do
+               cat "$OUT/$a" 2>/dev/null || true
+               f="$(grep -cs '^  FAIL' "$OUT/$a")" || f=0
+               rc="$(cat "$OUT/$a.rc" 2>/dev/null)" || rc=none
+               [ "$rc" = 0 ] || [ "$f" -gt 0 ] || { echo "smoke: area $a exited $rc with no FAIL line"; f=1; }
+               n=$((n + f))
+             done
+             echo
+             [ "$n" = 0 ] || { echo "smoke: $n check(s) failed"; exit 1; }
+             echo "smoke: all checks passed" ;;
   check)     bash "$REPO_ROOT/lib/check.sh" "${@:2}" ;;
   release|rollback|version) bash "$REPO_ROOT/lib/release.sh" "$@" ;;
   init)      node "$REPO_ROOT/lib/projects.mjs" init "${@:2}" ;;

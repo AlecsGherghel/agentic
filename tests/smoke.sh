@@ -3591,6 +3591,11 @@ ck "a failed check in one area gives a non-zero exit" '[ "$ARC" = 1 ] && grep -q
 ck "test --list prints each area once"    '[ "$(bash "$REPO_ROOT/bin/agentic" test --list)" = "$(sed -n "s/^area //p" "$REPO_ROOT/tests/smoke.sh" | grep -vx common | sort -u)" ]'
 printf 'type -P jq; echo "jq=$SMOKE_JQ args=$*"\n' > "$AR/tests/smoke.sh"
 ck "test --no-jq hides jq, keeps it in SMOKE_JQ and passes the area" '[ "$(bash "$AR/bin/agentic" test --no-jq lessons)" = "jq=${SMOKE_JQ:-$(type -P jq)} args=lessons" ]'
+cat > "$AR/tests/smoke.sh" <<'EOF'
+case "$1" in --list) printf 'a\nb\nc\n' ;; b) echo "  FAIL  forced"; exit 1 ;; c) exit 3 ;; *) echo "  pass  $1" ;; esac
+EOF
+AOUT="$(AGENTIC_TEST_JOBS=2 bash "$AR/bin/agentic" test 2>&1)"; ARC=$?
+ck "a parallel run counts a failed and a crashed area and exits 1" '[ "$ARC" = 1 ] && grep -qx "  FAIL  forced" <<<"$AOUT" && grep -qx "smoke: area c exited 3 with no FAIL line" <<<"$AOUT" && [ "$(tail -1 <<<"$AOUT")" = "smoke: 2 check(s) failed" ]'
 area common
 NEWFILES="$(comm -13 <(printf '%s\n' "$UNTRACKED0" | sort) <(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/null | sort))"
 ck "the suite adds no untracked file to the repo" '[ -z "$NEWFILES" ] || { printf "        %s\n" "$NEWFILES"; false; }'

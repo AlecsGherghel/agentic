@@ -368,6 +368,7 @@ shellcheck -S warning hooks/*.sh install.sh bin/agentic lib/*.sh
 
 A third job runs `bin/agentic test` on Ubuntu with jq removed from PATH.
 
+`bin/agentic test` runs the areas in parallel, at most `AGENTIC_TEST_JOBS` at a time (default: the CPU count, at most 8).
 `bin/agentic test <area>` runs one area of the suite in its own throwaway HOME.
 An area is a group of sections that share a fixture. `bin/agentic test --list`
 prints the areas. Use an area while you fix a failure. Run the full suite
