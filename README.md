@@ -185,12 +185,15 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
 - After a change to the file, run `agentic trust`. It shows the diff and
   accepts it.
 - Until then, the hooks use the old copy and tell you.
+- A linked worktree (`git worktree add`) uses the trusted copy, the live `harness.yml` and the
+  check records of its main checkout. The check still runs in the worktree.
 - `init`, `update` and `trust` write an allow rule for each `check.quick`,
   `check.full` and `test.one` command into `.claude/settings.local.json`.
   `unmanage` takes them back. A command with `$`, a pipe or a redirect gets no rule.
   A tracked `harness.yml` gives no rule. A `test.one` with an interpreter before `{path}`
   (`bash {path}`) gives no rule. A check command with a rule also gives `Bash(agentic check:*)`.
-- `agentic check [quick|full]` runs the check command with no shell and writes a check record to
+- `agentic check [quick|full]` runs the check command of the trusted copy in `bash -o pipefail -c`.
+  With no trusted copy, it runs the command with no shell. It writes a check record to
   `~/.agentic/records/`: the exit code and the hash of the tree. A bare run of the command writes none.
 - `evidence:` with `check: enforce` in the trusted copy makes `guard-git` refuse a commit under
   an open task when the tree has no passed check record. The default is `observe`: the commit
@@ -204,7 +207,7 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
   called, a dependency that `deps` does not name, a comment-share jump, a debug line, an added
   skip in a test, and fewer assertion lines in the changed tests (`waive: tests` lifts that one).
   An unknown task base asks you. `agentic stats` counts the `would_deny` and `deny` lines by reason.
-- `stop_check` runs `check.quick` without a shell. Put a command with pipes,
+- `stop_check` runs `check.quick` the same way. With no trusted copy, put a command with pipes,
   a `cd` or an env prefix in a script.
 
 ## Levels
@@ -231,6 +234,7 @@ agentic trust ~/work/shop-api       # you put the change in force
 
 - The table shows what is in force, from the trusted copy. Another mix of modes prints as `custom`.
 - `quick` and `full` show if the check runner can start each check command: `ok`, `refused` or `none`.
+  Only a command with no trusted copy can be `refused`.
 - `pending` shows that `harness.yml` differs from the trusted copy.
 - A write changes only the `gates:` and `evidence:` keys. Each other line and comment stays.
 - A single key works too: `agentic config shop-api push=task review=enforce`.
@@ -294,7 +298,8 @@ These rules are fixed:
 - Only Claude has the hooks. In other tools, every mode is `ask`.
 
 `agentic doctor --projects` prints the modes of each project. It also flags a check command
-that the runner refuses, and a `>-` or `|` block scalar under `check:`, which reads as its marker.
+that the runner refuses because no trusted copy gives it a shell. It also flags a `>-` or `|`
+block scalar under `check:`, which reads as its marker.
 
 ## Guardrails
 

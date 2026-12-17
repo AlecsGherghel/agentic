@@ -112,17 +112,29 @@ task_for_branch() {
 
 task_for_session() { [ -z "$2" ] || task_for_branch "$1" "$2"; }
 
-# The name must match trustedPath() in lib/projects.mjs: the physical root, each / as %.
+# A linked worktree has the trusted copy, the live harness.yml and the records of its main checkout.
+# Each other root stays as it is. Same rule as main_root in _defs.py.
+# Exactly two absolute lines: a git older than 2.31 prints --path-format=absolute as a line.
+main_root() {
+  local d c
+  d="$(git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null)"
+  c="${d#*$'\n'}"; d="${d%%$'\n'*}"
+  case "$d:$c" in *$'\n'*) ;; /*:/*/.git) [ "$d" = "$c" ] || { printf '%s' "${c%/.git}"; return; } ;; esac
+  printf '%s' "$1"
+}
+
+# The name must match trustedPath() in lib/projects.mjs: the physical main root, each / as %.
 harness_file() {
-  local real t
-  real="$(cd -P "$1" 2>/dev/null && pwd)" || real="$1"
+  local m real t
+  m="$(main_root "$1")"
+  real="$(cd -P "$m" 2>/dev/null && pwd)" || real="$m"
   t="$HOME/.agentic/trusted/$(printf '%s' "$real" | tr / %).yml"
-  if [ -f "$t" ]; then printf '%s' "$t"; else printf '%s' "$1/.agentic/harness.yml"; fi
+  if [ -f "$t" ]; then printf '%s' "$t"; else printf '%s' "$m/.agentic/harness.yml"; fi
 }
 
 harness_changed() {
-  local f; f="$(harness_file "$1")"
-  [ "$f" != "$1/.agentic/harness.yml" ] && ! cmp -s "$f" "$1/.agentic/harness.yml"
+  local f live; f="$(harness_file "$1")"; live="$(main_root "$1")/.agentic/harness.yml"
+  [ "$f" != "$live" ] && ! cmp -s "$f" "$live"
 }
 
 harness_cmd() {
@@ -175,8 +187,8 @@ green_evidence() {
 # submodule and not the file under it. The mark outlives a later git rm of a committed file.
 trusted_harness() {
   local f; f="$(harness_file "$1")"
-  [ "$f" != "$1/.agentic/harness.yml" ] && [ -f "$f" ] && [ ! -e "$f.shared" ] || return 0
-  [ -z "$(GIT_LITERAL_PATHSPECS=0 git -C "$1" ls-files -s -- ':(icase).agentic' 2>/dev/null || echo unknown)" ] && printf '%s' "$f"
+  [ "$f" != "$(main_root "$1")/.agentic/harness.yml" ] && [ -f "$f" ] && [ ! -e "$f.shared" ] || return 0
+  [ -z "$(GIT_LITERAL_PATHSPECS=0 git -C "$(main_root "$1")" ls-files -s -- ':(icase).agentic' 2>/dev/null || echo unknown)" ] && printf '%s' "$f"
 }
 
 default_branch() {

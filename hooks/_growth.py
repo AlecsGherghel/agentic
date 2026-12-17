@@ -1,7 +1,7 @@
 import fnmatch, os, re, sys
 
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
-from _defs import git, is_skipped, is_test, ours
+from _defs import git, is_skipped, is_test, main_root, ours
 
 DOC_NAMES = ("README*", "CHANGELOG*", "CHANGES*", "LICENSE*", "CONTRIBUTING*", "CODE_OF_CONDUCT*", "SECURITY*",
              "SKILL.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md")
@@ -89,9 +89,10 @@ def measure(root, base):
 
 def budget(root):
     lines = 300
-    hy = os.path.join(root, ".agentic", "harness.yml")
+    main = main_root(root)
+    hy = os.path.join(main, ".agentic", "harness.yml")
     # Same name rule as harness_file in _common.sh: the trusted copy outranks the live file.
-    trusted = os.path.join(os.path.expanduser("~"), ".agentic", "trusted", os.path.realpath(root).replace("/", "%") + ".yml")
+    trusted = os.path.join(os.path.expanduser("~"), ".agentic", "trusted", os.path.realpath(main).replace("/", "%") + ".yml")
     if os.path.exists(trusted):
         hy = trusted
     if os.path.exists(hy):

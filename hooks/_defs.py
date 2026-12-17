@@ -93,6 +93,13 @@ def git(root, *a):
     return subprocess.run(["git", "-C", root, *a], capture_output=True, text=True, errors="replace")
 
 
+# Same rule as main_root in _common.sh: a linked worktree has the trusted copy and the records of its main checkout.
+def main_root(root):
+    d = git(root, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").stdout.rstrip("\n").split("\n")
+    ok = len(d) == 2 and all(x.startswith("/") for x in d) and d[0] != d[1] and d[1].endswith("/.git")
+    return os.path.dirname(d[1]) if ok else root
+
+
 def build_index(root, seconds=3.0):
     index = {}
     try:

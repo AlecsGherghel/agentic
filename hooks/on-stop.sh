@@ -19,7 +19,7 @@ if command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else SHA="sha256
 SIG=""
 # The tree at this stop, however it was edited. Untracked files by size and
 # mtime, not content: hashing them cost seconds on a large repo.
-if [ "$ACTIVE" != true ] && [ -n "$ROOT" ] && { [ -d "$ROOT/.docs" ] || [ -d "$ROOT/.agentic" ]; }; then
+if [ "$ACTIVE" != true ] && [ -n "$ROOT" ] && { [ -d "$ROOT/.docs" ] || [ -d "$ROOT/.agentic" ] || [ -d "$(main_root "$ROOT")/.agentic" ]; }; then
   # No commits yet: diff HEAD fails, so staged and unstaged changes stand in for it.
   SIG="$({ git -C "$ROOT" rev-parse HEAD
     git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD 2>/dev/null ||
@@ -39,10 +39,11 @@ p=sys.argv[2]
 d=json.load(open(p, encoding="utf-8")); d[sys.argv[3]]=sys.argv[4]; write_json(p,d,ensure_ascii=False)' "$HOOK_DIR" "$BASE" "$1" "$2" 2>/dev/null || fault "the stop state was not written"; }
 bseen() { grep -qF "\"$1\": " "$BASE" 2>/dev/null; }
 
-# The runner uses no shell, so a harness.yml edit cannot chain a command onto the check. It
-# writes the check record with the real exit code. AGENTIC_STOP_CHECK_TIMEOUT exists for the smoke test only.
+# The runner gives a shell only to the command of the trusted copy, so an edit of an untrusted harness.yml
+# cannot chain a command onto the check. It writes the check record with the real exit code.
+# AGENTIC_STOP_CHECK_TIMEOUT exists for the smoke test only.
 run_quick() { CLAUDE_CODE_SESSION_ID="$HOOK_SESSION" python3 "$HOOK_DIR/_records.py" check "$ROOT" quick "$1" \
-  "$([ -n "$(trusted_harness "$ROOT")" ] && echo 1 || echo 0)" on-stop "${AGENTIC_STOP_CHECK_TIMEOUT:-120}"; }
+  "$QT" on-stop "${AGENTIC_STOP_CHECK_TIMEOUT:-120}"; }
 
 NOTICE=""; QOUT=""; QRC=0
 HY="$ROOT/.agentic/harness.yml"; HF="$([ -n "$ROOT" ] && harness_file "$ROOT")"
@@ -52,12 +53,12 @@ elif [ -n "$ROOT" ] && harness_changed "$ROOT"; then
     NOTICE="harness.yml changed since trusted; the hooks use the trusted copy. Run: agentic trust $ROOT"; }
 elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HF"; then
   if ! grep -qF "\"checked\": \"$SIG\"" "$BASE" 2>/dev/null; then
-    QUICK="$(harness_cmd "$ROOT" quick)"
-    case "$QUICK" in
-      '') ;;
-      *[\;\|\<\>\$\`]*)
+    QUICK="$(harness_cmd "$ROOT" quick)"; QT="$([ -n "$(trusted_harness "$ROOT")" ] && echo 1 || echo 0)"
+    case "$QT:$QUICK" in
+      ?:) ;;
+      0:*[\;\|\<\>\$\`]*)
         bseen quick_refused || { bset quick_refused 1
-          NOTICE="stop_check needs a command with no shell operators; put it in a script"; } ;;
+          NOTICE="stop_check with no trusted copy needs a command with no shell operators; run agentic trust, or put it in a script"; } ;;
       *)
         QOUT="$(run_quick "$QUICK" 2>&1)"; QRC=$?
         bset checked "$SIG"
@@ -65,7 +66,7 @@ elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space
         if [ "$QRC" = 2 ] && [[ "$QOUT" == *"Put the command in a script."* ]]; then
           QRC=0; QOUT=""
           bseen quick_refused || { bset quick_refused 1
-            NOTICE="stop_check needs a command with no shell operators; put it in a script"; }
+            NOTICE="stop_check with no trusted copy needs a command with no shell operators; run agentic trust, or put it in a script"; }
         fi ;;
     esac
   fi

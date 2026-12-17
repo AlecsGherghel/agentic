@@ -1,7 +1,7 @@
-import fnmatch, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import contextlib, fnmatch, hashlib, json, os, re, shlex, shutil, signal, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True   # hooks/ is a live install: no __pycache__ in it
-from _defs import append, git, read_lines
+from _defs import append, git, main_root, read_lines
 from _growth import budget as project_budget, default_base, kind_of
 
 # The EXCLUDES list of lib/projects.mjs: what the harness keeps out of git in each project.
@@ -38,9 +38,9 @@ def tree(root, rev=None):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-# Same name rule as harness_file in _common.sh: the physical root, each / as %.
+# Same name rule as harness_file in _common.sh: the physical main root, each / as %.
 def path(root):
-    return os.path.join(os.path.expanduser("~"), ".agentic", "records", os.path.realpath(root).replace("/", "%") + ".jsonl")
+    return os.path.join(os.path.expanduser("~"), ".agentic", "records", os.path.realpath(main_root(root)).replace("/", "%") + ".jsonl")
 
 
 def read(root, kind):
@@ -237,22 +237,37 @@ def refused(cmd):
                 or any(re.match(r"\s*(\(|cd\s|[A-Za-z_]\w*=)", part) for part in cmd.split("&&")))
 
 
-# No shell: the command is an argv, and && is the one operator. The record names the tree only
-# when the run left it as it was, so a formatter run needs a second run.
+# An untrusted command gets no shell: it is an argv, and && is the one operator. The owner read the
+# trusted text, so it runs in bash, with pipefail so that a pipe keeps the real exit. The record names
+# the tree only when the run left it as it was, so a formatter run needs a second run.
 def run_check(root, k, cmd, trusted, by, limit=None):
-    if refused(cmd):
+    if not trusted and refused(cmd):
         print(f"check.{k} holds a shell operator other than &&, a cd or an env prefix. Put the command in a script.")
         return 2
     before, out, code = tree(root), b"", 0
     deadline = limit and time.monotonic() + limit
-    for part in cmd.split("&&"):
+    for part in [cmd] if trusted else cmd.split("&&"):
         try:
-            r = subprocess.run(shlex.split(part), cwd=root, timeout=limit and max(deadline - time.monotonic(), 0.01), stdin=subprocess.DEVNULL,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            out += r.stdout
-            code = r.returncode if r.returncode > 0 else (1 if r.returncode else 0)
-        except subprocess.TimeoutExpired as e:
-            out += (e.output or b"") + f"\ncheck.{k} timed out after {limit:g} seconds.\n".encode()
+            # shortcut: the caller's PATH, so a tool first on PATH decides the result; fix the PATH when the gate runs the check itself
+            argv = ["bash", "-o", "pipefail", "-c", part] if trusted else shlex.split(part)
+            p = subprocess.Popen(argv, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                out += p.communicate(timeout=limit and max(deadline - time.monotonic(), 0.01))[0]
+            except BaseException:
+                # A shell leaves its children on the pipe, so a timeout or a ^C stops the whole group.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                try:
+                    out += p.communicate(timeout=5)[0]
+                except subprocess.TimeoutExpired:
+                    # A child in its own session (nohup, docker compose up -d) still holds the pipe.
+                    p.stdout.close()
+                    p.wait()
+                raise
+            code = p.returncode if p.returncode > 0 else (1 if p.returncode else 0)
+        except subprocess.TimeoutExpired:
+            out += f"\ncheck.{k} timed out after {limit:g} seconds.\n".encode()
             code = 124
         except (OSError, ValueError, IndexError) as e:
             out += f"check.{k} could not start: {e}\n".encode()
@@ -291,10 +306,11 @@ if __name__ == "__main__":
     elif len(a) == 2 and a[0] == "review-miss":
         print(review_miss(a[1]))
     elif len(a) > 1 and a[0] == "refuse":
-        print("\n".join("refused" if refused(c) else "ok" for c in a[1:]))
+        trust = a[1] == "--trusted"
+        print("\n".join("refused" if not trust and refused(c) else "ok" for c in a[1 + trust:]))
     elif len(a) in (6, 7) and a[0] == "check":
         sys.exit(run_check(a[1], a[2], a[3], a[4] == "1", a[5], float(a[6]) if len(a) == 7 else None))
     else:
         sys.exit("usage: _records.py go <root> <key> <session> <branch> <scope> <deps> <budget> <waive> <go> <risk>"
                  " | tree <root> [rev] | miss <root> <k> <cmd> | red <root> <session> <bound> | check <root> <k> <cmd> <trusted> <by> [seconds]"
-                 " | review <root> <start-tree> < SubagentStop payload | review-miss <root> | refuse <cmd>...")
+                 " | review <root> <start-tree> < SubagentStop payload | review-miss <root> | refuse [--trusted] <cmd>...")

@@ -2319,6 +2319,28 @@ ck "trust with no harness.yml fails"      '! node "$REPO_ROOT/lib/projects.mjs" 
 node "$REPO_ROOT/lib/projects.mjs" remove "$TR" >/dev/null 2>&1
 ck "unmanage removes the copy"            '[ ! -e "$TC" ]'
 
+echo "== a linked worktree"
+WM="$SANDBOX/wtmain"; WT="$SANDBOX/wtlinked"; WO="$SANDBOX/wtother"
+for r in "$WM" "$WO"; do git init -q -b main "$r"; mkdir -p "$r/.agentic"; git -C "$r" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init; done
+printf 'gates:\n  push: task\nevidence:\n  check: enforce\n' > "$WM/.agentic/harness.yml"; cp "$WM/.agentic/harness.yml" "$WO/.agentic/harness.yml"
+node "$REPO_ROOT/lib/projects.mjs" trust "$WM" >/dev/null 2>&1; git -C "$WM" worktree add -q -b wt "$WT" 2>/dev/null
+wtm() { bash -c '. "$1/hooks/_common.sh" </dev/null; gate_mode "$2" push; evidence_mode "$2" check' _ "$REPO_ROOT" "$1" | tr '\n' ' '; }
+wtf() { bash -c '. "$1/hooks/_common.sh" </dev/null; harness_file "$2"' _ "$REPO_ROOT" "$1"; }
+ck "a linked worktree gets the modes of its main checkout" '[ "$(wtm "$WM")" = "task enforce " ] && [ "$(wtm "$WT")" = "task enforce " ]'
+ck "a project with no trusted copy keeps ask and observe" '[ "$(wtm "$WO")" = "ask observe " ]'
+: > "$(trusted_of "$WM").shared"
+ck "a shared copy gives a worktree ask and observe" '[ "$(wtm "$WT")" = "ask observe " ]'
+rm "$(trusted_of "$WM").shared"; mv "$(trusted_of "$WM")" "$SANDBOX/wt-copy"
+ck "with no trusted copy a worktree reads the live file of its main checkout and trusts it not" '[ "$(wtf "$WT")" = "$(cd -P "$WM" && pwd)/.agentic/harness.yml" ] && [ "$(wtm "$WT")" = "ask observe " ]'
+mv "$SANDBOX/wt-copy" "$(trusted_of "$WM")"
+printf 'gates:\n  push: off\nevidence:\n  check: enforce\n' > "$WM/.agentic/harness.yml"
+( cd "$WT" && node "$REPO_ROOT/lib/projects.mjs" trust >/dev/null 2>&1 )
+ck "agentic trust from a worktree trusts the main checkout" 'cmp -s "$(trusted_of "$WM")" "$WM/.agentic/harness.yml" && [ ! -e "$(trusted_of "$WT")" ]'
+FG="$SANDBOX/fakegit"; mkdir -p "$FG"; printf '#!/bin/sh\nprintf -- "--path-format=absolute\\n/r/.git/worktrees/w\\n/r/.git\\n"\n' > "$FG/git"; chmod +x "$FG/git"
+ck "a git that prints three lines leaves the root as it is" '[ "$(PATH="$FG:$PATH" bash -c ". \"\$1/hooks/_common.sh\" </dev/null; main_root /x/y" _ "$REPO_ROOT")" = /x/y ] && [ "$(PATH="$FG:$PATH" python3 -B -c "import sys; sys.path.insert(0, sys.argv[1]); import _defs; print(_defs.main_root(\"/x/y\"))" "$REPO_ROOT/hooks")" = /x/y ]'
+git -C "$WM" add -f .agentic; git -C "$WM" -c user.email=t@t -c user.name=t commit -qm share
+ck "a main checkout that tracks .agentic gives itself and its worktree ask and observe" '[ "$(wtm "$WM")" = "ask observe " ] && [ "$(wtm "$WT")" = "ask observe " ]'
+
 area allow-rules
 echo "== allow rules from the trusted harness.yml"
 AL="$SANDBOX/allowrepo"; git init -q -b main "$AL"; mkdir -p "$AL/.agentic" "$AL/.claude"
@@ -2483,7 +2505,7 @@ ck "a single-quoted agentic trust asks" '[[ "$out" == *"$ASKD"* ]]'
 out="$(HOOK_PATH="$JQPATH:$NOPY" tg 'node /x/lib/projects.mjs remove .')"
 ck "with no python a projects.mjs remove still asks" '[[ "$out" == *"$ASKD"* && "$out" == *"could not split this command"* ]]'
 tstart ht1 "$HT" >/dev/null; tstop ht1 "$HT" >/dev/null
-ck "check.quick runs with no shell" '[ -e "$SANDBOX/ht-ran" ]'
+ck "a trusted check.quick runs" '[ -e "$SANDBOX/ht-ran" ]'
 rm -f "$SANDBOX/ht-ran"
 sed -i.bak '/^protected:/,$d' "$HT/.agentic/harness.yml"; rm -f "$HT/.agentic/harness.yml.bak"
 out="$(tp Write "$HT/migrations/001.sql")"
@@ -3231,6 +3253,33 @@ crrun quick >/dev/null
 ck "and check.quick stands in"            '[ -z "$(crgit "git commit -m x")" ]'
 mv "$CRREC.keep" "$CRREC"; printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n  full: sh full.sh\n' > "$CRT"
 
+crt() { printf 'check:\n  full: %s\n' "$1" > "$CRT"; N="$(crn)"; crrun full >/dev/null 2>&1; }
+echo 0 > "$SANDBOX/cr-exit"; crt 'cd sub && sh ../full.sh'
+ck "a trusted check command with a cd runs and writes a passed record" '[ "$(crn)" = $((N + 1)) ] && [ "$(crlast exit)" = 0 ] && [ "$(crlast trusted)" = True ]'
+crt 'CI=1 sh full.sh'
+ck "a trusted check command with an env prefix runs" '[ "$(crn)" = $((N + 1)) ] && [ "$(crlast exit)" = 0 ]'
+crt 'sh full.sh 2>&1 | tail -5'
+ck "a trusted check command with a pipe runs" '[ "$(crn)" = $((N + 1)) ] && [ "$(crlast exit)" = 0 ]'
+echo 3 > "$SANDBOX/cr-exit"; crt 'sh full.sh | cat'; rc=$?
+ck "a failed trusted command with a pipe writes its real exit" '[ "$rc" = 3 ] && [ "$(crn)" = $((N + 1)) ] && [ "$(crlast exit)" = 3 ]'
+: > "$CRT.shared"; crt 'sh full.sh; true'; rc=$?
+ck "a command of a shared copy with ; is still refused" '[ "$rc" = 2 ] && [ "$(crn)" = "$N" ]'
+rm "$CRT.shared"; S0="$SECONDS"
+out="$(python3 "$REPO_ROOT/hooks/_records.py" check "$CR" full "cd sub && sleep 9 | cat" 1 test 1)"; rc=$?
+ck "a trusted shell past the timeout stops with its children" '[ "$rc" = 124 ] && [ $((SECONDS - S0)) -lt 5 ] && [[ "$out" == *"timed out after 1 seconds"* ]]'
+S0="$SECONDS"; python3 "$REPO_ROOT/hooks/_records.py" check "$CR" full "cd sub && python3 -c 'import os, time; os.setsid(); time.sleep(20)' crdetach" 1 test 1 >/dev/null; rc=$?
+pkill -f crdetach
+ck "a child in its own session that holds the pipe does not hang the runner" '[ "$rc" = 124 ] && [ $((SECONDS - S0)) -lt 10 ]'
+echo 0 > "$SANDBOX/cr-exit"; git -C "$CR" worktree add -q -b crwt "$SANDBOX/crwt" 2>/dev/null; printf 'check:\n  full: pwd -P > %s\n' "$SANDBOX/cr-pwd" > "$CRT"
+N="$(crn)"; crrun full "$SANDBOX/crwt" >/dev/null 2>&1; rc=$?
+ck "agentic check in a linked worktree runs the trusted command in the worktree" '[ "$rc" = 0 ] && [ "$(cat "$SANDBOX/cr-pwd")" = "$(cd -P "$SANDBOX/crwt" && pwd)" ]'
+ck "and writes its record to the store of the main checkout" '[ "$(crn)" = $((N + 1)) ] && [ "$(crlast trusted)" = True ]'
+printf 'check:\n  full: sh full.sh\n' > "$CRT"; crrun full "$SANDBOX/crwt" >/dev/null 2>&1
+ck "and the record is found from the worktree" '[ -z "$(python3 "$REPO_ROOT/hooks/_records.py" miss "$SANDBOX/crwt" full "sh full.sh")" ]'
+ck "a second project has no record" '[ -n "$(python3 "$REPO_ROOT/hooks/_records.py" miss "$SANDBOX/cr-other" full "sh full.sh")" ]'
+git -C "$CR" worktree remove --force "$SANDBOX/crwt"; git -C "$CR" branch -q -D crwt
+printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n  full: sh full.sh\n' > "$CRT"
+
 out="$(crgit "cp a $HOME/.agentic/records/x.jsonl")"
 ck "a command that writes the record store asks" '[[ "$out" == *"$ASKD"* && "$out" == *"record store"* ]]'
 STR=~/.agentic/records/x.jsonl; STT=~/.agentic/trusted/x.yml
@@ -3307,6 +3356,13 @@ echo 0 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/b.txt"; crstop sr2 false "$SR" 
 ck "a green stop_check writes a green record" '[ "$(srruns)" = 2 ] && tail -1 "$SRREC" | grep -q "\"exit\": 0"'
 crstop sr2 false "$SR" >/dev/null
 ck "and it does not run again for the same tree" '[ "$(srruns)" = 2 ]'
+mkdir -p "$SR/sub"; SRT="$(trusted_of "$SR")"; printf 'stop_check: true\ncheck:\n  quick: cd sub && sh ../q.sh | cat\n' > "$SR/.agentic/harness.yml"; cp "$SR/.agentic/harness.yml" "$SRT"
+printf 'x\n' > "$SR/c.txt"; out="$(crstop sr2 false "$SR")"
+ck "a trusted check.quick with a cd and a pipe runs on stop and passes" '[ "$(srruns)" = 3 ] && tail -1 "$SRREC" | grep -q "\"exit\": 0" && [[ "$out" != *"check failed"* ]]'
+echo 1 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/d.txt"; out="$(crstop sr2 false "$SR")"
+ck "a failed trusted check.quick with a pipe blocks the stop" '[ "$(srruns)" = 4 ] && [[ "$out" == *"quick check failed for this tree (exit 1)"* ]]'
+rm "$SRT"; echo 0 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/e.txt"; out="$(crstop sr2 false "$SR")"
+ck "with no trusted copy the same check.quick does not run and gives the notice" '[ "$(srruns)" = 4 ] && [[ "$out" == *"no shell operators"* ]]'
 area review-records
 echo "== review records"
 : "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
@@ -3523,15 +3579,19 @@ cfrow() { cfg "${1:-shop-api}" | sed -n 2p | tr -s ' '; }
 cfmode() { bash -c '. "$1/hooks/_common.sh" </dev/null; gate_mode "$2" push; evidence_mode "$2" check' _ "$REPO_ROOT" "$CF" | tr '\n' ' '; }
 cfsum() { { ls "$SANDBOX/.agentic/trusted"; cat "$SANDBOX/.agentic/trusted"/*; find "$CF" "$SANDBOX"/.claude* -name 'settings*.json' -exec cksum {} + 2>/dev/null; } | cksum; }
 out="$(cfg)"
-ck "the table gives the modes, the check states, the hooks and the budget" '[ "$(grep "^shop-api " <<<"$out" | tr -s " ")" = "shop-api 1 ask ask observe observe observe ok refused format-on-edit 120 -" ]'
+ck "the table gives the modes, the check states, the hooks and the budget" '[ "$(grep "^shop-api " <<<"$out" | tr -s " ")" = "shop-api 1 ask ask observe observe observe ok ok format-on-edit 120 -" ]'
+: > "$CFT.shared"
+ck "with no trusted copy in force a check command with a cd is refused" '[ "$(cfrow | cut -d" " -f8-9)" = "ok refused" ]'
+rm "$CFT.shared"
 ck "the table explains each level in owner words" '[[ "$out" == *"1  Ask me for everything, and only log quality faults."* && "$out" == *"4  Send any task work with no yes when the evidence is clean."* ]]'
 ck "the refuse rule is the rule of the runner" '[ "$(python3 "$REPO_ROOT/hooks/_records.py" refuse "cd a && b" "a && b" "A=1 b" | tr "\n" " ")" = "refused ok refused " ] && ( cd "$CF" && ! bash "$REPO_ROOT/bin/agentic" check full >/dev/null 2>&1 )'
+ck "the refuse rule accepts each trusted command" '[ "$(python3 "$REPO_ROOT/hooks/_records.py" refuse --trusted "cd a && b" "a | b" "A=1 b" | tr "\n" " ")" = "ok ok ok " ]'
 ck "with no python3 the check states print ?" '[[ "$(PATH="$JQPATH:$NOPY" cfg | grep "^shop-api " | tr -s " ")" == "shop-api 1 ask ask observe observe observe ? ? "* ]]'
 SUM0="$(cfsum)"
 out="$(cfg shop-api level=3)"
 ck "level=3 adds the two blocks and keeps each other line" '[ "$(cat "$CFH")" = "$(printf "${CF0}gates:\n  push: task\n  pr: task\nevidence:\n  check: enforce\n  review: enforce\n  measures: enforce\n")" ]'
 ck "the write ends with the exact trust command" '[ "$(tail -1 <<<"$out")" = "agentic trust $CF" ] && [[ "$out" == *"level 3: Send approved work with no yes when the evidence is clean."* ]]'
-ck "level 3 with a refused check.full gives a warning" '[[ "$out" == *"warning   shop-api: "*"check.full is refused"* ]]'
+ck "level 3 with a check.full that only a shell runs gives no warning" '[[ "$out" == *"level 3:"* && "$out" != *"warning   shop-api: "*"check.full"* ]]'
 ck "config runs no trust: the hooks still read ask and observe" '[ "$(cfmode)" = "ask observe " ]'
 ck "config writes nothing under trusted/ and no settings file" '[ "$(cfsum)" = "$SUM0" ]'
 ck "the table shows the level in force and the pending one" '[[ "$(cfrow)" == "shop-api 1 ask ask observe "*" level 3" ]]'
@@ -3560,7 +3620,9 @@ ck "harness_cmd keeps a quote at the end of a command" '[ "$(cfcmd "$CF2" full)"
 ck "the allow rule keeps that quote too" 'grep -qF "Bash(pytest -k \\\"a or b\\\")" "$CF2/.claude/settings.local.json"'
 ck "a block scalar reads as refused in the table" '[[ "$(cfrow "$CF2")" == "shop-api 1 ask ask observe observe observe refused ok "* ]]'
 out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"
-ck "doctor flags a block scalar and a refused check command" '[[ "$out" == *"todo      check.quick"*"is a block scalar"* && "$out" == *"todo      check.full"*"put the command in a script"* ]]'
+ck "doctor flags a block scalar and no trusted check command" '[[ "$out" == *"todo      check.quick"*"is a block scalar"* && "$out" != *"put the command in a script"* ]]'
+: > "$CFT.shared"; out="$(node "$REPO_ROOT/lib/projects.mjs" doctor 2>&1)"; rm "$CFT.shared"
+ck "doctor flags a check command with a cd and no trusted copy" '[[ "$out" == *"todo      check.full"*"run agentic trust, or put the command in a script"* ]]'
 CF3="$SANDBOX/cfgwork/docs-site"; mkdir -p "$CF3/.agentic"; git init -q -b main "$CF3"
 printf 'schema: 1\ncheck:\n  quick: "npm run lint"\n' > "$CF3/.agentic/harness.yml"; node "$REPO_ROOT/lib/projects.mjs" init "$CF3" >/dev/null 2>&1
 ck "enforce with no check.full gives a warning" '[[ "$(cfg docs-site level=2)" == *"no check.full is there to run"* ]]'
