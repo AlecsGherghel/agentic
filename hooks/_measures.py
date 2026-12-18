@@ -149,7 +149,8 @@ def gate(root, key, cmd, trusted, action, remote=""):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
         return "the work tree is not the tree of HEAD, so no record names what the push sends", []
-    go = next((r for r in _records.read(root, "go") if r.get("key") == key), None)
+    # The newest go: the hook writes each one from the trusted modes, so a level change after the first go counts.
+    go = next((r for r in reversed(_records.read(root, "go")) if r.get("key") == key), None)
     terms = _records.task_base(root, key)
     if not go or not terms or not terms[0]:
         return f"task {key} has no go record with a base that HEAD holds", []

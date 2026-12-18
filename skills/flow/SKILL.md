@@ -149,13 +149,14 @@ updated_at: <ISO>
   with spaces between them. Omit a key that has no value. A `scope` word is a path or a glob,
   and a word that ends in `/` is a folder. `budget` is a number of weighted lines.
 - `risk` holds each area that the task touches: `auth`, `money`, `data`, `hooks`, `ci`, `infra`,
-  `agent`, `deps`. A changed file in a risk area asks at the push, and the ask says whether
+  `agent`, `deps`. A changed file in a risk area stops the push, and the reason says whether
   the brief declared the area. When no area applies, omit `risk` or write `risk: none`.
 - In Claude, a hook freezes the terms when `stage:` becomes `implementing`. Write them before
   that edit. The task base is the merge base on a task branch, or the commit of that moment on
   the default branch. A later change of them changes no
   gate. A later go of the same key widens nothing: the gates keep the `scope`, `deps` and
   `waive` of the first go, and the lowest `budget`. Wider terms need a new brief with a new key.
+  The actions and `risk` come from the newest go.
 - `updated_at` is `date -u +%Y-%m-%dT%H:%M:%SZ` at that moment.
 - Set `stage:` when its condition becomes true, and set `updated_at:` with it. Use Edit, because
   the hook logs the change only then. Read the file again first, because the hooks append to
@@ -279,7 +280,8 @@ whose stage is skipped.
    The hook passes a push or a PR only when the evidence gate holds for the tree of `HEAD`:
    a passed `check.full` record, a clean review record with no open should-fix and no
    declined finding, the measures, no changed assertion, the scope, and no risk area.
-   `bin/agentic gate` prints each item and changes nothing. If the hook asks, do not retry.
+   `bin/agentic gate` prints each item and changes nothing. If the hook denies or asks, do not retry.
+   Put the push or PR proposal and the reason in the report.
 
 ## 7. The report and each yes
 

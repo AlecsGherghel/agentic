@@ -112,7 +112,7 @@ Before a step that leaves this machine, show a preview and get explicit permissi
 
 The one exception is in Claude, in a `/flow` task on this branch. The project's gate mode for
 the action (`push` or `pr`) can be `task`. Then do not ask for that action. Run the
-command, and let the hook decide. If the hook asks, stop. The action waits for the `/flow` end gate.
+command, and let the hook decide. If the hook denies or asks, stop. The action waits for the `/flow` end gate.
 
 The preview shows:
 - the branch, the commits to push, and the target base branch.
@@ -126,7 +126,9 @@ Only after the user approves, or a gate mode covers the action:
 - When `push` is true, push the branch to `remote`, setting upstream if needed.
   Run each push alone as `git push -u <remote> <branch>`, with no pipe and no redirect.
 - Open the PR with the configured `tool`:
-  - `gh` → `gh pr create --base <base> --title <title> --body <body>` plus
+  - Write the body to `.docs/<KEY>/PR.md`, or `.docs/pr/PR.md` with no key. Git
+    excludes `.docs/`, so the tree stays clean. A heredoc or `$(...)` in the command is a gate miss.
+  - `gh` → `gh pr create --base <base> --title <title> --body-file <path>` plus
     `--draft` / `--label` / `--reviewer` as configured. Build the title from
     `pr.title_format` and the body from `pr.body_template`.
   - `glab` → the equivalent `glab mr create` flags.

@@ -126,18 +126,28 @@ elsewhere() {
 # Each raw segment must be a bare git push, gh or glab: segments() hides git -c, --config-env,
 # env assignments, wrappers such as xargs, paths and quoting, which can redirect a push.
 # A URL can name another repo as a comment target; a PR create takes no positional target.
-plain_gated() { python3 -I - "$HOOK_DIR" "$CMD" <<'PY'
-import re, shlex, sys
+# One leading `cd <absolute path of ROOT> &&` passes: a relative path follows CDPATH, and after a `;`
+# a failed cd leaves the push in the folder of the hook.
+plain_gated() { python3 -I - "$HOOK_DIR" "$CMD" "$ROOT" <<'PY'
+import os, re, shlex, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 from _segments import split
-segs, subs = split(sys.argv[2].replace("\\\n", " "))
+raw = sys.argv[2].replace("\\\n", " ")
+segs, subs = split(raw)
 if subs:
     sys.exit(1)
 def redirects(s):
     lex = shlex.shlex(s, posix=True, punctuation_chars=True)
     lex.whitespace_split, lex.commenters = True, ""
     return any(set(w) <= set("();<>|&") and set(w) & set("<>") for w in lex)
+if segs and shlex.split(segs[0])[:1] == ["cd"]:
+    t, raw = shlex.split(segs[0]), raw.lstrip()
+    if (len(t) != 2 or not os.path.isabs(t[1]) or redirects(segs[0]) or not raw.startswith(segs[0])
+            or not raw[len(segs[0]):].lstrip().startswith("&&")
+            or os.path.realpath(os.path.normpath(t[1])) != os.path.realpath(sys.argv[3])):
+        sys.exit(1)
+    segs = segs[1:]
 for s in segs:
     t = shlex.split(s)
     if not t or redirects(s):
@@ -216,12 +226,26 @@ gate_passes() {
   GATE_WHY=""; GATE_TAG=""; GATE_VALUES="$out"
 }
 
-# With a mode of task, the ask says why the gate could not judge the command. With ask the text stays.
+# A miss in mode task denies once for each action and HEAD in a session, so an unattended run reports
+# instead of waiting at a prompt. The repeat asks, so the user's yes has a path. Both lines keep the tag.
+gate_miss() {
+  local seen head
+  seen="$HOME/.agentic/sessions/$HOOK_SESSION.gate"; head="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"
+  if [ -n "$HOOK_SESSION" ] && [ -n "$head" ] && ! grep -qxF "$1 $head" "$seen" 2>/dev/null \
+    && mkdir -p "${seen%/*}" && printf '%s %s\n' "$1" "$head" >> "$seen"; then
+    log_ask "$(jstr "${2:0:160}" 2>/dev/null)" ask "$3"
+    notice "$1 waits for a yes. ${2:0:200}"
+    deny "$2 Do not retry now: put the push or PR proposal and this reason in the report, and run the same command again only after the user says yes, when it will ask." -
+  fi
+  ask "$2" "$3"
+}
+
+# With a mode of task, the miss says why the gate could not judge the command. With ask the text stays.
 plain_ask() {
   [ -n "$ROOT" ] && [ "$(gate_mode "$ROOT" "$1")" != ask ] || ask "$2"
   case "$1" in
-    push) ask "Evidence gate: the command is not one plain push; run \`git push -u <remote> <branch>\` alone. $2" not-plain ;;
-    *) ask "Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. $2" not-plain ;;
+    push) gate_miss push "Evidence gate: the command is not one plain push; run \`git push -u <remote> <branch>\` alone. $2" not-plain ;;
+    *) gate_miss pr "Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. $2" not-plain ;;
   esac
 }
 
@@ -278,16 +302,18 @@ done <<< "$SEGS"
 
 [ -n "$GATED" ] || exit 0
 
-# An allow covers the whole command, so every segment must be a gated action.
+# An allow covers the whole command, so every segment must be a gated action, past one leading cd
+# that plain_gated judges.
 FIRSTWHY="$(printf '%s' "$GATED" | head -1 | cut -f3)"
-{ [ "$(printf '%s\n' "$SEGS" | grep -c .)" = "$(printf '%s' "$GATED" | grep -c .)" ] \
+NSEGS="$(printf '%s\n' "$SEGS" | grep -c .)"; [[ "$SEGS" != "cd "* ]] || NSEGS=$((NSEGS - 1))
+{ [ "$NSEGS" = "$(printf '%s' "$GATED" | grep -c .)" ] \
   && plain_gated 2>/dev/null; } || plain_ask "$(printf '%s' "$GATED" | head -1 | cut -f1)" "$FIRSTWHY"
 
 # Judged in full before anything is written: one asking segment means no Log line and no allow.
 PASSED=""
 while IFS=$'\t' read -r action line why; do
   [ -n "$action" ] || continue
-  gate_passes "$action" "$line" || ask "${GATE_WHY:+$GATE_WHY }$why" "$GATE_TAG"
+  gate_passes "$action" "$line" || { [ -z "$GATE_WHY" ] || gate_miss "$action" "$GATE_WHY $why" "$GATE_TAG"; ask "$why"; }
   PASSED+="$action"$'\t'"$GATE_MODE"$'\t'"$line"$'\n'
 done <<< "$GATED"
 

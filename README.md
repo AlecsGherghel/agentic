@@ -258,12 +258,14 @@ gates:
 | Mode | `guard-outbound` does this |
 |---|---|
 | `ask` | Asks. This is the default. |
-| `task` | The owner's go on the `/flow` brief covers this action of that task. At the go, a hook writes the `go` record with each action whose mode is `task` in the trusted copy. The first `go` record of the task decides, so a later change of the mode opens nothing for that task. |
+| `task` | The owner's go on the `/flow` brief covers this action of that task. At the go, a hook writes the `go` record with each action whose mode is `task` in the trusted copy. The newest `go` record of the task names the actions, so a later change of the mode counts at the next go. |
 
-`task` passes a push or a PR only when the evidence gate holds. One miss gives
-the ask, and the ask starts with the reason. The ask line in `~/.agentic/skill-runs.jsonl`
+`task` passes a push or a PR only when the evidence gate holds. The first miss for an action
+and `HEAD` in a session denies, starts with the reason, and sends a desktop notice. The agent
+puts the proposal in its report. The next miss of that action and `HEAD` asks. The line in `~/.agentic/skill-runs.jsonl`
 holds a fixed `gate` tag, which `agentic stats` and `agentic retro` count. Run a push alone, as
-`git push -u <remote> <branch>`: a pipe, a redirect or a second command always asks. First, all of these are true:
+`git push -u <remote> <branch>`: a pipe, a redirect or a second command is a miss.
+One leading `cd <absolute repo root> &&` is allowed. Give a PR body as `--body-file <path>`. First, all of these are true:
 
 - The session is bound to a `/flow` task on the branch, at stage `committed` or later.
 - The branch is not the default branch, or `default` is `gate`.

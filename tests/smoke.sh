@@ -2455,7 +2455,9 @@ GLOG="- $GNOW implementing (session gm)\n- $GNOW step 1/1 implement — done\n- 
 GOALL='push pr comment'
 # The second argument is the actions of the go record.
 gm_task() { printf -- '---\nkey: g\ntier: standard\nstage: %s\nbranch: feat/g\n---\n## Log\n%b' "$1" "${3-$GLOG}" > "$GM/.docs/g/TASK.md"; GM_GO="$2" gm_ev; }
-gout() { python3 -c 'import json, sys; print(json.dumps({"session_id": "gm", "cwd": sys.argv[1], "tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}))' \
+# Each row sees a gate miss as its repeat, which asks. GM_FIRST=1 leaves the session state alone, for the first miss.
+gm_seen() { local h; h="$(git -C "$GM" rev-parse HEAD 2>/dev/null)"; mkdir -p "$HOME/.agentic/sessions"; printf 'push %s\npr %s\n' "$h" "$h" > "$HOME/.agentic/sessions/gm.gate"; }
+gout() { [ -n "${GM_FIRST:-}" ] || gm_seen; python3 -c 'import json, sys; print(json.dumps({"session_id": "gm", "cwd": sys.argv[1], "tool_name": sys.argv[3], "tool_input": {"command": sys.argv[2]}}))' \
   "$GM" "$1" "${2:-Bash}" | PATH="${HOOK_PATH:-$GSTUB:$PATH}" bash "$REPO_ROOT/hooks/${3:-guard-outbound.sh}"; }
 gdec() { local out; out="$(gout "$@")"
   case "$out" in *'"permissionDecision":"allow"'*) echo allow ;; *'"permissionDecision":"ask"'*) echo ask ;;
@@ -2492,6 +2494,7 @@ gm_cfg ask ask ask; gm_go 'go: push pr'
 ck "a go: line in TASK.md under a trusted ask names no action" '[ -z "$(gm_goval)" ]'
 gm_cfg task task task; printf -- '- %s planned\n' "$GNOW" >> "$GM/.docs/g/TASK.md"; gm_edit; gm_commit
 ck "the first go record decides: a later change of the mode opens nothing" '[ "$(gm_goval 1)" = "push pr" ] && [ "$(gdec "$(gcmd push)")" = ask ]'
+ck "the newest go record names the actions: a later go of mode task opens the push" '[ "$(gm_goval 0)" = "" ] && [ "$(gm_goval 1)" = "push pr" ] && [ "$(gdec "$(gcmd push)")" = allow ]'
 gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
 ck "a pass appends the gate Log line" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode task: origin feat/g [0-9a-f]{7}, tree [0-9a-f]{7}$" "$GM/.docs/g/TASK.md"'
 gm_cfg ask ask ask; gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
@@ -2707,6 +2710,28 @@ for c in "git push -u origin feat/g | cat" "git push -u origin feat/g > /tmp/x" 
 done
 out="$(gout "gh pr create --fill > /tmp/pr")"
 ck "mode task names the plain PR create" '[[ "$out" == *"\"permissionDecisionReason\":\"Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. "* ]]'
+ck "a PR body file passes where a body from \$(cat) asks" '[ "$(gdec "gh pr create --base main --title t --body-file .docs/k/PR.md")" = allow ] && [ "$(gdec "gh pr create --base main --title t --body \"\$(cat .docs/k/PR.md)\"")" = ask ]'
+gm_task committed "$GOALL"
+ck "a leading cd to the repo root passes" '[ "$(gdec "cd $GM && git push -u origin feat/g")" = allow ] && [ "$(gdec "cd $GM/ && gh pr create --fill")" = allow ]'
+# A ; runs the push after a failed cd too, in the folder of the hook, so only && passes.
+ck "a cd elsewhere, a relative cd, a cd after the push, a later segment or a ; asks" '[ "$(gdec "cd /tmp && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd . && git push -u origin feat/g")" = ask ] && [ "$(gdec "git push -u origin feat/g && cd $GM")" = ask ] && [ "$(gdec "cd $GM && git push -u origin feat/g && echo x")" = ask ] && [ "$(gdec "cd $GM; git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM && cd $GM && git push -u origin feat/g")" = ask ]'
+GSEEN="$HOME/.agentic/sessions/gm.gate"; rm -f "$GSEEN" "$GSTUB/notices"; JN="$(jlines)"; out="$(GM_FIRST=1 gout "git push -u origin feat/g | cat")"
+ck "the first miss in mode task denies with the reason and the next step" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"\"permissionDecisionReason\":\"$NOTPLAIN"* && "$out" == *"Do not retry now: put the push or PR proposal and this reason in the report"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"ask\":\"Evidence gate: the command is not one plain push.*\"gate\":\"not-plain\"}$"'
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
+ck "the first miss sends the desktop notice with the reason" 'grep -q "push waits for a yes. Evidence gate: the command is not one plain push" "$GSTUB/notices"'
+JN="$(jlines)"
+ck "a repeat of the action for the same HEAD asks" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = ask ] && [ "$(GM_FIRST=1 gdec "git push origin HEAD:other")" = ask ] && tail -1 "$JL" | grep -q "\"gate\":\"not-plain\"}$"'
+ck "another action at the same HEAD denies once" '[ "$(GM_FIRST=1 gdec "gh pr create --fill > /tmp/pr")" = deny ] && [ "$(GM_FIRST=1 gdec "gh pr create --fill > /tmp/pr")" = ask ]'
+eg src/b.py 'def b():\n    return 3\n'; git -C "$GM" update-ref refs/remotes/origin/feat/g main
+ck "a new HEAD denies again" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = deny ]'
+GM_SKIP=check gm_task committed "$GOALL"; out="$(GM_FIRST=1 gout "$(gcmd pr)")"
+ck "an item miss denies first too" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"Evidence gate miss — Check (1 of 6)"* ]] && tail -1 "$JL" | grep -q "\"gate\":\"miss-check\"}$"'
+ck "a comment in mode task never denies" '[ "$(GM_FIRST=1 gdec "gh pr comment 1 --body x")" = ask ]'
+gm_cfg ask ask ask; gm_task committed "$GOALL"; rm -f "$GSEEN"
+ck "mode ask never denies" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd push)")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd pr)")" = ask ] && [ ! -e "$GSEEN" ]'
+gm_cfg task task task; gm_task committed "$GOALL"
+ck "a pass is unchanged and marks nothing" '[ "$(GM_FIRST=1 gdec "$(gcmd push)")" = allow ] && [ ! -e "$GSEEN" ]'
+eg src/b.py 'def b():\n    return 2\n'; git -C "$GM" update-ref refs/remotes/origin/feat/g main
 gm_cfg ask ask ask; gm_task committed "$GOALL"; JN="$(jlines)"; out="$(gout "git push -u origin feat/g | cat")"
 ck "mode ask keeps the text of today for a push that is not plain" '[[ "$out" == *"\"permissionDecisionReason\":\"This pushes to a remote."* && "$out" != *"Evidence gate"* ]] && ! tail -1 "$JL" | grep -q "\"gate\""'
 gm_cfg task task task; gm_task committed "$GOALL"
