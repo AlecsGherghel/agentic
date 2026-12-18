@@ -5,6 +5,13 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v5.1.0
+The evidence gate opens for the common honest forms:
+- `/create-pr` writes the PR body to a file below `.docs/` and passes `--body-file`, so a body of many lines is one plain command.
+- One leading `cd <absolute path of the repo root> &&` before a push or a PR create no longer asks.
+- The newest `go` record of a task names the push and PR actions, so a task that started before a level change can pass. Each risk area that one `go` record declared stays.
+- In mode `task`, the first gate miss for an action and a HEAD denies with its reason and sends a desktop notice. Put the proposal in the report. The same command asks when you run it again after the user's yes.
+
 ## v5.0.1
 Faults that the second council found:
 - The push gate asks when a push sends a commit older than the task base, because no record judged that commit. A new branch is compared with the default branch of the remote.

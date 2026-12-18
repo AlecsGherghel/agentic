@@ -2493,7 +2493,6 @@ ck "each action takes its own trusted mode" '[ "$(gm_goval)" = pr ]'
 gm_cfg ask ask ask; gm_go 'go: push pr'
 ck "a go: line in TASK.md under a trusted ask names no action" '[ -z "$(gm_goval)" ]'
 gm_cfg task task task; printf -- '- %s planned\n' "$GNOW" >> "$GM/.docs/g/TASK.md"; gm_edit; gm_commit
-ck "the first go record decides: a later change of the mode opens nothing" '[ "$(gm_goval 1)" = "push pr" ] && [ "$(gdec "$(gcmd push)")" = ask ]'
 ck "the newest go record names the actions: a later go of mode task opens the push" '[ "$(gm_goval 0)" = "" ] && [ "$(gm_goval 1)" = "push pr" ] && [ "$(gdec "$(gcmd push)")" = allow ]'
 gm_task committed "$GOALL"; gdec "$(gcmd push)" >/dev/null
 ck "a pass appends the gate Log line" 'grep -Eq "^- [0-9T:-]+Z gate — push passed, mode task: origin feat/g [0-9a-f]{7}, tree [0-9a-f]{7}$" "$GM/.docs/g/TASK.md"'
@@ -2714,7 +2713,7 @@ ck "a PR body file passes where a body from \$(cat) asks" '[ "$(gdec "gh pr crea
 gm_task committed "$GOALL"
 ck "a leading cd to the repo root passes" '[ "$(gdec "cd $GM && git push -u origin feat/g")" = allow ] && [ "$(gdec "cd $GM/ && gh pr create --fill")" = allow ]'
 # A ; runs the push after a failed cd too, in the folder of the hook, so only && passes.
-ck "a cd elsewhere, a relative cd, a cd after the push, a later segment or a ; asks" '[ "$(gdec "cd /tmp && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd . && git push -u origin feat/g")" = ask ] && [ "$(gdec "git push -u origin feat/g && cd $GM")" = ask ] && [ "$(gdec "cd $GM && git push -u origin feat/g && echo x")" = ask ] && [ "$(gdec "cd $GM; git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM && cd $GM && git push -u origin feat/g")" = ask ]'
+ck "a cd elsewhere, a relative cd, a cd after the push, a later segment or a ; asks" '[ "$(gdec "cd /tmp && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd . && git push -u origin feat/g")" = ask ] && [ "$(gdec "git push -u origin feat/g && cd $GM")" = ask ] && [ "$(gdec "cd $GM && git push -u origin feat/g && echo x")" = ask ] && [ "$(gdec "cd $GM; git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM && cd $GM && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM/src && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM || git push -u origin feat/g")" = ask ]'
 GSEEN="$HOME/.agentic/sessions/gm.gate"; rm -f "$GSEEN" "$GSTUB/notices"; JN="$(jlines)"; out="$(GM_FIRST=1 gout "git push -u origin feat/g | cat")"
 ck "the first miss in mode task denies with the reason and the next step" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"\"permissionDecisionReason\":\"$NOTPLAIN"* && "$out" == *"Do not retry now: put the push or PR proposal and this reason in the report"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"ask\":\"Evidence gate: the command is not one plain push.*\"gate\":\"not-plain\"}$"'
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
@@ -2827,6 +2826,8 @@ GM_RISK=hooks gm_task committed "$GOALL"
 ck "a risk path that the go declares still asks" 'egmiss Risk "hooks/x.sh (hooks, declared)"'
 GM_RISK=money eg src/b.py 'def b():\n    return 2\n'
 ck "a declared risk area with no risk path still asks" 'egmiss Risk "the go declares money"'
+python3 -c 'import json, sys; go = [r for r in map(json.loads, open(sys.argv[1])) if r["kind"] == "go"][-1]; go["risk"] = "none"; open(sys.argv[1], "a").write(json.dumps(go) + "\n")' "$(gm_recs)"
+ck "a later go with risk none keeps the area that the first go declared" 'egmiss Risk "the go declares money"'
 GM_RISK=none eg src/b.py 'def b():\n    return 2\n'
 ck "risk none with no risk path passes the Risk item" '[ "$(gdec "$(gcmd push)")" = allow ] && grep -q "^ok    Risk: risk none$" <<<"$(eggate)"'
 GM_RISK=hooks eg src/b.py 'def b():\n    return 2\n'

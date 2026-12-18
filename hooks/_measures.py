@@ -149,8 +149,10 @@ def gate(root, key, cmd, trusted, action, remote=""):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
         return "the work tree is not the tree of HEAD, so no record names what the push sends", []
-    # The newest go: the hook writes each one from the trusted modes, so a level change after the first go counts.
-    go = next((r for r in reversed(_records.read(root, "go")) if r.get("key") == key), None)
+    # The newest go names the actions: the hook writes them from the trusted modes, so a level change after
+    # the first go counts. The risk comes from TASK.md, so each area that one go declared stays.
+    gos = [r for r in _records.read(root, "go") if r.get("key") == key]
+    go = gos[-1] if gos else None
     terms = _records.task_base(root, key)
     if not go or not terms or not terms[0]:
         return f"task {key} has no go record with a base that HEAD holds", []
@@ -212,7 +214,7 @@ def gate(root, key, cmd, trusted, action, remote=""):
                   f"scope {len(changed)}/{len(changed)}"))
 
     # shortcut: a declared risk area asks too, upgrade with the content rows of annex D (migrations, workflows)
-    declared, extra = [a for a in str(go.get("risk") or "").split() if a != "none"], project_risk(trusted)
+    declared, extra = sorted({a for r in gos for a in str(r.get("risk") or "").split() if a != "none"}), project_risk(trusted)
     risky = [f"{r} ({a}, {'declared' if a in declared else 'not declared'})" for r in changed for a in [risk_area(r, extra)] if a]
     items.append(("Risk", some(risky) if risky else f"the go declares {' '.join(declared)}" if declared else "", "risk none"))
     return "", items
