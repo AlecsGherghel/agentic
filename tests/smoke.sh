@@ -2294,7 +2294,7 @@ ck "git stash drop and git stash clear are denied" '(for c in "git stash drop" "
 ck "a stash push, list or pop is silent" '(for c in "git stash" "git stash push -- a.txt" "git stash list" "git stash pop"; do [ "$(bdd "$c")" = none ] || exit 1; done)'
 ck "--ours and --theirs with no merge in progress are denied on a dirty path" '[ "$(bdd "git checkout --theirs -- a.txt")" = deny ] && [ "$(bdd "git checkout --ours .")" = deny ]'
 ( cd "$BD" && git switch -q -c other && printf 'o\n' > c.txt && git -c user.email=t@t -c user.name=t commit -qam o && git switch -q main \
-  && printf 'm\n' > c.txt && git -c user.email=t@t -c user.name=t commit -qm m c.txt && git merge -q other ) >/dev/null 2>&1
+  && printf 'm\n' > c.txt && git -c user.email=t@t -c user.name=t commit -qm m c.txt && git -c user.email=t@t -c user.name=t merge -q other ) >/dev/null 2>&1
 ck "--ours and --theirs while a merge is in progress are silent" '[ -n "$(git -C "$BD" rev-parse -q --verify MERGE_HEAD)" ] && (for c in "git checkout --theirs ." "git checkout --ours -- c.txt" "git checkout --theirs c.txt"; do [ "$(bdd "$c")" = none ] || exit 1; done)'
 ck "a plain path checkout while a merge is in progress is still denied" '[ "$(bdd "git checkout -- c.txt")" = deny ]'
 # The record of what guard-git stops around the git hooks. The guards stop honest mistakes, not a
