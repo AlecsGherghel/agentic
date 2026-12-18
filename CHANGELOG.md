@@ -5,6 +5,14 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v5.0.1
+Faults that the second council found:
+- The push gate asks when a push sends a commit older than the task base, because no record judged that commit. A new branch is compared with the default branch of the remote.
+- At `review: enforce`, a declined Blocking finding stops the commit. Fix the finding. At `observe`, only the user's word declines one.
+- `guard-git` denies a `checkout` or `restore` of a named path that has changes, and it denies `git stash drop`. Keep a copy first with `git stash push -- <path>`.
+- `git checkout --ours` and `--theirs` pass while a merge, rebase, cherry-pick or revert is open.
+- The installer adds read deny rules for `.env`, `.env.local`, `~/.ssh` and `~/.aws`.
+
 ## v5.0.0
 Removed. Each part went with its code, tests and docs:
 - The knowledge base, the `/kb-tend` skill and `agentic find --kb`. A project's `.agentic/kb/` folder stays on disk, and nothing reads it.
