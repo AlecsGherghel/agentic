@@ -14,7 +14,7 @@ UNTRACKED0="$(git -C "$REPO_ROOT" ls-files --others --exclude-standard 2>/dev/nu
 # Three config dirs: the default, a discovered one, and one opted out.
 mkdir -p "$SANDBOX/.claude" "$SANDBOX/.claude-work"
 echo '{"theme":"dark"}' > "$SANDBOX/.claude/settings.json"
-echo '{"theme":"dark","permissions":{"allow":["Bash(ls:*)"]}}' > "$SANDBOX/.claude-work/settings.json"
+echo '{"theme":"dark","permissions":{"allow":["Bash(ls:*)"],"deny":["Read(~/.ssh/**)"]}}' > "$SANDBOX/.claude-work/settings.json"
 mkdir -p "$SANDBOX/.claude-ignored"; echo '{}' > "$SANDBOX/.claude-ignored/settings.json"; touch "$SANDBOX/.claude-ignored/.agentic-ignore"
 # PATH folders with only the tools the hooks and the installer call: NOPY has no python3 and no jq, JQPATH adds jq.
 NOPY="$SANDBOX/path-nopy"; JQPATH="$SANDBOX/path-jq"; mkdir -p "$NOPY" "$JQPATH"
@@ -67,6 +67,11 @@ basegit() { python3 -c 'import json, sys
 a = json.load(open(sys.argv[1])).get("permissions", {}).get("allow", [])
 sys.exit(not all(r in a for r in sys.argv[2:]))' "$1" 'Bash(git add:*)' 'Bash(git switch:*)' 'Bash(git fetch:*)' 'Bash(git merge-base:*)' 'Bash(git stash list:*)'; }
 ck "the five local git rules are in the baseline" 'basegit "$SANDBOX/.claude/settings.json"'
+basedeny() { python3 -c 'import json, sys
+d = json.load(open(sys.argv[1])).get("permissions", {}).get("deny", [])
+sys.exit(not all(d.count(r) == 1 for r in sys.argv[2:]))' "$1" 'Read(**/.env)' 'Read(**/.env.local)' 'Read(**/.env.*.local)' 'Read(~/.ssh/**)' 'Read(~/.aws/**)'; }
+ck "the read deny rules for secrets are in the baseline once" 'basedeny "$SANDBOX/.claude/settings.json" && basedeny "$SANDBOX/.claude-work/settings.json"'
+ck "no read deny rule covers .env.example" '! grep -qE "Read\(\*\*/\.env(\.\*|\.example)\)" "$SANDBOX/.claude/settings.json"'
 ck "codex native skill linked"           '[ -L "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex AGENTS.md linked"              '[ -L "$SANDBOX/.codex/AGENTS.md" ]'
 ck "agents linked in .codex"             '[ -L "$SANDBOX/.codex/agents/reviewer.md" ]'
@@ -140,6 +145,8 @@ ck "hook entry removed"                  '! grep -q "guard-outbound.sh" "$SANDBO
 ck "user settings survive uninstall"     'grep -q "Bash(ls:\*)" "$SANDBOX/.claude-work/settings.json"'
 ck "agent links removed"                 '[ ! -e "$SANDBOX/.claude/agents/reviewer.md" ]'
 ck "permission baseline removed"         '! grep -q "Bash(sudo:\*)" "$SANDBOX/.claude/settings.json"'
+ck "uninstall removes the read deny rules it added" '! grep -qF "Read(**/.env)" "$SANDBOX/.claude/settings.json" && ! grep -qF "Read(~/.aws/**)" "$SANDBOX/.claude-work/settings.json"'
+ck "uninstall keeps the user's own read deny rule" 'grep -qF "Read(~/.ssh/**)" "$SANDBOX/.claude-work/settings.json"'
 ck "uninstall removes the five local git rules" '! grep -qE "Bash\(git (add|switch|fetch|merge-base|stash list):" "$SANDBOX/.claude/settings.json"'
 ck "codex skills removed"                '[ ! -e "$SANDBOX/.codex/skills/create-pr" ]'
 ck "codex agent links removed"           '[ ! -e "$SANDBOX/.codex/agents/reviewer.md" ]'
@@ -2274,6 +2281,22 @@ ck "a forced branch move asks" '(for c in "git branch -f x HEAD" "git branch --f
 ck "a branch command that moves nothing is silent" '(for c in "git branch --show-current" "git branch" "git branch -vv" "git branch x" "git branch -m a b" "git branch -c a b" "git branch --merged" "git branch --format=x"; do [ "$(bgd guard-git.sh "$c")" = none ] || exit 1; done)'
 ck "git branch -d with a force form is denied like -D" '(for c in "git branch -d --forc x" "git branch --del --force x" "git branch --d -f x" "git branch -df x" "git branch -fd x" "git branch -d x --forc"; do [ "$(bgd guard-git.sh "$c")" = deny ] || exit 1; done)'
 ck "a plain git branch -d is still silent" '[ "$(bgd guard-git.sh "git branch -d x")" = none ] && [ "$(bgd guard-git.sh "git branch --delete x")" = none ]'
+BD="$SANDBOX/basediscard"; git init -q -b main "$BD"; mkdir -p "$BD/sub"
+for f in a.txt b.txt c.txt sub/s.txt; do printf 'x\n' > "$BD/$f"; done
+( cd "$BD" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+printf 'y\n' >> "$BD/a.txt"; printf 'y\n' >> "$BD/sub/s.txt"
+bdd() { BG="$BD" bgd guard-git.sh "$1"; }
+ck "a checkout or restore of a dirty path is denied" '(for c in "git checkout -- a.txt" "git checkout HEAD -- a.txt" "git checkout a.txt" "git checkout HEAD a.txt" "git checkout -- b.txt a.txt" "git checkout -- sub" "git restore a.txt" "git restore -- a.txt" "git restore -s HEAD a.txt" "git restore --staged --worktree a.txt" "git restore sub/s.txt"; do [ "$(bdd "$c")" = deny ] || exit 1; done)'
+out="$(BG="$BD" bg guard-git.sh "git restore a.txt")"
+ck "the path discard deny says how to keep a copy" '[[ "$out" == *"git stash push -- <path>"* && "$out" == *"git diff -- <path> > <file>"* ]]'
+ck "a checkout or restore of a clean path, a branch or a staged copy is silent" '(for c in "git checkout -- b.txt" "git checkout b.txt" "git restore b.txt" "git restore --staged a.txt" "git restore -S -- a.txt" "git checkout main" "git checkout -b a.txt" "git checkout -B x main" "git checkout -- nosuch.txt" "git checkout HEAD~1"; do [ "$(bdd "$c")" = none ] || exit 1; done)'
+ck "git stash drop and git stash clear are denied" '(for c in "git stash drop" "git stash drop stash@{1}" "git stash clear"; do [ "$(bdd "$c")" = deny ] || exit 1; done) && [[ "$(BG="$BD" bg guard-git.sh "git stash drop")" == *"The owner drops a stash."* ]]'
+ck "a stash push, list or pop is silent" '(for c in "git stash" "git stash push -- a.txt" "git stash list" "git stash pop"; do [ "$(bdd "$c")" = none ] || exit 1; done)'
+ck "--ours and --theirs with no merge in progress are denied on a dirty path" '[ "$(bdd "git checkout --theirs -- a.txt")" = deny ] && [ "$(bdd "git checkout --ours .")" = deny ]'
+( cd "$BD" && git switch -q -c other && printf 'o\n' > c.txt && git -c user.email=t@t -c user.name=t commit -qam o && git switch -q main \
+  && printf 'm\n' > c.txt && git -c user.email=t@t -c user.name=t commit -qm m c.txt && git merge -q other ) >/dev/null 2>&1
+ck "--ours and --theirs while a merge is in progress are silent" '[ -n "$(git -C "$BD" rev-parse -q --verify MERGE_HEAD)" ] && (for c in "git checkout --theirs ." "git checkout --ours -- c.txt" "git checkout --theirs c.txt"; do [ "$(bdd "$c")" = none ] || exit 1; done)'
+ck "a plain path checkout while a merge is in progress is still denied" '[ "$(bdd "git checkout -- c.txt")" = deny ]'
 # The record of what guard-git stops around the git hooks. The guards stop honest mistakes, not a
 # hostile agent, so the last three pass: a command fed to another shell or program is out of reach.
 printf 'git commit -m x\n' > "$BG/commit.sh"
@@ -2657,6 +2680,23 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; d
 ck "a pass sends the desktop notice" 'grep -q "push passed the evidence gate with no yes: origin feat/g" "$GSTUB/notices"'
 gm_task committed "$GOALL"
 ck "a PR passes the same gate" '[ "$(gdec "$(gcmd pr)")" = allow ] && grep -q "gate — pr passed, mode task: gh pr create --fill, tree " "$GM/.docs/g/TASK.md"'
+# A remote branch that lacks the base: the push would send the base commit too, which no record judged.
+OLDC="$(cd "$GM" && git -c user.email=t@t -c user.name=t commit-tree -m old "$(git mktree </dev/null)")"
+git -C "$GM" update-ref refs/remotes/origin/feat/g "$OLDC"; gm_task committed "$GOALL"; JN="$(jlines)"
+ck "a push that sends a commit older than the task base asks" 'egask "Evidence gate: the push sends 1 commit(s) older than the task base" && tail -1 "$JL" | grep -q "\"gate\":\"old-commits\"}$"'
+out="$(eggate)"; rc=$?
+ck "agentic gate names the old commits and exits 1" '[ "$rc" = 1 ] && grep -q "^MISS  the push sends 1 commit(s) older than the task base" <<<"$out"'
+ck "a PR does not read the remote branch" '[ "$(gdec "$(gcmd pr)")" = allow ]'
+git -C "$GM" update-ref refs/remotes/origin/feat/g HEAD; gm_task committed "$GOALL"
+ck "a remote branch at or past the base passes" '[ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" update-ref -d refs/remotes/origin/feat/g; gm_task committed "$GOALL"
+ck "a remote with no fetched ref at all passes" '[ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" update-ref refs/remotes/origin/main "$OLDC"; gm_task committed "$GOALL"
+ck "a new branch asks when the remote default branch lacks the base" 'egask "Evidence gate: the push sends 1 commit(s) older than the task base"'
+git -C "$GM" update-ref refs/remotes/origin/main main; gm_task committed "$GOALL"
+ck "a new branch passes when the remote default branch holds the base" '[ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" update-ref -d refs/remotes/origin/main
+git -C "$GM" update-ref refs/remotes/origin/feat/g main; gm_task committed "$GOALL"
 ck "a comment asks in every mode" 'gm_every "gh pr comment 1 --body x" && gm_every "gh issue comment 1 --body x" && gm_every "glab mr note 1 -m x" && gm_every "gh pr review 1 --comment -b x"'
 gm_cfg task task task; gm_task committed "$GOALL"
 ck "a PR of another branch asks" '[ "$(gdec "gh pr create --fill --head other")" = ask ] && [ "$(gdec "gh pr create --fill -H other")" = ask ] && [ "$(gdec "gh pr create --fill --head=other")" = ask ] && [ "$(gdec "glab mr create --fill -s other")" = ask ] && [ "$(gdec "glab mr create --fill --source-branch other")" = ask ]'
@@ -3371,7 +3411,7 @@ ck "two reviewers at once each write a record" '[ "$(rvn)" = $((N0 + 2)) ] && [ 
 rvreply "re-review of round 2: focus a.js" "Request changes — blocking 1 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. blocking · open · `a.js:2` — x\n'; rvrun c1
 rvreply "re-review of round 2: focus NOTES.md" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun c2
 ck "a clean area of a re-review round does not hide a blocking one" '[ "$(rvlast re)" = 2 ] && [[ "$(rvgit)" == *"$DENYD"* ]]'
-rvreply "re-review of round 3: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. blocking · declined · `a.js:2` — x (declined: the user)\n'; rvrun c3
+rvreply "re-review of round 3: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 5. should-fix · declined · `a.js:2` — x (declined: the user)\n'; rvrun c3
 ck "the next round replaces it, and a declined finding passes the commit" '[ "$(rvlast declined)" = 1 ] && [ -z "$(rvgit)" ]'
 # The form of a real background reviewer: no text block, and the report in the input of a SubagentHandback call.
 rvhb() { python3 -c 'import json, sys
@@ -3417,6 +3457,13 @@ ck "in observe an open should-fix passes, as before" '[ -z "$(rvgit)" ] && [ "$(
 rvmode enforce
 rvreply "re-review of round 1: focus a.js" "Approve with comments — blocking 0 · should-fix 0 · nits 1 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · declined · `a.js:1` — x (declined: y)\n- 2. should-fix · declined · `a.js:2` — y (declined: z)\n- 3. nit · open · `a.js:3` — n\n'; rvrun s2
 ck "a re-review that declines both should-fix findings passes, and an open nit never blocks" '[ "$(rvlast declined)" = 2 ] && [ "$(rvlast should_fix)" = 0 ] && [ -z "$(rvgit)" ]'
+rvreply "re-review of round 2: focus a.js" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. blocking · declined · `a.js:1` — x (declined: the user)\n- 2. should-fix · declined · `a.js:2` — y (declined: z)\n'; rvrun d1
+out="$(rvgit)"
+ck "the record counts a declined blocking finding on its own" '[ "$(rvlast declined_blocking)" = 1 ] && [ "$(rvlast declined)" = 2 ]'
+ck "in enforce a declined blocking finding denies the commit" '[[ "$out" == *"$DENYD"* && "$out" == *"blocking 0, declined blocking 1."* && "$out" == *"At review: enforce a Blocking finding cannot be declined: fix it."* ]]'
+rvmode observe; rvtask "- $NOW spawned reviewer (opus)\n"
+ck "in observe a declined blocking finding passes, as before" '[ -z "$(rvgit)" ]'
+rvmode enforce
 rvmode observe; printf 'u\n' >> "$RV/a.js"; NT1="$(rvtree)"
 rvreply "branch diff vs main: 1 files +3 −0" "Approve with comments — blocking 0 · should-fix 2 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · open · `a.js:1` — x\n- 2. should-fix · open · `a.js:2` — y\n'; rvrun n1
 printf 'v\n' >> "$RV/a.js"

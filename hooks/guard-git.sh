@@ -55,6 +55,27 @@ FORCE=' (--force|-[a-zA-Z]*f[a-zA-Z]*)( |$)'
 # git branch takes --forc for --force and --d to --delet for --delete; a shorter --fo is ambiguous there.
 BFORCE=' (--force?|-[a-zA-Z]*f[a-zA-Z]*)( |$)'
 DISCARD="That throws away every uncommitted change in the tree. Stash them instead if they might matter."
+KEEP="That throws away the uncommitted changes of a named path. Keep a copy first: git stash push -- <path>, or git diff -- <path> > <file>."
+# A conflict is resolved with checkout --ours or --theirs, which replaces the conflicted copy on purpose.
+resolving() { local r; for r in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do git -C "$ROOT" rev-parse -q --verify "$r" >/dev/null && return 0; done; return 1; }
+# The words after --, else each word that names a file, are the paths that a checkout or restore overwrites.
+# shortcut: segments() drops quotes and a git -C or cd target, so a path with a space or in another folder
+# passes; parse the raw command if agents discard files that way. A branch with the name of a changed file
+# is denied too, and -- after the branch name is the way out.
+path_dirty() {
+  local w p=() after=""
+  set -f; set -- $1; set +f; shift 2
+  case " $* " in *" -- "*) after=later ;; esac
+  for w; do
+    if [ "$after" = on ]; then p+=("$w")
+    elif [ "$w" = -- ]; then after=on
+    elif [ -z "$after" ] && [[ "$w" != -* ]]; then
+      case "$w" in /*) [ -e "$w" ] ;; *) [ -e "$HOOK_CWD/$w" ] ;; esac && p+=("$w")
+    fi
+  done
+  [ ${#p[@]} -gt 0 ] || return 1
+  git -C "$HOOK_CWD" diff --quiet HEAD -- "${p[@]}" 2>/dev/null; [ $? = 1 ]
+}
 
 if seg '^git push( |$)'; then
   BRANCH=""; DEFAULT=""
@@ -78,7 +99,9 @@ fi
 seg '^git reset( .*)? --hard( |$)' \
   && deny "That discards uncommitted work irreversibly. Use 'git stash' to set it aside, or reset without the hard flag." reset-hard
 seg '^git stash clear( |$)' \
-  && deny "That deletes every stash for good. Drop the specific one you no longer need with 'git stash drop'." stash-clear
+  && deny "That deletes every stash for good. The owner drops a stash." stash-clear
+seg '^git stash drop( |$)' \
+  && deny "That deletes a stash for good. The owner drops a stash." stash-drop
 
 while IFS= read -r line; do
   case "$line" in
@@ -89,13 +112,16 @@ while IFS= read -r line; do
       { has "$line" ' -[a-zA-Z]*D'; } || { has "$line" ' (--d[elt]*|-[a-zA-Z]*d[a-zA-Z]*)( |$)' && has "$line" "$BFORCE"; } \
         && deny "Deleting an unmerged branch loses its commits. Use the lowercase -d alone, which refuses when the branch is unmerged." branch-delete ;;
     "git checkout "*)
-      { has "$line" ' (-f|--force)( |$)' || has "$line" ' (\.|:/)( |$)'; } && dirty && deny "$DISCARD" discard ;;
+      has "$line" ' --(ours|theirs)( |$)' && resolving && continue
+      { has "$line" ' (-f|--force)( |$)' || has "$line" ' (\.|:/)( |$)'; } && dirty && deny "$DISCARD" discard
+      has "$line" ' (-b|-B|--orphan)( |$)' && continue
+      path_dirty "$line" && deny "$KEEP" discard-path ;;
     "git switch "*)
       has "$line" ' (-[a-zA-Z]*f[a-zA-Z]*|--force|--di[a-z-]*)( |=|$)' && dirty && deny "$DISCARD" discard ;;
     "git restore "*)
-      has "$line" ' (\.|:/)( |$)' || continue
       has "$line" ' (--staged|-S)( |$)' && ! has "$line" ' (--worktree|-W)( |$)' && continue
-      dirty && deny "$DISCARD" discard ;;
+      has "$line" ' (\.|:/)( |$)' && dirty && deny "$DISCARD" discard
+      path_dirty "$line" && deny "$KEEP" discard-path ;;
   esac
 done <<< "$SEGS"
 

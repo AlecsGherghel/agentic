@@ -196,7 +196,7 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
   an open task when the tree has no passed check record. The default is `observe`: the commit
   passes by the Log rule, and `~/.agentic/skill-runs.jsonl` gets a `would_deny` line.
 - `review: enforce` in the same block makes it refuse a commit when the tree has no clean review
-  record. A clean record has no open Blocking and no open should-fix finding. A declined one passes. `skill-run` writes the record at the stop of each `reviewer` agent, from its reply. A
+  record. A clean record has no open Blocking, no open should-fix and no declined Blocking finding. A declined should-fix passes. `skill-run` writes the record at the stop of each `reviewer` agent, from its reply. A
   narrow review from a clean tree and a docs-only difference to a clean tree also pass.
 - `measures: enforce` in the same block makes it refuse a commit of the session that owns the
   task when a clean-code measure is over its limit. The measures count from the task base:
@@ -270,6 +270,7 @@ holds a fixed `gate` tag, which `agentic stats` and `agentic retro` count. Run a
 - `evidence:` has `enforce` for `check`, `review` and `measures` in the trusted copy.
 - The work tree is the tree of `HEAD`.
 - The task has a `go` record. For `task`, that record names the action.
+- For a push, the remote branch holds the task base, so the push sends no commit from before the task. A new branch passes.
 
 Then six items hold for the tree of `HEAD`:
 
@@ -313,7 +314,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | Hook | Runs on | What it does |
 |---|---|---|
 | `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, `scp`, `sftp` or `rsync` to another machine, `nc` to a host, a package publish, a `docker push`, or a non-read MCP tool. `ssh` alone passes. A push or a PR passes when its gate mode allows it and the evidence gate holds. |
-| `guard-git` | before Bash | Refuses destructive git, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command passed and the `reviewer` agent ran, or while REVIEW.md holds an open Blocking finding. With `evidence.check: enforce`, also a commit of a tree with no passed check record. With `evidence.review: enforce`, a commit needs a clean review record for the tree, with no open Blocking or should-fix finding, written by a hook from the reply of the `reviewer` agent, and REVIEW.md is not read. With `evidence.measures: enforce`, also a commit with a clean-code measure over its limit, counted from the task base. Asks before a command that names `~/.agentic/records`, a `git config` of `core.hooksPath`, a one-shot `git -c alias.`, and a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. |
+| `guard-git` | before Bash | Refuses destructive git, a checkout or restore of a named path with uncommitted changes (`--ours` and `--theirs` pass during a merge or rebase), `git stash drop` and `git stash clear`, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command passed and the `reviewer` agent ran, or while REVIEW.md holds an open Blocking finding. With `evidence.check: enforce`, also a commit of a tree with no passed check record. With `evidence.review: enforce`, a commit needs a clean review record for the tree, with no open Blocking or should-fix finding and no declined Blocking finding, written by a hook from the reply of the `reviewer` agent, and REVIEW.md is not read. With `evidence.measures: enforce`, also a commit with a clean-code measure over its limit, counted from the task base. Asks before a command that names `~/.agentic/records`, a `git config` of `core.hooksPath`, a one-shot `git -c alias.`, and a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, every file below `~/.agentic` (the record store, the trusted copies, the release folder), and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
@@ -435,6 +436,6 @@ A rollback does not do these steps for you:
 
 | Tool | Skills and agents | Conventions | Hooks |
 |---|---|---|---|
-| Claude Code | Linked into every config dir. | Imported from each `CLAUDE.md`. | Merged into each `settings.json` with a permission baseline and empty attribution. The baseline allows reads and `git add`, `switch`, `fetch`, `merge-base` and `stash list`. Other keys stay. |
+| Claude Code | Linked into every config dir. | Imported from each `CLAUDE.md`. | Merged into each `settings.json` with a permission baseline and empty attribution. The baseline allows reads and `git add`, `switch`, `fetch`, `merge-base` and `stash list`. It denies a read of `.env`, `.env.local`, `.env.*.local`, `~/.ssh` and `~/.aws`. Other keys stay. |
 | Codex CLI | Skills linked into `~/.codex/skills/`. | Linked as `~/.codex/AGENTS.md`. | None. |
 | Gemini CLI, opt-in | Generated commands linked into `~/.gemini/commands/`. | Imported into `~/.gemini/GEMINI.md`. | None. |

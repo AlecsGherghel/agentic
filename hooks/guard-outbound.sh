@@ -160,6 +160,13 @@ implicit_push_ok() {
   ! git -C "$ROOT" config --get-regexp '^remote\..*\.(push|mirror)$' >/dev/null 2>&1
 }
 
+push_remote() {
+  local r
+  set -f; set -- $1; set +f; shift 2
+  case "${1:-}" in -u|--set-upstream) shift ;; esac
+  r="${1:-$(git -C "$ROOT" config "branch.$BRANCH.remote")}"; printf '%s' "${r:-origin}"
+}
+
 push_ok() {
   [ -n "$BRANCH" ] && [ "$BRANCH" != HEAD ] || return 1
   set -f; set -- $1; set +f; shift 2
@@ -191,7 +198,7 @@ gate_passes() {
   gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
   GATE_WHY="Evidence gate: guard-outbound could not compute the items."; GATE_TAG=items-error
   out="$(python3 "$HOOK_DIR/_measures.py" gate "$ROOT" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$ROOT" full)" \
-    "$(trusted_harness "$ROOT")" "$1" 2>/dev/null)"
+    "$(trusted_harness "$ROOT")" "$1" "$([ "$1" = push ] && push_remote "$2")" 2>/dev/null)"
   case "$?" in
     0) [[ "$out" == "  "?* ]] || return 1 ;;
     1) [ -n "$out" ] || return 1
@@ -201,6 +208,7 @@ gate_passes() {
          *"has no go record"*) GATE_TAG=no-go ;;
          *"does not name"*) GATE_TAG=go-action ;;
          *"not the tree of HEAD"*) GATE_TAG=dirty-tree ;;
+         *"older than the task base"*) GATE_TAG=old-commits ;;
        esac
        return 1 ;;
     *) return 1 ;;
@@ -279,7 +287,7 @@ FIRSTWHY="$(printf '%s' "$GATED" | head -1 | cut -f3)"
 PASSED=""
 while IFS=$'\t' read -r action line why; do
   [ -n "$action" ] || continue
-  gate_passes "$action" || ask "${GATE_WHY:+$GATE_WHY }$why" "$GATE_TAG"
+  gate_passes "$action" "$line" || ask "${GATE_WHY:+$GATE_WHY }$why" "$GATE_TAG"
   PASSED+="$action"$'\t'"$GATE_MODE"$'\t'"$line"$'\n'
 done <<< "$GATED"
 
@@ -290,8 +298,7 @@ while IFS=$'\t' read -r action mode line; do
   [ -n "$action" ] || continue
   WHAT="${line:0:80}"; REMOTE=""
   if [ "$action" = push ]; then
-    set -f; set -- $line; set +f; shift 2; case "${1:-}" in -u|--set-upstream) shift ;; esac
-    REMOTE="${1:-$(git -C "$ROOT" config "branch.$BRANCH.remote")}"; REMOTE="${REMOTE:-origin}"
+    REMOTE="$(push_remote "$line")"
     OLD="$(git -C "$ROOT" rev-parse -q --verify "refs/remotes/$REMOTE/$BRANCH" 2>/dev/null)"
     WHAT="$REMOTE $BRANCH ${OLD:+${OLD:0:7}..}${GHEAD:0:7}${OLD:+ ($(git -C "$ROOT" rev-list --count "$OLD..$GHEAD" 2>/dev/null) commits)}"
   fi

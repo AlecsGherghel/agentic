@@ -259,14 +259,14 @@ whose stage is skipped.
      in .docs/<KEY>/REVIEW.md; edit only your files; never edit REVIEW.md; never ask". You
      fix each other finding.
    - Fix each finding, or decline a should-fix with a reason. Give each declined number and
-     its reason in the prompt of the re-review. Decline a Blocking finding only on the user's word.
+     its reason in the prompt of the re-review. Decline a Blocking finding only on the user's word, and never at `review: enforce`.
    - Then run `/check` and `/review` again. A finding that is open at a cap is an Open item.
 4. **Committed.** `/commit "<summary>"` for each done track, inside its `files:`, then for the
    rest. Leave out the edits of a blocked track. In Claude, guard-git refuses a commit until
    the Log shows a passed `agentic check full` and a spawned `reviewer` after the last implement
    line. A `ran /check` or `ran /review` line counts for nothing. It also refuses one while
    `REVIEW.md` holds an open Blocking finding. With `evidence.review: enforce`, it wants a clean
-   `review` record for the tree in place of both: no open Blocking and no open should-fix finding.
+   `review` record for the tree in place of both: no open Blocking, no open should-fix and no declined Blocking finding.
    With `evidence.measures: enforce`, it also refuses a clean-code measure over its limit,
    counted from the task base. A new ad-hoc doc and a file outside the scope count too. Bring the measure inside its limit. If you cannot, stop and
    report with `ASK:`. Never get around the gate.

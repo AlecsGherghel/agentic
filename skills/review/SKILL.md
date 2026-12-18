@@ -142,12 +142,12 @@ Not covered: <files skipped, behaviour not verifiable without running; or "nothi
   Carry its status, or update the status on a re-review.
 - The driver that runs `/review` writes the file. A reviewer never writes it. An implementer never writes it.
 - A `declined` finding carries its reason.
-  - For a Blocking finding, decline only on the user's word.
+  - For a Blocking finding, decline only on the user's word, and never at `review: enforce`.
   - For a should-fix or a nit, use the reason the implementer left in its status log.
 - `guard-git` refuses a commit while the file holds a `blocking · open` finding and `flow.stages` includes `review`.
   A `declined` finding passes.
 - With `evidence.review: enforce`, `guard-git` reads the `review` record of the tree and not this file.
-  Then an open should-fix finding also refuses the commit. A `declined` one passes.
+  Then an open should-fix finding and a declined Blocking finding also refuse the commit. A declined should-fix passes.
 
 ## 6. Report
 

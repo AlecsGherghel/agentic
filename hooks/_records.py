@@ -170,6 +170,7 @@ def review(root, start, payload):
     write(root, {"kind": "review", "tree": read_tree, "verdict": verdict.group(1), "blocking": blocking,
                   "should_fix": found.count(("should-fix", "open")),
                   "declined": found.count(("blocking", "declined")) + found.count(("should-fix", "declined")),
+                  "declined_blocking": found.count(("blocking", "declined")),
                   "agent": str(payload.get("agent_type") or ""), "model": str(payload.get("model") or ""),
                   "session": str(payload.get("session_id") or ""),
                   "from": (scope and scope.group(2)) or "", "re": int(scope.group(1) or 1) if scope and not scope.group(2) else 0,
@@ -190,7 +191,8 @@ def review_group(g):
     return g[i:]
 
 
-# At enforce, an open should-fix also stops the commit. A declined one passes, and the push gate asks for it.
+# At enforce, an open should-fix and a declined blocking finding also stop the commit. A declined
+# should-fix passes, and the push gate asks for it.
 def review_miss(root, strict=False):
     t = tree(root)
     recs = read(root, "review")
@@ -203,7 +205,7 @@ def review_miss(root, strict=False):
 
     def ok(r, seen):
         return (r.get("blocking") == 0 and str(r.get("verdict")).startswith("Approve")
-                and not (strict and r.get("should_fix")) and (not r.get("from") or clean(r["from"], seen)))
+                and not (strict and (r.get("should_fix") or r.get("declined_blocking"))) and (not r.get("from") or clean(r["from"], seen)))
 
     def clean(tr, seen=()):
         return tr not in seen and bool(group(tr)) and all(ok(r, (*seen, tr)) for r in group(tr))
@@ -212,12 +214,13 @@ def review_miss(root, strict=False):
         return ""
     if t in by:
         last = next(r for r in group(t) if not ok(r, (t,)))
-        sf = strict and last.get("should_fix")
+        sf, db = strict and last.get("should_fix"), strict and last.get("declined_blocking")
         return (f"The review record of this tree ({t[:7]}) is not clean: {last.get('verdict')}, blocking {last.get('blocking')}"
-                + (f", open should-fix {sf}" if sf else "")
+                + (f", open should-fix {sf}" if sf else "") + (f", declined blocking {db}" if db else "")
                 + (", and its from tree has no clean record" if last.get("from") and not clean(last["from"], (t,)) else "")
                 + ". Fix each open finding, or decline a should-fix with a reason in the prompt of a re-review."
-                  " Decline a Blocking finding only on the user's word. Then spawn the reviewer for the re-review.")
+                  " At review: enforce a Blocking finding cannot be declined: fix it. At observe, decline one only on the user's word."
+                  " Then spawn the reviewer for the re-review.")
     for c in [x for x in dict.fromkeys(r.get("tree") for r in reversed(recs)) if x and clean(x)][:5]:
         diff = git(root, "diff", "--name-only", c, t) if t else None
         names = diff.stdout.splitlines() if diff and diff.returncode == 0 else []

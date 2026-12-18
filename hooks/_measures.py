@@ -145,7 +145,7 @@ def removed_assertions(root, base, tree):
 
 # The push column of table 3.6. Each item is (name, miss, value): one miss gives the ask, and a
 # precondition that fails comes back alone, as text. Any doubt is a miss.
-def gate(root, key, cmd, trusted, action):
+def gate(root, key, cmd, trusted, action, remote=""):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
         return "the work tree is not the tree of HEAD, so no record names what the push sends", []
@@ -156,6 +156,18 @@ def gate(root, key, cmd, trusted, action):
     if action not in str(go.get("go") or "").split():
         return f"the go of task {key} does not name {action}", []
     base, budget, scope = terms
+    # A push sends each commit that the remote branch lacks, and a commit before the base has no record.
+    # A new branch has no remote ref, so the default branch of the remote stands in.
+    # shortcut: a remote with no fetched ref at all passes, make it a miss when a project pushes to such a remote
+    if action == "push":
+        branch = _defs.git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        remote = remote or _defs.git(root, "config", f"branch.{branch}.remote").stdout.strip() or "origin"
+        old = next(filter(None, (_defs.git(root, "rev-parse", "-q", "--verify", f"refs/remotes/{remote}/{b}^{{commit}}").stdout.strip()
+                                 for b in (branch, "HEAD", "main", "master"))), "")
+        n = _defs.git(root, "rev-list", "--count", base, f"^{old}").stdout.strip() if old else "0"
+        if n != "0":
+            return (f"the push sends {n or 'some'} commit(s) older than the task base {base[:7]}, which no record judged."
+                    f" Show them to the user ({remote}/{branch}..{base[:7]}) and push them with an explicit yes first"), []
     items = []
 
     recs = [r for r in _records.read(root, "check")
@@ -217,7 +229,7 @@ def gate_text(key, pre, items):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) == 6 and a[0] in ("gate", "items"):
+    if len(a) in (6, 7) and a[0] in ("gate", "items"):
         try:
             pre, items = gate(*a[1:])
         except Exception:
@@ -233,7 +245,7 @@ if __name__ == "__main__":
                               "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         sys.exit(0)
     if len(a) != 2:
-        sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action>"
+        sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action> [<remote>]"
                  " | passed <root> <action> <head> <branch> <remote>")
     for line in misses(*a):
         print(line)
