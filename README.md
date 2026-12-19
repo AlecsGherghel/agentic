@@ -193,7 +193,8 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
   With no trusted copy, it runs the command with no shell. It writes a check record to
   `~/.agentic/records/`: the exit code and the hash of the tree. A bare run of the command writes none.
 - `evidence:` with `check: enforce` in the trusted copy makes `guard-git` refuse a commit under
-  an open task when the tree has no passed check record. The default is `observe`: the commit
+  an open task when the tree has no passed check record. A commit with no open task needs a
+  passed `check.quick` or `check.full` record of the tree. The default is `observe`: the commit
   passes by the Log rule, and `~/.agentic/skill-runs.jsonl` gets a `would_deny` line.
 - `review: enforce` in the same block makes it refuse a commit when the tree has no clean review
   record. A clean record has no open Blocking, no open should-fix and no declined Blocking finding. A declined should-fix passes. `skill-run` writes the record at the stop of each `reviewer` agent, from its reply. A
@@ -204,9 +205,11 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
   called, a dependency that `deps` does not name, a comment-share jump, a debug line, an added
   skip in a test, fewer assertion lines in the changed tests (`waive: tests` lifts that one),
   a new ad-hoc `.md` doc outside `.docs/`, and a file outside the `scope` of the go.
-  The measures apply only to an open `/flow` task. A commit with no task gets none.
+  The measures apply only to an open `/flow` task. A commit with no task gets none and no review.
+  At `check: enforce` it needs only a passed check record.
   An unknown task base asks you. `agentic stats` counts the `would_deny` and `deny` lines by reason.
-- `stop_check` runs `check.quick` the same way. With no trusted copy, put a command with pipes,
+- `stop_check: true` runs `check.quick` when a session stops, once for each tree. `check: enforce`
+  runs it with any `stop_check`. With no trusted copy, put a command with pipes,
   a `cd` or an env prefix in a script.
 
 ## Levels
@@ -323,7 +326,7 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
 | `skill-run` | after Skill, Agent, Bash, their failures, a file edit, compaction, the start and the stop of a `reviewer` agent | Appends `ran /<skill>`, `spawned <type>`, `compacted`, `<stage> (session <id>)` after an edit that changes the `stage:` of a `TASK.md`, `resumed (session <id>)` at the first edit of it by another session, and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log, also for an `agentic check` call; notes once a session that a bare run writes no check record; `ended-red` after 3 identical failing check runs. At the start and the stop of a `reviewer` agent, writes the `review` record of the tree and one Log line. At the stage `implementing`, writes the `go` record with the terms of the brief and each action whose trusted mode is `task` to `~/.agentic/records/`. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. Every guard ask goes to the same file. |
 | `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, and the codebase map; after a compaction, the task's stage and last Log lines. |
-| `on-stop` | turn end | Blocks the turn end for a bad task stage. Once a session, it says that `harness.yml` changed since the trust. Blocks up to 3 times for each tree, also with `stop_hook_active`, while the newest check record of that tree is red; then it writes `stop — red check (3 attempts)` to the Log. `stop_check` writes such a record. |
+| `on-stop` | turn end | Blocks the turn end for a bad task stage. Once a session, it says that `harness.yml` changed since the trust. Blocks up to 3 times for each tree, also with `stop_hook_active`, while the newest check record of that tree is red; then it writes `stop — red check (3 attempts)` to the Log. `stop_check`, or `check: enforce` with a `check.quick`, writes such a record. |
 | `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
 | `permission-mode` | prompt submit | Adds the line `Permission mode: <mode>` to the context, so the `/flow` brief can show the mode. |
 

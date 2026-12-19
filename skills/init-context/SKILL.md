@@ -76,7 +76,7 @@ protected:                 # globs protect-files.sh will refuse to edit
 hooks:
   disable:                 # one hook name per line; the two guards cannot be disabled
     # - format-on-edit
-stop_check: false          # true runs check.quick when a session stops, once
+stop_check: false          # true runs check.quick when a session stops, once; evidence.check: enforce runs it too
 budget:
   lines: ~                 # ~ or absent = 300; 0 = no budget. /check warns
                            # when a session adds more

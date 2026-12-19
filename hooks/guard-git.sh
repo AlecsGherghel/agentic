@@ -363,6 +363,18 @@ if seg '^git commit( |$)'; then
 Bring each measure inside its limit. If you cannot, stop and report with ASK: the user can commit by hand, or give a new go with new terms." -
         fi
       fi ;;
+    # Work outside a task is small, so either check counts. The task path keeps its stricter rule.
+    *)
+      if [ -n "$GROOT" ] && [ "$(evidence_mode "$GROOT" check)" = enforce ]; then
+        MISS=""
+        for K in quick full; do
+          KCMD="$(harness_cmd "$GROOT" "$K")"; [ -n "$KCMD" ] || continue
+          M="$(python3 "$HOOK_DIR/_records.py" miss "$GROOT" "$K" "$KCMD" 2>/dev/null)" || M="guard-git could not read the check records."
+          [ -n "$M" ] || { MISS=""; break; }
+          MISS="${MISS:-$M}"
+        done
+        [ -z "$MISS" ] || evidence_deny enforce "$MISS Then commit again. A commit with no open /flow task needs a passed check.quick or check.full."
+      fi ;;
   esac
 fi
 

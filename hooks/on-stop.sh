@@ -49,7 +49,7 @@ if [ "$ACTIVE" = true ]; then :
 elif [ -n "$ROOT" ] && harness_changed "$ROOT"; then
   bseen trust_noticed || { bset trust_noticed 1
     NOTICE="harness.yml changed since trusted; the hooks use the trusted copy. Run: agentic trust $ROOT"; }
-elif [ -n "$SIG" ] && [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HF"; then
+elif [ -n "$SIG" ] && { [ "$(evidence_mode "$ROOT" check)" = enforce ] || { [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HF"; }; }; then
   if ! grep -qF "\"checked\": \"$SIG\"" "$BASE" 2>/dev/null; then
     QUICK="$(harness_cmd "$ROOT" quick)"; QT="$([ -n "$(trusted_harness "$ROOT")" ] && echo 1 || echo 0)"
     case "$QT:$QUICK" in

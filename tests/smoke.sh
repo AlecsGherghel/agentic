@@ -3245,6 +3245,29 @@ ck "with no check.full the gate wants check.quick" 'crgit "git commit -m x" | gr
 crrun quick >/dev/null
 ck "and check.quick stands in"            '[ -z "$(crgit "git commit -m x")" ]'
 mv "$CRREC.keep" "$CRREC"; printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n  full: sh full.sh\n' > "$CRT"
+# With no open task, enforce wants a passed check.quick or check.full of the tree.
+rm "$CR/.docs/c/TASK.md"; printf 'n\n' > "$CR/n.txt"
+printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh full.sh q\n  full: sh full.sh\n' > "$CRT"; out="$(crgit "git commit -m x")"
+ck "with no task enforce denies a commit with no record for the tree" '[[ "$out" == *"$DENYD"* && "$out" == *"No passed check.quick for this tree"* && "$out" == *"Run agentic check quick alone, from the repo root. Then commit again."* ]]'
+echo 3 > "$SANDBOX/cr-exit"; crrun quick >/dev/null; crrun full >/dev/null
+ck "with no task a red record denies the commit" 'crgit "git commit -m x" | grep -qF "The last run on it: exit 3."'
+echo 0 > "$SANDBOX/cr-exit"; crrun quick >/dev/null
+ck "with no task a passed check.quick allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
+printf 'm\n' >> "$CR/n.txt"
+ck "with no task a record for another tree denies the commit" 'crgit "git commit -m x" | grep -qF "No passed check.quick for this tree"'
+crrun full >/dev/null
+ck "with no task a passed check.full also allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
+printf 'm\n' >> "$CR/n.txt"; printf 'evidence:\n  check: enforce\ncheck:\n  full: sh full.sh\n' > "$CRT"
+ck "with no task and no check.quick the deny names check.full" 'crgit "git commit -m x" | grep -qF "Run agentic check full alone, from the repo root. Then commit again."'
+printf 'check:\n  quick: sh full.sh q\n  full: sh full.sh\n' > "$CRT"
+ck "with no task observe allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
+printf 'evidence:\n  check: enforce\n' > "$CRT"
+ck "with no task and no check command enforce allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
+printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh full.sh q\n  full: sh full.sh\n' > "$CRT"; crrun quick >/dev/null; crtask
+ck "an open task still takes the task path and wants check.full" 'crgit "git commit -m x" | grep -qF "No passed check.full for this tree"'
+sed -i.bak 's/^stage: implementing$/stage: planned/' "$CR/.docs/c/TASK.md"; rm "$CR/.docs/c/TASK.md.bak"
+ck "a task before implementing gets the rule of no task" '[ -z "$(crgit "git commit -m x")" ] && printf "m\n" >> "$CR/n.txt" && crgit "git commit -m x" | grep -qF "No passed check.quick"'
+rm "$CR/n.txt"; crtask; printf 'evidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n  full: sh full.sh\n' > "$CRT"
 
 crt() { printf 'check:\n  full: %s\n' "$1" > "$CRT"; N="$(crn)"; crrun full >/dev/null 2>&1; }
 echo 0 > "$SANDBOX/cr-exit"; crt 'cd sub && sh ../full.sh'
@@ -3315,6 +3338,8 @@ ck "eight writers at once leave no broken line" '[ "$(python3 -c "import json,sy
 
 # The Stop hook. cr1 owns its red record, cr2 owns none, cr3 is bound to the task.
 crstop() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"Stop","stop_hook_active":%s}' "$1" "${3:-$CR}" "${2:-false}" | AGENTIC_STOP_CHECK_TIMEOUT=5 bash "$REPO_ROOT/hooks/on-stop.sh"; }
+# These rows test the red record alone: with no check.quick, enforce runs no Stop check.
+crh 'evidence:\n  check: enforce\ncheck:\n  full: sh full.sh\n'; cp "$CR/.agentic/harness.yml" "$CRT"
 for s in cr1 cr2 cr3; do tstart "$s" "$CR" >/dev/null; done
 echo 3 > "$SANDBOX/cr-exit"; crrun full >/dev/null
 out="$(crstop cr1)"
@@ -3356,6 +3381,24 @@ echo 1 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/d.txt"; out="$(crstop sr2 false
 ck "a failed trusted check.quick with a pipe blocks the stop" '[ "$(srruns)" = 4 ] && [[ "$out" == *"quick check failed for this tree (exit 1)"* ]]'
 rm "$SRT"; echo 0 > "$SANDBOX/cr-exit"; printf 'x\n' > "$SR/e.txt"; out="$(crstop sr2 false "$SR")"
 ck "with no trusted copy the same check.quick does not run and gives the notice" '[ "$(srruns)" = 4 ] && [[ "$out" == *"no shell operators"* ]]'
+# check: enforce runs the Stop check whatever stop_check says, and only with a check.quick.
+SE="$SANDBOX/stopenf"; git init -q -b main "$SE"; mkdir -p "$SE/.agentic"
+printf 'echo ran >> "%s"\nexit 1\n' "$SANDBOX/se-runs" > "$SE/q.sh"
+( cd "$SE" && git add -A && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+SET="$(trusted_of "$SE")"; mkdir -p "${SET%/*}"
+seh() { printf "$@" > "$SE/.agentic/harness.yml"; cp "$SE/.agentic/harness.yml" "$SET"; }
+: > "$SANDBOX/se-runs"; seruns() { grep -c ran "$SANDBOX/se-runs" || true; }
+tstart se1 "$SE" >/dev/null
+seh 'stop_check: false\ncheck:\n  quick: sh q.sh\n'; printf 'x\n' > "$SE/a.txt"
+ck "at observe stop_check false runs no Stop check" '[ -z "$(crstop se1 false "$SE")" ] && [ "$(seruns)" = 0 ]'
+seh 'evidence:\n  check: enforce\ncheck:\n  full: sh q.sh\n'; printf 'x\n' > "$SE/b.txt"
+ck "at enforce with no check.quick the stop runs no check" '[ -z "$(crstop se1 false "$SE")" ] && [ "$(seruns)" = 0 ]'
+seh 'stop_check: false\nevidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n'; printf 'x\n' > "$SE/c.txt"; out="$(crstop se1 false "$SE")"
+ck "at enforce the stop runs check.quick with stop_check false" '[ "$(seruns)" = 1 ] && [[ "$out" == *"quick check failed for this tree (exit 1)"* && "$out" == *"Attempt 1 of 3"* ]]'
+crstop se1 false "$SE" >/dev/null
+ck "and it runs once for the tree"        '[ "$(seruns)" = 1 ]'
+printf 'x\n' > "$SE/d.txt"; crstop se1 true "$SE" >/dev/null
+ck "and not with stop_hook_active"        '[ "$(seruns)" = 1 ]'
 area review-records
 echo "== review records"
 : "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
