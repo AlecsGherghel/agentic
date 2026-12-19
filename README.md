@@ -193,8 +193,8 @@ The hooks do not read the live `harness.yml`. They read a trusted copy in
   With no trusted copy, it runs the command with no shell. It writes a check record to
   `~/.agentic/records/`: the exit code and the hash of the tree. A bare run of the command writes none.
 - `evidence:` with `check: enforce` in the trusted copy makes `guard-git` refuse a commit under
-  an open task when the tree has no passed check record. A commit with no open task needs a
-  passed `check.quick` or `check.full` record of the tree. The default is `observe`: the commit
+  an open task when the tree has no passed check record. A commit with no open task at stage
+  `implementing` or later needs a passed `check.quick` or `check.full` record of the tree. The default is `observe`: the commit
   passes by the Log rule, and `~/.agentic/skill-runs.jsonl` gets a `would_deny` line.
 - `review: enforce` in the same block makes it refuse a commit when the tree has no clean review
   record. A clean record has no open Blocking, no open should-fix and no declined Blocking finding. A declined should-fix passes. `skill-run` writes the record at the stop of each `reviewer` agent, from its reply. A

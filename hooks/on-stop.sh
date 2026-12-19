@@ -19,7 +19,7 @@ SIG=""
 # mtime, not content: hashing them cost seconds on a large repo.
 if [ "$ACTIVE" != true ] && [ -n "$ROOT" ] && { [ -d "$ROOT/.docs" ] || [ -d "$ROOT/.agentic" ] || [ -d "$(main_root "$ROOT")/.agentic" ]; }; then
   # No commits yet: diff HEAD fails, so staged and unstaged changes stand in for it.
-  SIG="$({ git -C "$ROOT" rev-parse HEAD
+  sig() { { git -C "$ROOT" rev-parse HEAD
     git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD 2>/dev/null ||
       { git -C "$ROOT" diff --no-ext-diff --no-textconv --cached; git -C "$ROOT" diff --no-ext-diff --no-textconv; }
     git -C "$ROOT" ls-files -z --others --exclude-standard | python3 -I -c 'import os, sys
@@ -28,7 +28,8 @@ for rel in sys.stdin.buffer.read().split(b"\0"):
     if rel and not rel.endswith(b"/"):
         try: st = os.stat(os.path.join(root, rel))
         except OSError: continue
-        sys.stdout.buffer.write(rel + b" %d %d\n" % (st.st_size, st.st_mtime_ns))' "$ROOT"; } 2>/dev/null | $SHA | cut -d' ' -f1)"
+        sys.stdout.buffer.write(rel + b" %d %d\n" % (st.st_size, st.st_mtime_ns))' "$ROOT"; } 2>/dev/null | $SHA | cut -d' ' -f1; }
+  SIG="$(sig)"
 fi
 bset() { python3 -I -c 'import json,sys
 sys.dont_write_bytecode=True; sys.path.insert(0, sys.argv[1])
@@ -50,7 +51,7 @@ elif [ -n "$ROOT" ] && harness_changed "$ROOT"; then
   bseen trust_noticed || { bset trust_noticed 1
     NOTICE="harness.yml changed since trusted; the hooks use the trusted copy. Run: agentic trust $ROOT"; }
 elif [ -n "$SIG" ] && { [ "$(evidence_mode "$ROOT" check)" = enforce ] || { [ -f "$HF" ] && grep -qE '^[[:space:]]*stop_check:[[:space:]]*true' "$HF"; }; }; then
-  if ! grep -qF "\"checked\": \"$SIG\"" "$BASE" 2>/dev/null; then
+  if ! grep -qE "\"checked(_after)?\": \"$SIG\"" "$BASE" 2>/dev/null; then
     QUICK="$(harness_cmd "$ROOT" quick)"; QT="$([ -n "$(trusted_harness "$ROOT")" ] && echo 1 || echo 0)"
     case "$QT:$QUICK" in
       ?:) ;;
@@ -59,7 +60,8 @@ elif [ -n "$SIG" ] && { [ "$(evidence_mode "$ROOT" check)" = enforce ] || { [ -f
           NOTICE="stop_check with no trusted copy needs a command with no shell operators; run agentic trust, or put it in a script"; } ;;
       *)
         QOUT="$(run_quick "$QUICK" 2>&1)"; QRC=$?
-        bset checked "$SIG"
+        # A check that changes the tree gives a new signature, which must not start the check again.
+        bset checked "$SIG"; bset checked_after "$(sig)"
         # The runner refused the command. Only the user can change it, so this is a notice and not a block.
         if [ "$QRC" = 2 ] && [[ "$QOUT" == *"Put the command in a script."* ]]; then
           QRC=0; QOUT=""

@@ -5,6 +5,12 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v5.2.0
+"Done" has a check outside a `/flow` task, at `check: enforce`:
+- The Stop check runs `check.quick` once for each changed tree, whatever `stop_check` says. A failed check blocks the stop, 3 times at most. A project with no `check.quick` gets no Stop check. A check that changes the tree runs once and blocks one time only.
+- A commit with no open task at stage `implementing` or later needs a passed check record for its tree. `check.quick` or `check.full` both count. Run `agentic check quick` alone, then commit again.
+- At `observe` nothing changes: `stop_check: true` still turns the Stop check on.
+
 ## v5.1.0
 The evidence gate opens for the common honest forms:
 - `/create-pr` writes the PR body to a file below `.docs/` and passes `--body-file`, so a body of many lines is one plain command.

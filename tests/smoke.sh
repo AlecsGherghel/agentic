@@ -3257,6 +3257,8 @@ printf 'm\n' >> "$CR/n.txt"
 ck "with no task a record for another tree denies the commit" 'crgit "git commit -m x" | grep -qF "No passed check.quick for this tree"'
 crrun full >/dev/null
 ck "with no task a passed check.full also allows the commit" '[ -z "$(crgit "git commit -m x")" ]'
+printf 'm\n' >> "$CR/n.txt"; echo 3 > "$SANDBOX/cr-exit"; crrun quick >/dev/null; echo 0 > "$SANDBOX/cr-exit"; crrun full >/dev/null
+ck "with no task a red check.quick and a passed check.full allow the commit" '[ -z "$(crgit "git commit -m x")" ]'
 printf 'm\n' >> "$CR/n.txt"; printf 'evidence:\n  check: enforce\ncheck:\n  full: sh full.sh\n' > "$CRT"
 ck "with no task and no check.quick the deny names check.full" 'crgit "git commit -m x" | grep -qF "Run agentic check full alone, from the repo root. Then commit again."'
 printf 'check:\n  quick: sh full.sh q\n  full: sh full.sh\n' > "$CRT"
@@ -3399,6 +3401,8 @@ crstop se1 false "$SE" >/dev/null
 ck "and it runs once for the tree"        '[ "$(seruns)" = 1 ]'
 printf 'x\n' > "$SE/d.txt"; crstop se1 true "$SE" >/dev/null
 ck "and not with stop_hook_active"        '[ "$(seruns)" = 1 ]'
+printf 'echo ran >> "%s"\necho g >> gen.txt\nexit 1\n' "$SANDBOX/se-runs" > "$SE/q.sh"; crstop se1 false "$SE" >/dev/null; crstop se1 false "$SE" >/dev/null
+ck "a check.quick that changes the tree runs once, not at each stop" '[ "$(seruns)" = 2 ]'
 area review-records
 echo "== review records"
 : "${NOW:=$(date -u +%Y-%m-%dT%H:%M:%SZ)}"

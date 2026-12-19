@@ -373,7 +373,7 @@ Bring each measure inside its limit. If you cannot, stop and report with ASK: th
           [ -n "$M" ] || { MISS=""; break; }
           MISS="${MISS:-$M}"
         done
-        [ -z "$MISS" ] || evidence_deny enforce "$MISS Then commit again. A commit with no open /flow task needs a passed check.quick or check.full."
+        [ -z "$MISS" ] || evidence_deny enforce "$MISS Then commit again. A commit with no open /flow task needs a passed check.quick or check.full. If the run says that it changed a file, ignore that file in git or fix the check."
       fi ;;
   esac
 fi
