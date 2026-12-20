@@ -61,7 +61,7 @@ elif [ -n "$SIG" ] && { [ "$(evidence_mode "$ROOT" check)" = enforce ] || { [ -f
       *)
         QOUT="$(run_quick "$QUICK" 2>&1)"; QRC=$?
         # A check that changes the tree gives a new signature, which must not start the check again.
-        bset checked "$SIG"; bset checked_after "$(sig)"
+        bset checked "$SIG"; AFTER="$(sig)"; [ "$AFTER" = "$SIG" ] || bset checked_after "$AFTER"
         # The runner refused the command. Only the user can change it, so this is a notice and not a block.
         if [ "$QRC" = 2 ] && [[ "$QOUT" == *"Put the command in a script."* ]]; then
           QRC=0; QOUT=""
