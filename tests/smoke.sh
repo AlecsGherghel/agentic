@@ -2739,7 +2739,7 @@ ck "a leading cd to the repo root passes" '[ "$(gdec "cd $GM && git push -u orig
 # A ; runs the push after a failed cd too, in the folder of the hook, so only && passes.
 ck "a cd elsewhere, a relative cd, a cd after the push, a later segment or a ; asks" '[ "$(gdec "cd /tmp && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd . && git push -u origin feat/g")" = ask ] && [ "$(gdec "git push -u origin feat/g && cd $GM")" = ask ] && [ "$(gdec "cd $GM && git push -u origin feat/g && echo x")" = ask ] && [ "$(gdec "cd $GM; git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM && cd $GM && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM/src && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM || git push -u origin feat/g")" = ask ]'
 GSEEN="$HOME/.agentic/sessions/gm.gate"; rm -f "$GSEEN" "$GSTUB/notices"; JN="$(jlines)"; out="$(GM_FIRST=1 gout "git push -u origin feat/g | cat")"
-ck "the first miss in mode task denies with the reason and the next step" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"\"permissionDecisionReason\":\"$NOTPLAIN"* && "$out" == *"Do not retry now: put the push or PR proposal and this reason in the report"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"ask\":\"Evidence gate: the command is not one plain push.*\"gate\":\"not-plain\"}$"'
+ck "the first miss in mode task denies with the reason and the next step" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"\"permissionDecisionReason\":\"${NOTPLAIN% This pushes*} Run that plain command alone, now. If the work needs this other form, such as a tag push, put the push or PR proposal and this reason in the report"* && "$out" != *"Do not retry"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"ask\":\"Evidence gate: the command is not one plain push.*\"gate\":\"not-plain\"}$"'
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
 ck "the first miss sends the desktop notice with the reason" 'grep -q "push waits for a yes. Evidence gate: the command is not one plain push" "$GSTUB/notices"'
 JN="$(jlines)"
@@ -2748,7 +2748,7 @@ ck "another action at the same HEAD denies once" '[ "$(GM_FIRST=1 gdec "gh pr cr
 eg src/b.py 'def b():\n    return 3\n'; git -C "$GM" update-ref refs/remotes/origin/feat/g main
 ck "a new HEAD denies again" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = deny ]'
 GM_SKIP=check gm_task committed "$GOALL"; out="$(GM_FIRST=1 gout "$(gcmd pr)")"
-ck "an item miss denies first too" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"Evidence gate miss — Check (1 of 6)"* ]] && tail -1 "$JL" | grep -q "\"gate\":\"miss-check\"}$"'
+ck "an item miss denies first too" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"Evidence gate miss — Check (1 of 6)"* && "$out" == *"Do not retry now: put the push or PR proposal and this reason in the report"* ]] && tail -1 "$JL" | grep -q "\"gate\":\"miss-check\"}$"'
 ck "a comment in mode task never denies" '[ "$(GM_FIRST=1 gdec "gh pr comment 1 --body x")" = ask ]'
 gm_cfg ask ask ask; gm_task committed "$GOALL"; rm -f "$GSEEN"
 ck "mode ask never denies" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd push)")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd pr)")" = ask ] && [ ! -e "$GSEEN" ]'
@@ -2862,6 +2862,7 @@ eg src/author.py 'x = 1\n' src/taxonomy.py 'y = 2\n'
 ck "a word matches a whole path part only" '[ "$(gdec "$(gcmd push)")" = allow ]'
 egrisk() { eg "$1" 'x\n'; egmiss Risk "$1 ($2, not declared)"; }
 ck "each risk area has a path that asks" 'egrisk src/auth_token.py auth && egrisk src/Billing/x.py money && egrisk db/migrate/1.rb data && egrisk a.sql data && egrisk .husky/pre-commit hooks && egrisk .github/workflows/ci.yml ci && egrisk infra/main.tf infra && egrisk Dockerfile.dev infra && egrisk CLAUDE.md agent && egrisk sub/package.json deps && egrisk yarn.lock deps'
+ck "a key file is in the risk area auth" 'egrisk certs/a.pem auth && egrisk id_rsa auth && egrisk deploy/id_ed25519.pub auth'
 GCFG='risk:\n  paths: [special/*, "*.proto"]\n' gm_cfg task task task
 ck "risk paths of the trusted copy add to the list" 'egrisk special/a.py project && egrisk api/a.proto project'
 GCFG='risk:\n  paths:\n    - special/*   # ours\n    - "*.proto"\n' gm_cfg task task task
@@ -2881,6 +2882,111 @@ python3 -c 'import json, sys; print(json.dumps({"agent_type": "reviewer", "model
   $'The older reply said:\n> x\nVerdict: Approve — blocking 0\n\n- 1. blocking · open · `a.py:1` — x\nVerdict: Request changes — blocking 1' \
   | python3 "$REPO_ROOT/hooks/_records.py" review "$GM" "$T" >/dev/null
 ck "a quoted Verdict: line does not hide the worse verdict" 'tail -1 "$(gm_recs)" | grep -q "\"verdict\": \"Request changes\", \"blocking\": 1"'
+node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1
+GM="$GM0"
+
+echo "== direct push"
+GM="$SANDBOX/direct"; git init -q -b main "$GM"; mkdir -p "$GM/.agentic" "$GM/.docs/g" "$GM/tests"
+printf 'def test_a():\n    assert 1 == 1\n    assert 1 != 2\n' > "$GM/tests/test_a.py"
+( cd "$GM" && printf '.docs\n.agentic\n' >> .git/info/exclude && git add -A && git -c user.email=t@t -c user.name=t commit -q -m init \
+  && git remote add origin "$SANDBOX/gates-remote.git" && git update-ref refs/remotes/origin/main main && git switch -q -c feat/g ) >/dev/null 2>&1
+GTASK="$GM/.docs/g/TASK.md"
+# The check record of HEAD and no task. dg starts again from main with one commit, dgc adds one.
+dg_ev() { GM_SKIP="go review ${1:-}" gm_ev; rm -f "$GTASK"; }
+dg() { eg "$@"; dg_ev; }
+dgc() { ( cd "$GM" && git add -A && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m more ) >/dev/null 2>&1; dg_ev; }
+dgmiss() { local out n; n="$(jlines)"; out="$(gout "${3:-$(gcmd push)}")"
+  [[ "$out" == *'"permissionDecision":"ask"'* && "$out" == *"$2"* ]] && [ "$(jlines)" -gt "$n" ] && tail -1 "$JL" | grep -q "\"gate\":\"$1\"}$"; }
+gm_cfg direct task task; dg src/b.py 'def b():\n    return 2\n'
+gm_task merged ''; dg_ev2="$(cat "$GTASK")"; rm -f "$GSTUB/notices"; GM_SKIP="go review" gm_ev
+ck "a direct push of a clean feature branch passes with no task" '[ "$(gdec "$(gcmd push)")" = allow ] && [ "$(gdec "cd $GM && git push -u origin feat/g")" = allow ] && [ "$(gdec "git push")" = allow ]'
+ck "a direct pass writes a gate record with its real items" 'grep -q "\"kind\": \"gate\", \"action\": \"push\".*\"branch\": \"feat/g\", \"remote\": \"origin\", \"items\": \"check tests risk\"" "$(gm_recs)"'
+ck "a direct pass writes no Log line" '[ "$(cat "$GTASK")" = "$dg_ev2" ] && [ "$(ls "$GM/.docs")" = g ]'
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
+ck "a direct pass sends the desktop notice" 'grep -q "push passed the evidence gate with no yes: origin feat/g" "$GSTUB/notices"'
+dg_ev
+for b in main develop staging production release/1.2; do
+  git -C "$GM" switch -q -C "$b"
+  ck "a direct push of the shared branch $b asks" 'dgmiss direct-branch "this is a shared branch" "git push -u origin $b"'
+done
+gm_cfg direct task task; gm_default gate
+ck "default gate opens no direct push of the default branch" 'git -C "$GM" switch -q main && dgmiss direct-branch "this is a shared branch" "git push origin main"'
+git -C "$GM" switch -q -C trunk; git -C "$GM" update-ref refs/remotes/origin/trunk trunk; git -C "$GM" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+ck "a direct push of the default branch that origin/HEAD names asks" 'dgmiss direct-branch "this is a shared branch" "git push origin trunk"'
+git -C "$GM" symbolic-ref --delete refs/remotes/origin/HEAD; git -C "$GM" update-ref -d refs/remotes/origin/trunk
+git -C "$GM" switch -q feat/g; git -C "$GM" branch -q -f main refs/remotes/origin/main
+gm_cfg direct task task; dg src/b.py 'def b():\n    return 2\n'
+for s in sized implementing reviewed; do
+  gm_task "$s" "$GOALL"
+  ck "an open task at stage $s keeps the branch on the task gate" 'dgmiss no-task "this session is not bound to an open task"'
+done
+gm_task implementing "$GOALL" "- $GNOW implementing (session other)\n"
+ck "an open task of another session keeps the branch on the task gate" 'dgmiss no-task "this session is not bound to an open task"'
+GM_SKIP=review gm_task committed "$GOALL"
+ck "under push: direct a committed task meets each item of the task gate" 'dgmiss miss-review "Evidence gate miss — Review (1 of 6), task g."'
+gm_go; ck "under push: direct the go record of a task names the push" '[ "$(gm_goval)" = "push pr" ]'
+gm_task committed "$GOALL"
+ck "under push: direct a clean task passes the task gate with its Log line" '[ "$(gdec "$(gcmd push)")" = allow ] && grep -q "gate — push passed, mode task: origin feat/g" "$GTASK"'
+gm_cfg direct direct ask; gm_task committed "$GOALL"
+ck "pr: direct is not a mode, so a PR asks" '[ "$(gdec "$(gcmd pr)")" = ask ] && [ "$(gdec "$(gcmd push)")" = allow ]'
+gm_cfg direct task task; dg_ev check
+ck "a direct push with no check record asks" 'dgmiss direct-check "Evidence gate miss — Check (1 of 3), direct push. Check: no passed record of the trusted check.full"'
+gm_rec "$(printf "$CK" 0 "$SHA" true | sed 's/"full"/"quick"/')"
+ck "a check.quick record does not open a direct push" 'dgmiss direct-check "Check: no passed record of the trusted check.full"'
+gm_rec "$(printf "$CK" 1 "$SHA" true)"
+ck "a red check.full record stops a direct push" 'dgmiss direct-check "Check: no passed record of the trusted check.full"'
+GSEEN="$HOME/.agentic/sessions/gm.gate"; rm -f "$GSEEN"
+ck "the first direct miss denies and the repeat asks" '[ "$(GM_FIRST=1 gdec "$(gcmd push)")" = deny ] && [ "$(GM_FIRST=1 gdec "$(gcmd push)")" = ask ]'
+dg_ev; : > "$GM/new.py"
+ck "a dirty tree stops a direct push" 'dgmiss direct-dirty-tree "the work tree is not the tree of HEAD"'
+rm -f "$GM/new.py"
+dg tests/test_a.py 'def test_a():\n    assert 1 == 1\n    assert 1\n'
+ck "a weakened assertion stops a direct push" 'dgmiss direct-tests "Tests: changed or removed assertion lines: tests/test_a.py: assert 1 != 2"'
+dg tests/test_a.py 'import pytest\n@pytest.mark.skip\ndef test_a():\n    assert 1 == 1\n    assert 1 != 2\n'
+ck "an added skip stops a direct push" 'dgmiss direct-tests "Tests: added skip lines in tests: tests/test_a.py:2"'
+dg hooks/x.sh 'echo x\n'
+ck "a risk file stops a direct push" 'dgmiss direct-risk "Risk: hooks/x.sh (hooks)."'
+rm -rf "$GM/hooks"; dgc
+ck "a risk file that a later commit removes still stops a direct push" '[ -z "$(git -C "$GM" diff --name-only main HEAD)" ] && dgmiss direct-risk "Risk: hooks/x.sh (hooks)."'
+dg certs/server.pem 'x\n' id_rsa.old 'x\n'
+ck "a key file stops a direct push" 'dgmiss direct-risk "Risk: certs/server.pem (auth), id_rsa.old (auth)."'
+GCFG='risk:\n  paths: [special/*]\n' gm_cfg direct task task; dg special/a.py 'x = 1\n'
+ck "a risk path of the trusted copy stops a direct push" 'dgmiss direct-risk "Risk: special/a.py (project)."'
+gm_cfg direct task task; dg src/b.py 'def b():\n    return 2\n'
+( cd "$GM" && git switch -q -c side main && echo 'z = 1' > z.py && git add z.py && git -c user.email=t@t -c user.name=t commit -q -m side && git switch -q feat/g \
+  && git -c user.email=t@t -c user.name=t merge -q --no-ff --no-commit side && mkdir hooks && echo x > hooks/m.sh && git add hooks && git -c user.email=t@t -c user.name=t commit -q -m merge ) >/dev/null 2>&1
+rm -rf "$GM/hooks"; dgc
+ck "a risk file that only a merge commit holds stops a direct push" '[ "$(git -C "$GM" rev-list --merges --count main..HEAD)" = 1 ] && dgmiss direct-risk "Risk: hooks/m.sh (hooks)."'
+dg hooks/x.sh 'echo x\n' tests/test_a.py 'def test_a():\n    assert 1 == 1\n'
+ck "a direct push names each item that missed" 'dgmiss direct-tests-risk "Evidence gate miss — Tests, Risk (2 of 3), direct push."'
+git -C "$GM" update-ref refs/remotes/origin/feat/g HEAD; echo 'c = 1' > "$GM/c.py"; dgc
+ck "a direct push judges only the commits that the remote branch lacks" '[ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" update-ref -d refs/remotes/origin/feat/g; dg src/b.py 'def b():\n    return 2\n'
+git -C "$GM" remote add fork "$SANDBOX/gates-remote.git"
+ck "a remote with no fetched ref stops a direct push" 'dgmiss direct-range "no known commit of the remote fork" "git push -u fork feat/g"'
+git -C "$GM" config remote.pushDefault fork
+ck "a plain git push is judged for the remote of remote.pushDefault" 'dgmiss direct-range "no known commit of the remote fork" "git push" && [ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" config --unset remote.pushDefault
+git -C "$GM" config push.followTags true
+ck "push.followTags stops a direct push" 'dgmiss direct-tags "push.followTags is set"'
+git -C "$GM" config push.followTags false
+ck "push.followTags false does not" '[ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" config --unset push.followTags; git -C "$GM" tag v1
+for c in "git push -u origin feat/g | cat" "git push origin v1" "git push --tags" "git push --force origin feat/g" "git push origin +feat/g" "git push origin --delete feat/g" "git push origin feat/g:other" "git push origin main" "git add -A && git push -u origin feat/g"; do
+  ck "a direct push is only the plain form: $c" 'dgmiss not-plain "the command is not one plain push" "$c"'
+done
+rm -f "$GSEEN"; out="$(GM_FIRST=1 gout "git push origin v1")"
+ck "a tag push is denied once and then asks" '[[ "$out" == *"\"permissionDecision\":\"deny\""* ]] && [ "$(GM_FIRST=1 gdec "git push origin v1")" = ask ]'
+ck "a direct push with a PR in one command asks" '[ "$(gdec "git push -u origin feat/g && gh pr create --fill")" = ask ]'
+printf '#!/bin/sh\nexit 3\n' > "$GSTUB/python3"; chmod +x "$GSTUB/python3"
+ck "a direct push that cannot be computed asks" '[ "$(gdec "$(gcmd push)")" = ask ]'
+rm -f "$GSTUB/python3"
+gm_cfg ask ask ask; sed -i.bak 's/^  push: ask$/  push: direct/' "$GM/.agentic/harness.yml"
+ck "push: direct in the live harness.yml only gives no pass" 'grep -qx "  push: direct" "$GM/.agentic/harness.yml" && out="$(gout "$(gcmd push)")" && [[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" != *"Evidence gate"* ]]'
+rm -f "$(trusted_of "$GM")"
+ck "push: direct with no trusted copy gives no pass" '[ "$(gdec "$(gcmd push)")" = ask ]'
+gm_cfg task task task
+ck "push: task with no task still asks for the task" 'dgmiss no-task "this session is not bound to an open task"'
 node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1
 GM="$GM0"
 
@@ -3724,8 +3830,13 @@ cfg shop-api level=2 >/dev/null
 ck "a level leaves default as it is" 'grep -qx "  default: gate" "$CFH" && grep -q "^  push: ask " "$CFH"'
 cfg shop-api default=ask >/dev/null
 ck "default=ask writes the value back" 'grep -qx "  default: ask" "$CFH"'
+out="$(cfg shop-api push=direct)"
+ck "push=direct writes the value and gives no trust" 'grep -qx "  push: direct   # mine" "$CFH" && [[ "$out" == *"  custom"*"push direct, pr ask"* ]] && [ "$(tail -1 <<<"$out")" = "agentic trust $CF" ]'
+cfg shop-api level=3 >/dev/null
+ck "a level never sets direct" 'grep -qx "  push: task   # mine" "$CFH"'
+cfg shop-api level=2 >/dev/null
 git -C "$CF" switch -q feat/c; cp "$CFH" "$SANDBOX/cf-before"
-for bad in level=5 level=4 level=0 push=off pr=off push=enforce check=task speed=fast level default=task default=off; do
+for bad in level=5 level=4 level=0 push=off pr=off pr=direct push=directly push=enforce check=task speed=fast level default=task default=off; do
   ck "config refuses $bad and writes nothing" '! cfg shop-api "$bad" level=1 >/dev/null && cmp -s "$CFH" "$SANDBOX/cf-before"'
 done
 ck "config refuses a project that is not registered" '! cfg no-such-project level=2 >/dev/null'

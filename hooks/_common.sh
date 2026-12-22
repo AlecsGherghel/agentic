@@ -210,11 +210,14 @@ gates_value() {
     | sed -E "s/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//"
 }
 
-# Any doubt prints ask.
+# Any doubt prints ask. direct prints task, so a /flow task keeps its gate and its go record names the push.
 gate_mode() {
   case "$2" in push|pr) ;; *) echo ask; return ;; esac
-  case "$(gates_value "$1" "$2")" in task) echo task ;; *) echo ask ;; esac
+  case "$2:$(gates_value "$1" "$2")" in *:task|push:direct) echo task ;; *) echo ask ;; esac
 }
+
+# Not the tag no-task of gate_ready: an open task of any stage or session keeps the branch on its own gate.
+push_direct() { [ "$(gates_value "$1" push)" = direct ] && [ -z "$(task_for_branch "$1")" ]; }
 
 # The tests before the items of the evidence gate, for ROOT ACTION BRANCH SESSION. Only the trusted
 # copy turns the gate on: a mode of task, and enforce for each evidence key. A failure

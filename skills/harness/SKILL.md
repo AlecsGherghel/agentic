@@ -33,8 +33,12 @@ in these words:
 - At level 3, one miss of the evidence gives the ask again. A merge and a message always ask.
 - Before level 3, tell the user each warning of that project from the table. A refused
   or absent `check.full` makes the level do nothing: each push still asks.
-- Offer a single key only when the user asks for a mix: `push=`, `pr=` (`ask|task`),
+- Offer a single key only when the user asks for a mix: `push=` (`ask|task|direct`), `pr=` (`ask|task`),
   `check=`, `review=`, `measures=` (`observe|enforce`).
+- `push=direct` is for a user who wants a push of a feature branch with no `/flow` task to need no
+  second yes. Say what it checks: the full check passed, no test is weaker, and no commit touches a risk file.
+  Say what it does not check: no reviewer reads the change, and its size has no limit. No level sets it.
+  Do not offer it for a project that deploys its feature branches.
 - `default=gate` lets a push of the default branch go through the evidence gate. With `ask`, that
   push always asks. A level does not change it. Offer it only for a repo that commits to the default branch.
 

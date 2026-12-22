@@ -174,7 +174,9 @@ push_remote() {
   local r
   set -f; set -- $1; set +f; shift 2
   case "${1:-}" in -u|--set-upstream) shift ;; esac
-  r="${1:-$(git -C "$ROOT" config "branch.$BRANCH.remote")}"; printf '%s' "${r:-origin}"
+  # The order of git push: with no remote in the command, these two win over branch.<name>.remote.
+  r="${1:-$(git -C "$ROOT" config "branch.$BRANCH.pushRemote" || git -C "$ROOT" config remote.pushDefault || git -C "$ROOT" config "branch.$BRANCH.remote")}"
+  printf '%s' "${r:-origin}"
 }
 
 push_ok() {
@@ -194,10 +196,21 @@ forge_action() {
   case "$1 ${2:-} ${3:-}" in "gh pr create"|"glab mr create") echo pr ;; esac
 }
 
+# The branch and config tests of a direct push, before its items. A failure leaves GATE_WHY and GATE_TAG.
+direct_ready() {
+  local def; def="$(default_branch "$ROOT")"
+  GATE_WHY="Evidence gate: no default branch is known (no origin/HEAD, main or master)."; GATE_TAG=direct-no-default
+  [ -n "$def" ] || return 1
+  GATE_WHY="Evidence gate: this is a shared branch, and a push of it with no open /flow task always needs a yes."; GATE_TAG=direct-branch
+  case "$BRANCH" in "$def"|main|master|develop|staging|production|release*) return 1 ;; esac
+  GATE_WHY="Evidence gate: push.followTags is set, so this push can send tags."; GATE_TAG=direct-tags
+  [ "$(git -C "$ROOT" config --type=bool push.followTags 2>/dev/null)" != true ]
+}
+
 # Each failure past mode ask leaves its reason in GATE_WHY and its tag in GATE_TAG, and gives the ask.
 # The tag of a miss holds only the item names: the text can hold a task key or a path.
 gate_passes() {
-  local out
+  local out prefix=""
   GATE_WHY=""; GATE_TAG=""
   [ -n "$ROOT" ] || return 1
   if [ -z "$HOOK_SESSION" ]; then
@@ -205,19 +218,28 @@ gate_passes() {
     GATE_WHY="Evidence gate: the hook input has no session id, so no task binding can be tested."; GATE_TAG=no-session
     return 1
   fi
-  gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
-  GATE_WHY="Evidence gate: guard-outbound could not compute the items."; GATE_TAG=items-error
-  out="$(python3 "$HOOK_DIR/_measures.py" gate "$ROOT" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$ROOT" full)" \
-    "$(trusted_harness "$ROOT")" "$1" "$([ "$1" = push ] && push_remote "$2")" 2>/dev/null)"
+  if [ "$1" = push ] && push_direct "$ROOT"; then
+    direct_ready || return 1
+    prefix="direct-"; GATE_MODE=direct; GATE_TASK=""; GATE_ITEMS="check tests risk"
+    set -- direct "$ROOT" "$(harness_cmd "$ROOT" full)" "$(trusted_harness "$ROOT")" "$(push_remote "$2")"
+  else
+    gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
+    GATE_ITEMS="check review measures tests scope risk"
+    set -- gate "$ROOT" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$ROOT" full)" \
+      "$(trusted_harness "$ROOT")" "$1" "$([ "$1" = push ] && push_remote "$2")"
+  fi
+  GATE_WHY="Evidence gate: guard-outbound could not compute the items."; GATE_TAG="${prefix}items-error"
+  out="$(python3 "$HOOK_DIR/_measures.py" "$@" 2>/dev/null)"
   case "$?" in
     0) [[ "$out" == "  "?* ]] || return 1 ;;
     1) [ -n "$out" ] || return 1
-       GATE_WHY="$out"; GATE_TAG=gate-other
+       GATE_WHY="$out"; GATE_TAG="${prefix}gate-other"
        case "$out" in
-         "Evidence gate miss"*) GATE_TAG="miss-$(printf '%s' "${out%% (*}" | sed 's/.*— //; s/, /-/g' | tr 'A-Z' 'a-z')" ;;
+         "Evidence gate miss"*) GATE_TAG="${prefix:-miss-}$(printf '%s' "${out%% (*}" | sed 's/.*— //; s/, /-/g' | tr 'A-Z' 'a-z')" ;;
          *"has no go record"*) GATE_TAG=no-go ;;
          *"does not name"*) GATE_TAG=go-action ;;
-         *"not the tree of HEAD"*) GATE_TAG=dirty-tree ;;
+         *"not the tree of HEAD"*) GATE_TAG="${prefix}dirty-tree" ;;
+         *"no known commit of the remote"*) GATE_TAG=direct-range ;;
          *"older than the task base"*) GATE_TAG=old-commits ;;
        esac
        return 1 ;;
@@ -229,13 +251,16 @@ gate_passes() {
 # A miss in mode task denies once for each action and HEAD in a session, so an unattended run reports
 # instead of waiting at a prompt. The repeat asks, so the user's yes has a path. Both lines keep the tag.
 gate_miss() {
-  local seen head
+  local seen head next why
   seen="$HOME/.agentic/sessions/$HOOK_SESSION.gate"; head="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"
   if [ -n "$HOOK_SESSION" ] && [ -n "$head" ] && ! grep -qxF "$1 $head" "$seen" 2>/dev/null \
     && mkdir -p "${seen%/*}" && printf '%s %s\n' "$1" "$head" >> "$seen"; then
     log_ask "$(jstr "${2:0:160}" 2>/dev/null)" ask "$3"
     notice "$1 waits for a yes. ${2:0:200}"
-    deny "$2 Do not retry now: put the push or PR proposal and this reason in the report, and run the same command again only after the user says yes, when it will ask." -
+    why="$2"; next="Do not retry now: put the push or PR proposal and this reason in the report, and run the same command again only after the user says yes, when it will ask."
+    # The first sentence names the plain command. The rest asks for a yes first, which the plain command does not need.
+    [ "$3" != not-plain ] || { why="${2%%. *}."; next="Run that plain command alone, now. If the work needs this other form, such as a tag push, put the push or PR proposal and this reason in the report, and run this form again only after the user says yes, when it will ask."; }
+    deny "$why $next" -
   fi
   ask "$2" "$3"
 }
@@ -319,7 +344,7 @@ done <<< "$GATED"
 
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 GHEAD="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"
-[ -z "$(tail -c1 "$GATE_TASK")" ] || printf '\n' >> "$GATE_TASK"
+[ -z "$GATE_TASK" ] || [ -z "$(tail -c1 "$GATE_TASK")" ] || printf '\n' >> "$GATE_TASK"
 while IFS=$'\t' read -r action mode line; do
   [ -n "$action" ] || continue
   WHAT="${line:0:80}"; REMOTE=""
@@ -329,8 +354,8 @@ while IFS=$'\t' read -r action mode line; do
     WHAT="$REMOTE $BRANCH ${OLD:+${OLD:0:7}..}${GHEAD:0:7}${OLD:+ ($(git -C "$ROOT" rev-list --count "$OLD..$GHEAD" 2>/dev/null) commits)}"
   fi
   WHAT+=", tree $(python3 "$HOOK_DIR/_records.py" tree "$ROOT" HEAD 2>/dev/null | cut -c1-7)"
-  printf -- '- %s gate — %s passed, mode %s: %s\n%s\n' "$NOW" "$action" "$mode" "$WHAT" "$GATE_VALUES" >> "$GATE_TASK"
-  python3 "$HOOK_DIR/_measures.py" passed "$ROOT" "$action" "$GHEAD" "$BRANCH" "$REMOTE" >/dev/null 2>&1
+  [ -z "$GATE_TASK" ] || printf -- '- %s gate — %s passed, mode %s: %s\n%s\n' "$NOW" "$action" "$mode" "$WHAT" "$GATE_VALUES" >> "$GATE_TASK"
+  python3 "$HOOK_DIR/_measures.py" passed "$ROOT" "$action" "$GHEAD" "$BRANCH" "$REMOTE" "$GATE_ITEMS" >/dev/null 2>&1
   notice "$action passed the evidence gate with no yes: $WHAT"
 done <<< "$PASSED"
-allow "Gate passed for task $(tfield key "$GATE_TASK"): $(printf '%s' "$PASSED" | cut -f1 | tr '\n' ' ')"
+allow "Gate passed for $([ -n "$GATE_TASK" ] && printf 'task %s' "$(tfield key "$GATE_TASK")" || printf 'a direct push'): $(printf '%s' "$PASSED" | cut -f1 | tr '\n' ' ')"

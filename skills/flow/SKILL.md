@@ -33,8 +33,8 @@ not `merged` or `abandoned`) has the current branch as `branch:`, offer to resum
   `scout`. A model that the Agent tool rejects → the default of the agent, plus an Open item.
 - Read the gate modes of `push` and `pr` from the `gates:` line of
   `bin/agentic doctor --projects`, else from `.agentic/harness.yml`. A mode is `ask` or `task`.
-  An absent mode is `ask`. The hooks read the trusted copy, so their decision wins. Only
-  Claude has the hooks. In other tools, every mode is `ask`.
+  For a `/flow` task, `push: direct` is the same as `task`. An absent mode is `ask`. The hooks read
+  the trusted copy, so their decision wins. Only Claude has the hooks. In other tools, every mode is `ask`.
 
 Some stages cannot apply. Put each one on the brief's `Skipped:` line, with the reason:
 - no `git remote`, or the work stays on the default branch → `sync pr ci comments merge`
@@ -280,8 +280,8 @@ whose stage is skipped.
    The hook passes a push or a PR only when the evidence gate holds for the tree of `HEAD`:
    a passed `check.full` record, a clean review record with no open should-fix and no
    declined finding, the measures, no changed assertion, the scope, and no risk area.
-   `bin/agentic gate` prints each item and changes nothing. If the hook denies or asks, do not retry.
-   Put the push or PR proposal and the reason in the report.
+   `bin/agentic gate` prints each item and changes nothing. If the hook denies or asks, do not retry,
+   unless the reason says to run the plain command alone. Put the push or PR proposal and the reason in the report.
 
 ## 7. The report and each yes
 

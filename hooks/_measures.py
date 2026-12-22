@@ -104,7 +104,8 @@ def misses(root, key):
 # What the brief must declare, from decision 2 of the phase 4 spec. A word of letters matches a whole
 # path part between / _ . -, a word that ends in / is a folder, and each other word is a glob on the file name.
 RISK = {
-    "auth": "auth oauth login password secret token credential permission acl jwt sso crypto",
+    "auth": "auth oauth login password secret token credential permission acl jwt sso crypto"
+            " *.pem *.key *.p12 *.pfx *.jks *.keystore id_rsa* id_dsa* id_ecdsa* id_ed25519*",
     "money": "payment billing invoice checkout price pricing refund charge payout tax vat ledger subscription",
     "data": "migrations/ db/migrate/ alembic/ *.sql schema.prisma",
     "hooks": "hooks/ .husky/ .githooks/ .pre-commit-config.yaml",
@@ -143,12 +144,66 @@ def removed_assertions(root, base, tree):
     return out
 
 
+DIRTY = "the work tree is not the tree of HEAD, so no record names what the push sends"
+
+
+# A new branch has no remote ref, so the default branch of the remote stands in.
+def remote_tip(root, remote):
+    branch = _defs.git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    remote = remote or _defs.git(root, "config", f"branch.{branch}.remote").stdout.strip() or "origin"
+    old = next(filter(None, (_defs.git(root, "rev-parse", "-q", "--verify", f"refs/remotes/{remote}/{b}^{{commit}}").stdout.strip()
+                             for b in (branch, "HEAD", "main", "master"))), "")
+    return remote, branch, old
+
+
+def check_item(root, head, cmd):
+    recs = [r for r in _records.read(root, "check")
+            if r.get("k") == "full" and r.get("tree") == head and cmd and r.get("cmd_sha") == _records.cmd_sha(cmd)]
+    ok = bool(recs) and recs[-1].get("exit") == 0 and recs[-1].get("trusted") is True
+    return ("Check", "" if ok else "no check.full in the trusted copy" if not cmd else
+            f"no passed record of the trusted check.full for tree {head[:7]}", f"check full {str(recs[-1].get('ts'))[11:16]}" if ok else "")
+
+
+def tests_item(root, base, head, skips):
+    gone = removed_assertions(root, base, head)
+    return "Tests", "; ".join(skips + ([f"changed or removed assertion lines: {some(gone)}"] if gone else [])), "tests ok"
+
+
+# Plumbing, because the log.* config of a user can hide a merge or a root commit from git log. -m lists the files
+# of a merge against each parent. The split at a newline keeps a path that holds one.
+def sent_files(root, old):
+    revs = _defs.git(root, "rev-list", "HEAD", f"^{old}")
+    revs.check_returncode()
+    out = []
+    for c in revs.stdout.split():
+        diff = _defs.git(root, "diff-tree", "-r", "-m", "--root", "--no-commit-id", "--name-only", "--no-renames", "-z", c)
+        diff.check_returncode()
+        out += filter(None, re.split(r"[\0\n]", diff.stdout))
+    return sorted(set(out))
+
+
+# A push with no /flow task: no go, so no scope, no measures and no review. The same shape as gate().
+def direct(root, cmd, trusted, remote):
+    head = _records.tree(root, "HEAD")
+    if not head or head != _records.tree(root):
+        return DIRTY, []
+    remote, _, old = remote_tip(root, remote)
+    base = _defs.git(root, "merge-base", old, "HEAD").stdout.strip() if old else ""
+    if not base:
+        return f"HEAD holds no known commit of the remote {remote}, so the commits that the push sends are unknown", []
+    skips = tests(root, base, head)[0]
+    risky = [f"{r} ({a})" for r in sent_files(root, old) for a in [risk_area(r, project_risk(trusted))] if a]
+    return "", [check_item(root, head, cmd),
+                tests_item(root, base, head, [f"added skip lines in tests: {some(skips)}"] if skips else []),
+                ("Risk", some(risky), "risk none")]
+
+
 # The push column of table 3.6. Each item is (name, miss, value): one miss gives the ask, and a
 # precondition that fails comes back alone, as text. Any doubt is a miss.
 def gate(root, key, cmd, trusted, action, remote=""):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
-        return "the work tree is not the tree of HEAD, so no record names what the push sends", []
+        return DIRTY, []
     # The newest go names the actions: the hook writes them from the trusted modes, so a level change after
     # the first go counts. The risk comes from TASK.md, so each area that one go declared stays.
     gos = [r for r in _records.read(root, "go") if r.get("key") == key]
@@ -160,24 +215,14 @@ def gate(root, key, cmd, trusted, action, remote=""):
         return f"the go of task {key} does not name {action}", []
     base, budget, scope = terms
     # A push sends each commit that the remote branch lacks, and a commit before the base has no record.
-    # A new branch has no remote ref, so the default branch of the remote stands in.
     # shortcut: a remote with no fetched ref at all passes, make it a miss when a project pushes to such a remote
     if action == "push":
-        branch = _defs.git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-        remote = remote or _defs.git(root, "config", f"branch.{branch}.remote").stdout.strip() or "origin"
-        old = next(filter(None, (_defs.git(root, "rev-parse", "-q", "--verify", f"refs/remotes/{remote}/{b}^{{commit}}").stdout.strip()
-                                 for b in (branch, "HEAD", "main", "master"))), "")
+        remote, branch, old = remote_tip(root, remote)
         n = _defs.git(root, "rev-list", "--count", base, f"^{old}").stdout.strip() if old else "0"
         if n != "0":
             return (f"the push sends {n or 'some'} commit(s) older than the task base {base[:7]}, which no record judged."
                     f" Show them to the user ({remote}/{branch}..{base[:7]}) and push them with an explicit yes first"), []
-    items = []
-
-    recs = [r for r in _records.read(root, "check")
-            if r.get("k") == "full" and r.get("tree") == head and cmd and r.get("cmd_sha") == _records.cmd_sha(cmd)]
-    ok = bool(recs) and recs[-1].get("exit") == 0 and recs[-1].get("trusted") is True
-    items.append(("Check", "" if ok else "no check.full in the trusted copy" if not cmd else
-                  f"no passed record of the trusted check.full for tree {head[:7]}", f"check full {str(recs[-1].get('ts'))[11:16]}" if ok else ""))
+    items = [check_item(root, head, cmd)]
 
     group = _records.review_group([r for r in _records.read(root, "review") if r.get("tree") == head])
     bad = _records.review_miss(root) and "no clean review record" or next(
@@ -204,9 +249,7 @@ def gate(root, key, cmd, trusted, action, remote=""):
                 + ([f"new shortcut: marker at {some(marks)}"] if marks else []) + ([f"ad-hoc docs {some(docs)}"] if docs else []))
     items.append(("Measures", "; ".join(measures), f"growth {_growth.weighted(m)}/{limit or 'off'}"))
 
-    gone = removed_assertions(root, base, head)
-    tests_miss = [f.split(": ", 1)[-1] for f in found if f.startswith("Measure skip")] + ([f"changed or removed assertion lines: {some(gone)}"] if gone else [])
-    items.append(("Tests", "; ".join(tests_miss), "tests ok"))
+    items.append(tests_item(root, base, head, [f.split(": ", 1)[-1] for f in found if f.startswith("Measure skip")]))
 
     changed = [r for r in listed(root, "diff", "--name-only", "--no-renames", base, head, "--") if not _records.left_out(r)]
     out = _records.outside(root, base, scope) if scope else []
@@ -226,29 +269,29 @@ def gate_text(key, pre, items):
     miss = [(n, d) for n, d, _ in items if d]
     if not miss:
         return "  " + " · ".join(v for _, _, v in items)
-    return (f"Evidence gate miss — {', '.join(n for n, _ in miss)} ({len(miss)} of 6), task {key}. "
+    return (f"Evidence gate miss — {', '.join(n for n, _ in miss)} ({len(miss)} of {len(items)}), {f'task {key}' if key else 'direct push'}. "
             + " ".join(f"{n}: {d}." for n, d in miss))
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) in (6, 7) and a[0] in ("gate", "items"):
+    if len(a) in (6, 7) and a[0] in ("gate", "items") or len(a) == 5 and a[0] == "direct":
         try:
-            pre, items = gate(*a[1:])
+            pre, items = direct(*a[1:]) if a[0] == "direct" else gate(*a[1:])
         except Exception:
             sys.exit(2)
         if a[0] == "items":
             print("\n".join([f"MISS  {pre}"] if pre else [f"{'MISS' if d else 'ok  '}  {n}: {d or v}" for n, d, v in items]))
         else:
-            print(gate_text(a[2], pre, items))
+            print(gate_text("" if a[0] == "direct" else a[2], pre, items))
         sys.exit(1 if pre or any(d for _, d, _ in items) else 0)
-    if len(a) == 6 and a[0] == "passed":
+    if len(a) == 7 and a[0] == "passed":
         _records.write(a[1], {"kind": "gate", "action": a[2], "tree": _records.tree(a[1], "HEAD"), "head": a[3], "branch": a[4],
-                              "remote": a[5], "items": "check review measures tests scope risk",
+                              "remote": a[5], "items": a[6],
                               "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         sys.exit(0)
     if len(a) != 2:
         sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action> [<remote>]"
-                 " | passed <root> <action> <head> <branch> <remote>")
+                 " | direct <root> <check.full> <trusted copy> <remote> | passed <root> <action> <head> <branch> <remote> <items>")
     for line in misses(*a):
         print(line)

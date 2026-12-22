@@ -240,6 +240,8 @@ agentic trust ~/work/shop-api       # you put the change in force
 - `pending` shows that `harness.yml` differs from the trusted copy.
 - A write changes only the `gates:` and `evidence:` keys. Each other line and comment stays.
 - A single key works too: `agentic config shop-api push=task review=enforce`.
+- `push=direct` lets a clean push of a feature branch go out with no `/flow` task. No level sets it.
+  See [Direct push](#direct-push).
 - `default=gate` lets a push of the default branch go through the evidence gate. The `main` column shows it.
   A level leaves it as it is.
 - The command prints the `agentic trust` line and never runs it. It writes no trusted copy and no settings file.
@@ -254,7 +256,7 @@ A `gates:` block in `harness.yml` sets a mode for each outbound action of a
 
 ```yaml
 gates:
-  push: task      # ask | task
+  push: task      # ask | task | direct
   pr: task
   default: ask    # ask | gate: a push of the default branch asks, or goes through the evidence gate
 ```
@@ -263,6 +265,7 @@ gates:
 |---|---|
 | `ask` | Asks. This is the default. |
 | `task` | The owner's go on the `/flow` brief covers this action of that task. At the go, a hook writes the `go` record with each action whose mode is `task` in the trusted copy. The newest `go` record of the task names the actions, so a later change of the mode counts at the next go. |
+| `direct` | For `push` only. A `/flow` task gets the same gate as with `task`. A branch with no open task uses [Direct push](#direct-push). |
 
 `task` passes a push or a PR only when the evidence gate holds. The first miss for an action
 and `HEAD` in a session denies, starts with the reason, and sends a desktop notice. The agent
@@ -290,6 +293,7 @@ Then six items hold for the tree of `HEAD`:
 | Risk | No changed file is in a risk area, and the go declares none. |
 
 The risk areas are `auth`, `money`, `data`, `hooks`, `ci`, `infra`, `agent` and `deps`.
+`auth` includes key files such as `*.pem` and `id_rsa*`.
 `risk:` with `paths: [<glob>, ...]` in the trusted copy adds paths.
 
 Each pass adds two lines to the task Log: the `gate —` line with the commit range and the
@@ -310,6 +314,28 @@ These rules are fixed:
 that the runner refuses because no trusted copy gives it a shell. It also flags a `>-` or `|`
 block scalar under `check:`, which reads as its marker. It also flags a gate command (`check.full`,
 else `check.quick`) that runs none of the linters that the repo configures, such as eslint, ruff or shellcheck.
+
+### Direct push
+
+With `push: direct`, you ask for a push of a feature branch one time, and the hook asks for no
+second yes. The push goes out when all of these are true:
+
+- The branch has no open `/flow` task. An open task at any stage uses the gate of that task only.
+- The branch is not shared. The shared branches are the default branch, `main`, `master`, `develop`,
+  `staging`, `production` and `release*`.
+- The command is `git push -u <remote> <branch>` for the present branch, run alone.
+- The work tree is the tree of `HEAD`, and the newest trusted `check.full` record of that tree passed.
+  A `check.quick` record does not count.
+- The push adds no skip to a test, and it changes or removes no assertion line.
+- No commit of the push touches a risk area, also when a later commit removes the file. The files of a merge count.
+- The remote has a fetched ref, so the hook knows which commits the push sends.
+- `push.followTags` is not on.
+
+The hook reads no line count, and no reviewer reads the change. Keep `ask` when your feature branches
+deploy. A miss gives the reason. The first miss for a `HEAD` in a session denies, and the next one asks.
+A pass writes a `gate` record and sends a desktop notice. The `gate` tag of a miss starts with `direct-`,
+such as `direct-check`, `direct-tests` or `direct-risk`.
+An older release reads `direct` as `ask`.
 
 ## Guardrails
 
