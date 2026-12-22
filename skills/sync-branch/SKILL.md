@@ -50,4 +50,5 @@ Run a plain push alone as `git push -u <remote> <branch>`, with no pipe and no r
 
 ## Notes
 - Never force-push here. The guard refuses a force-push to the default branch. Any push asks first.
+  One exception, in Claude only: with `push: direct`, a plain feature branch push that the user asked for needs no second yes.
 - Prefer rebase. If this project's history shows merge commits on feature branches, use merge instead. Say why.

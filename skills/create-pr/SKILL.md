@@ -110,9 +110,12 @@ Before a step that leaves this machine, show a preview and get explicit permissi
 
 **Always ask before a push, whatever the `push` value is.**
 
-The one exception is in Claude, in a `/flow` task on this branch. The project's gate mode for
-the action (`push` or `pr`) can be `task`. Then do not ask for that action. Run the
-command, and let the hook decide. If the hook denies or asks, stop. The action waits for the `/flow` end gate.
+There are two exceptions, in Claude only, from `gates:` in the project's `harness.yml`:
+- In a `/flow` task on this branch, the mode for the action (`push` or `pr`) can be `task`.
+- With `push: direct`, a feature branch push that the user asked for needs no second yes. The PR still asks.
+
+Then do not ask for that action. Run the command, and let the hook decide. If the hook denies or asks, stop,
+unless the reason says to run the plain command alone. The action waits for the `/flow` end gate, or for a yes.
 
 The preview shows:
 - the branch, the commits to push, and the target base branch.

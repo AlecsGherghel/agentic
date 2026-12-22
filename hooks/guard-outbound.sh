@@ -164,9 +164,10 @@ for s in segs:
 PY
 }
 
-# An implicit push can follow push.default=matching or upstream, or a configured refspec, to other branches.
+# push.default=matching or upstream, or a configured refspec, can send a push to other branches.
+# git maps the <branch> of `git push <remote> <branch>` through upstream and the refspecs too.
 implicit_push_ok() {
-  case "$(git -C "$ROOT" config push.default)" in ''|simple|current) ;; *) return 1 ;; esac
+  case "$(git -C "$ROOT" config push.default)" in ''|simple|current|nothing) ;; *) return 1 ;; esac
   ! git -C "$ROOT" config --get-regexp '^remote\..*\.(push|mirror)$' >/dev/null 2>&1
 }
 
@@ -202,7 +203,7 @@ direct_ready() {
   GATE_WHY="Evidence gate: no default branch is known (no origin/HEAD, main or master)."; GATE_TAG=direct-no-default
   [ -n "$def" ] || return 1
   GATE_WHY="Evidence gate: this is a shared branch, and a push of it with no open /flow task always needs a yes."; GATE_TAG=direct-branch
-  case "$BRANCH" in "$def"|main|master|develop|staging|production|release*) return 1 ;; esac
+  case "$BRANCH" in "$def"|main|master|develop|staging|prod|production|release*) return 1 ;; esac
   GATE_WHY="Evidence gate: push.followTags is set, so this push can send tags."; GATE_TAG=direct-tags
   [ "$(git -C "$ROOT" config --type=bool push.followTags 2>/dev/null)" != true ]
 }
@@ -210,7 +211,7 @@ direct_ready() {
 # Each failure past mode ask leaves its reason in GATE_WHY and its tag in GATE_TAG, and gives the ask.
 # The tag of a miss holds only the item names: the text can hold a task key or a path.
 gate_passes() {
-  local out prefix=""
+  local out prefix="" action="$1"
   GATE_WHY=""; GATE_TAG=""
   [ -n "$ROOT" ] || return 1
   if [ -z "$HOOK_SESSION" ]; then
@@ -228,6 +229,10 @@ gate_passes() {
     set -- gate "$ROOT" "$(tfield key "$GATE_TASK")" "$(harness_cmd "$ROOT" full)" \
       "$(trusted_harness "$ROOT")" "$1" "$([ "$1" = push ] && push_remote "$2")"
   fi
+  if [ "$action" = push ] && ! implicit_push_ok; then
+    GATE_WHY="Evidence gate: push.default or a remote.<name>.push or mirror setting can send this push to another branch."; GATE_TAG="${prefix}push-config"
+    return 1
+  fi
   GATE_WHY="Evidence gate: guard-outbound could not compute the items."; GATE_TAG="${prefix}items-error"
   out="$(python3 "$HOOK_DIR/_measures.py" "$@" 2>/dev/null)"
   case "$?" in
@@ -240,6 +245,7 @@ gate_passes() {
          *"does not name"*) GATE_TAG=go-action ;;
          *"not the tree of HEAD"*) GATE_TAG="${prefix}dirty-tree" ;;
          *"no known commit of the remote"*) GATE_TAG=direct-range ;;
+         *"no open task judges"*) GATE_TAG=direct-task ;;
          *"older than the task base"*) GATE_TAG=old-commits ;;
        esac
        return 1 ;;

@@ -322,7 +322,7 @@ second yes. The push goes out when all of these are true:
 
 - The branch has no open `/flow` task. An open task at any stage uses the gate of that task only.
 - The branch is not shared. The shared branches are the default branch, `main`, `master`, `develop`,
-  `staging`, `production` and `release*`.
+  `staging`, `prod`, `production` and `release*`.
 - The command is `git push -u <remote> <branch>` for the present branch, run alone.
 - The work tree is the tree of `HEAD`, and the newest trusted `check.full` record of that tree passed.
   A `check.quick` record does not count.
@@ -330,6 +330,8 @@ second yes. The push goes out when all of these are true:
 - No commit of the push touches a risk area, also when a later commit removes the file. The files of a merge count.
 - The remote has a fetched ref, so the hook knows which commits the push sends.
 - `push.followTags` is not on.
+- `push.default` is not `upstream` or `matching`, and no remote has a `push` refspec or `mirror`. The `task` gate needs this too.
+- The push sends no commit made since the go of a `/flow` task on this branch. This holds after you drop the task too.
 
 The hook reads no line count, and no reviewer reads the change. Keep `ask` when your feature branches
 deploy. A miss gives the reason. The first miss for a `HEAD` in a session denies, and the next one asks.

@@ -150,7 +150,9 @@ DIRTY = "the work tree is not the tree of HEAD, so no record names what the push
 # A new branch has no remote ref, so the default branch of the remote stands in.
 def remote_tip(root, remote):
     branch = _defs.git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    remote = remote or _defs.git(root, "config", f"branch.{branch}.remote").stdout.strip() or "origin"
+    # The order of push_remote in guard-outbound.sh.
+    remote = remote or next(filter(None, (_defs.git(root, "config", k).stdout.strip() for k in (
+        f"branch.{branch}.pushRemote", "remote.pushDefault", f"branch.{branch}.remote"))), "origin")
     old = next(filter(None, (_defs.git(root, "rev-parse", "-q", "--verify", f"refs/remotes/{remote}/{b}^{{commit}}").stdout.strip()
                              for b in (branch, "HEAD", "main", "master"))), "")
     return remote, branch, old
@@ -183,14 +185,20 @@ def sent_files(root, old):
 
 
 # A push with no /flow task: no go, so no scope, no measures and no review. The same shape as gate().
+# TASK.md is the agent's to edit, so a dropped task or a changed branch: line must not open this path for
+# the commits of the task. Only the go record tells.
+# shortcut: work after the task on the same branch asks too, upgrade when a record marks the end of a task
 def direct(root, cmd, trusted, remote):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
         return DIRTY, []
-    remote, _, old = remote_tip(root, remote)
+    remote, branch, old = remote_tip(root, remote)
     base = _defs.git(root, "merge-base", old, "HEAD").stdout.strip() if old else ""
     if not base:
         return f"HEAD holds no known commit of the remote {remote}, so the commits that the push sends are unknown", []
+    for r in _records.read(root, "go"):
+        if r.get("branch") == branch and _defs.git(root, "rev-list", "--count", "HEAD", f"^{r.get('base')}", f"^{old}").stdout.strip() != "0":
+            return f"the push sends commits made since the go of the /flow task {r.get('key')}, which no open task judges", []
     skips = tests(root, base, head)[0]
     risky = [f"{r} ({a})" for r in sent_files(root, old) for a in [risk_area(r, project_risk(trusted))] if a]
     return "", [check_item(root, head, cmd),

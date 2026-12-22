@@ -33,7 +33,7 @@ Prefer them over file layout and over a stale tracked file that contradicts them
 ## How to work
 - Plan before non-trivial edits; say what you will change and why, so the user can stop a wrong turn.
 - Start `/flow` only when the user types it or asks for it by name. Else work directly.
-  End direct work with the changed files and the words "no reviewer read them".
+  End direct work with the changed files. If no reviewer read the change, add "no reviewer read them".
 - Run the project's checks before calling anything done. Report failures with
   their real output — never imply a check ran when it did not.
 - Smallest change that solves the problem. No drive-by refactoring: a reviewer reads each changed line.

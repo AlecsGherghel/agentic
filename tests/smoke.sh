@@ -2575,7 +2575,11 @@ ck "xargs on a push asks" '[ "$(gdec "xargs -a f git push origin")" = ask ]'
 ck "a plain git push passes" '[ "$(gdec "git push")" = allow ]'
 git -C "$GM" config push.default upstream
 ck "push.default upstream makes a plain push ask" '[ "$(gdec "git push")" = ask ] && [ "$(gdec "git push origin")" = ask ]'
-git -C "$GM" config --unset push.default
+ck "push.default upstream makes a push that names the branch ask" 'out="$(gout "$(gcmd push)")"; [[ "$out" == *"\"permissionDecision\":\"ask\""*"can send this push to another branch"* ]] && [ "$(gdec "git push origin feat/g")" = ask ]'
+git -C "$GM" config --unset push.default; git -C "$GM" config remote.origin.push refs/heads/feat/g:refs/heads/main
+ck "a remote.origin.push refspec makes a push that names the branch ask" 'out="$(gout "$(gcmd push)")"; [[ "$out" == *"\"permissionDecision\":\"ask\""*"can send this push to another branch"* ]] && [ "$(gdec "git push origin feat/g")" = ask ]'
+git -C "$GM" config --unset remote.origin.push
+ck "with no push config the push that names the branch passes again" '[ "$(gdec "$(gcmd push)")" = allow ]'
 ck "a remote branch delete still asks in guard-git" '[ "$(gdec "git push origin --delete feat/x" Bash guard-git.sh)" = ask ]'
 ck "a force push to the default branch is still denied" '[ "$(gdec "git push -f origin main" Bash guard-git.sh)" = deny ]'
 ck "a passing push with an asking segment asks" '[ "$(gdec "git push -u origin feat/g && gh issue create -t x")" = ask ]'
@@ -2905,7 +2909,7 @@ ck "a direct pass writes no Log line" '[ "$(cat "$GTASK")" = "$dg_ev2" ] && [ "$
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
 ck "a direct pass sends the desktop notice" 'grep -q "push passed the evidence gate with no yes: origin feat/g" "$GSTUB/notices"'
 dg_ev
-for b in main develop staging production release/1.2; do
+for b in main develop staging prod production release/1.2; do
   git -C "$GM" switch -q -C "$b"
   ck "a direct push of the shared branch $b asks" 'dgmiss direct-branch "this is a shared branch" "git push -u origin $b"'
 done
@@ -2966,7 +2970,28 @@ git -C "$GM" remote add fork "$SANDBOX/gates-remote.git"
 ck "a remote with no fetched ref stops a direct push" 'dgmiss direct-range "no known commit of the remote fork" "git push -u fork feat/g"'
 git -C "$GM" config remote.pushDefault fork
 ck "a plain git push is judged for the remote of remote.pushDefault" 'dgmiss direct-range "no known commit of the remote fork" "git push" && [ "$(gdec "$(gcmd push)")" = allow ]'
-git -C "$GM" config --unset remote.pushDefault
+ck "with no remote given, the items follow the remote order of the hook" 'dgr() { python3 "$REPO_ROOT/hooks/_measures.py" direct "$GM" true "$(trusted_of "$GM")" ""; }; [[ "$(dgr)" == *"no known commit of the remote fork"* ]] && git -C "$GM" config branch.feat/g.pushRemote origin && [[ "$(dgr)" == "  check full"* ]]'
+git -C "$GM" config --unset branch.feat/g.pushRemote; git -C "$GM" config --unset remote.pushDefault
+git -C "$GM" config push.default upstream; git -C "$GM" branch -q -u origin/main
+ck "push.default upstream stops a direct push that names the branch" 'dgmiss direct-push-config "can send this push to another branch" && dgmiss direct-push-config "can send this push to another branch" "git push origin feat/g"'
+git -C "$GM" branch -q --unset-upstream; git -C "$GM" config push.default nothing
+ck "push.default nothing does not" '[ "$(gdec "$(gcmd push)")" = allow ]'
+git -C "$GM" config --unset push.default; git -C "$GM" config remote.origin.push refs/heads/feat/g:refs/heads/main
+ck "a remote.origin.push refspec stops a direct push that names the branch" 'dgmiss direct-push-config "can send this push to another branch"'
+git -C "$GM" config --unset remote.origin.push
+# The go record comes from the hook. Then the task gets one commit, a passed check and a review that is not clean.
+gm_go; ( cd "$GM" && echo 'd = 1' > d.py && git add d.py && git -c user.email=t@t -c user.name=t commit -q -m task ) >/dev/null 2>&1
+gm_rec "$(printf "$CK" 0 "$SHA" true)"
+gm_rec '{"kind":"review","tree":"@T","verdict":"Request changes","blocking":1,"should_fix":0,"declined":0,"agent":"reviewer","model":"sonnet","from":"","re":0}'
+sed 's/^stage: .*/stage: abandoned/' "$GTASK" > "$GM/.docs/t.tmp" && mv "$GM/.docs/t.tmp" "$GTASK"
+ck "a dropped task does not open a direct push of its commits" 'grep -qx "stage: abandoned" "$GTASK" && dgmiss direct-task "made since the go of the /flow task g, which no open task judges"'
+sed 's/^stage: .*/stage: committed/; s/^branch: .*/branch: feat\/other/' "$GTASK" > "$GM/.docs/t.tmp" && mv "$GM/.docs/t.tmp" "$GTASK"
+ck "a changed branch: line does not open a direct push of the task commits" 'grep -qx "branch: feat/other" "$GTASK" && dgmiss direct-task "made since the go of the /flow task g, which no open task judges"'
+sed 's/"branch": "feat\/g"/"branch": "feat\/other"/' "$(gm_recs)" > "$GM/.docs/t.tmp" && mv "$GM/.docs/t.tmp" "$(gm_recs)"
+ck "a go record of another branch stops no direct push" 'grep -q "\"kind\": \"go\".*\"branch\": \"feat/other\"" "$(gm_recs)" && [ "$(gdec "$(gcmd push)")" = allow ]'
+dg src/b.py 'def b():\n    return 2\n'; gm_go; gm_rec "$(printf "$CK" 0 "$SHA" true)"; rm -f "$GTASK"
+ck "a go with no commit after it stops no direct push" '[ "$(gdec "$(gcmd push)")" = allow ]'
+dg_ev
 git -C "$GM" config push.followTags true
 ck "push.followTags stops a direct push" 'dgmiss direct-tags "push.followTags is set"'
 git -C "$GM" config push.followTags false
