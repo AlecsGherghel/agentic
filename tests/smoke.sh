@@ -65,8 +65,8 @@ ck "agents linked in discovered dir"     '[ -L "$SANDBOX/.claude-work/agents/rev
 ck "permission baseline applied"         'grep -q "Bash(sudo:\*)" "$SANDBOX/.claude/settings.json"'
 basegit() { python3 -c 'import json, sys
 a = json.load(open(sys.argv[1])).get("permissions", {}).get("allow", [])
-sys.exit(not all(r in a for r in sys.argv[2:]))' "$1" 'Bash(git add:*)' 'Bash(git switch:*)' 'Bash(git fetch:*)' 'Bash(git merge-base:*)' 'Bash(git stash list:*)'; }
-ck "the five local git rules are in the baseline" 'basegit "$SANDBOX/.claude/settings.json"'
+sys.exit(not all(r in a for r in sys.argv[2:]))' "$1" 'Bash(git add:*)' 'Bash(git switch:*)' 'Bash(git fetch:*)' 'Bash(git pull --ff-only:*)' 'Bash(git merge-base:*)' 'Bash(git stash list:*)'; }
+ck "the six local git rules are in the baseline" 'basegit "$SANDBOX/.claude/settings.json"'
 basedeny() { python3 -c 'import json, sys
 d = json.load(open(sys.argv[1])).get("permissions", {}).get("deny", [])
 sys.exit(not all(d.count(r) == 1 for r in sys.argv[2:]))' "$1" 'Read(**/.env)' 'Read(**/.env.local)' 'Read(**/.env.*.local)' 'Read(~/.ssh/**)' 'Read(~/.aws/**)'; }
@@ -2269,6 +2269,30 @@ ck "git switch -f on a clean tree is silent" '[ "$(bgd guard-git.sh "git switch 
 printf 'y\n' >> "$BG/a.txt"
 ck "git switch -f, -qf, --force, --discard-changes, --discard or --di on a dirty tree is denied" '(for f in -f -qf --force --discard-changes --discard --di; do [ "$(bgd guard-git.sh "git switch $f x")" = deny ] || exit 1; done)'
 ck "a fetch that is not plain asks" '(for c in "git fetch --upload-pack=x origin" "git fetch --force" "git -C . fetch -f origin" "git fetch origin +main:main" "git fetch \"ext::sh -c x\"" "git fetch --upload=x origin" "git fetch --forc origin" "git fetch origin feat --refmap=+refs/heads/*:refs/heads/*" "git fetch ext::sh"; do [ "$(bgd guard-git.sh "$c")" = ask ] || exit 1; done)'
+git init -q --bare -b main "$SANDBOX/bgup.git"; git -C "$BG" remote add origin "$SANDBOX/bgup.git"
+ck "a fetch of one branch to a local branch or to its own tracking ref is silent in both guards" '(for c in "git fetch origin main:feat" "git fetch -q origin feat/a:feat/a" "git fetch --quiet origin main:x" "git fetch origin main:refs/remotes/origin/main" "git fetch origin +main:refs/remotes/origin/main" "git fetch -q origin +feat/a:refs/remotes/origin/feat/a"; do for h in guard-git.sh guard-outbound.sh; do [ "$(bgd $h "$c")" = none ] || { echo "$h: $c"; exit 1; }; done; done)'
+ck "a refspec fetch with a force, another target, option or source asks" '(for c in "git fetch origin +main:feat" "git fetch origin --force main:feat" "git fetch -f origin main:feat" "git fetch origin main:refs/heads/feat" "git fetch origin main:heads/feat" "git fetch origin main:remotes/origin/feat" "git fetch origin main:tags/v1" "git fetch origin main:refs/tags/v1" "git fetch origin main:HEAD" "git fetch origin main:refs/remotes/origin/other" "git fetch origin +main:refs/remotes/origin/other" "git fetch origin main:refs/remotes/up/main" "git fetch origin refs/heads/*:refs/remotes/origin/*" "git fetch origin main:" "git fetch origin :main" "git fetch origin a:a b:b" "git fetch --prune origin main:feat" "git fetch --upload-pack=x origin main:feat" "git fetch nosuch main:feat" "git fetch ../bgup.git main:feat" "git fetch https://h/r.git main:feat"; do [ "$(bgd guard-git.sh "$c")" = ask ] || { echo "$c"; exit 1; }; done)'
+ck "a refspec fetch behind git -C or git -c still asks" '[ "$(bgd guard-git.sh "git -C . fetch origin main:feat")" = ask ] && [ "$(bgd guard-git.sh "git -c a.b=c fetch origin main:feat")" = ask ]'
+ck "git pull --ff-only is silent in both guards" '(for c in "git pull --ff-only" "git pull --ff-only -q" "git pull --ff-only --quiet origin" "git pull --ff-only origin main" "git pull --ff-only -q origin feat/a"; do for h in guard-git.sh guard-outbound.sh; do [ "$(bgd $h "$c")" = none ] || { echo "$h: $c"; exit 1; }; done; done)'
+ck "each other git pull is denied and names git pull --ff-only" '(for c in "git pull" "git pull -q origin main" "git pull origin main" "git pull --no-rebase" "git pull --ff-only --no-ff" "git pull --ff-only origin main:feat" "git pull --ff-only origin a b" "git pull --ff-only https://h/r.git" "git pull --ff-only --upload-pack=x origin" "git -C . pull"; do out="$(bg guard-git.sh "$c")"; [[ "$out" == *"$DENYD"* && "$out" == *"git pull --ff-only"* ]] || { echo "$c"; exit 1; }; done)'
+ck "a pull with --rebase, --force or --autostash is denied and names /sync-branch" '(for c in "git pull --rebase" "git pull -r origin main" "git pull --rebase=merges" "git pull --force" "git pull --autostash" "git pull --ff-only --rebase" "git pull --ff-only --autostash origin main"; do out="$(bg guard-git.sh "$c")"; [[ "$out" == *"$DENYD"* && "$out" == *"/sync-branch"* ]] || { echo "$c"; exit 1; }; done)'
+ck "a pull deny wins over the fetch ask" '[ "$(bgd guard-git.sh "git fetch -f && git pull")" = deny ]'
+ck "a pull in a commit message is no pull" '[ "$(bgd guard-git.sh "git commit -m \"Refuse git pull\"")" = none ]'
+# The two silent forms above rest on what git itself does, so these rows run git.
+FU="$SANDBOX/ffup"; FC="$SANDBOX/ffclone"; git init -q -b main "$FU"
+fgit() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}" >/dev/null 2>&1; }
+fgit "$FU" commit --allow-empty -m one; git clone -q "$FU" "$FC" 2>/dev/null
+fgit "$FC" switch -c feat; fgit "$FC" commit --allow-empty -m local; fgit "$FC" branch behind origin/main; fgit "$FC" switch main
+fgit "$FU" commit --allow-empty -m two
+FL="$(git -C "$FC" rev-parse feat)"; FN="$(git -C "$FU" rev-parse main)"
+ck "git refuses a non-fast-forward X:Y to a local branch" '! fgit "$FC" fetch origin main:feat && [ "$(git -C "$FC" rev-parse feat)" = "$FL" ]'
+ck "git moves a local branch forward with X:Y" 'fgit "$FC" fetch origin main:behind && [ "$(git -C "$FC" rev-parse behind)" = "$FN" ]'
+fgit "$FC" fetch origin main:heads/short; fgit "$FC" fetch origin main:remotes/origin/short; fgit "$FC" fetch origin main:tags/short
+ck "git reads heads/, remotes/ and tags/ as paths under refs/" '(for r in heads/short remotes/origin/short tags/short; do [ "$(git -C "$FC" rev-parse -q --verify "refs/$r")" = "$FN" ] || exit 1; done)'
+fgit "$FC" config pull.rebase true; fgit "$FC" switch feat
+ck "git pull --ff-only with pull.rebase true does not rebase a diverged branch" '! fgit "$FC" pull --ff-only origin main && [ "$(git -C "$FC" rev-parse feat)" = "$FL" ]'
+fgit "$FC" switch main
+ck "git pull --ff-only with pull.rebase true moves a branch that is behind" 'fgit "$FC" pull --ff-only origin main && [ "$(git -C "$FC" rev-parse main)" = "$FN" ]'
 ck "git switch -C, -qC or --force-create asks" '(for f in -C -qC --force-create --force-c; do [ "$(bgd guard-git.sh "git switch $f feat")" = ask ] || exit 1; done)'
 ck "git switch -c is silent" '[ "$(bgd guard-git.sh "git switch -c feat")" = none ]'
 ck "a deny still wins over the fetch ask" '[ "$(bgd guard-git.sh "git fetch -f && git reset --hard")" = deny ]'
@@ -3345,7 +3369,12 @@ crh 'evidence:\n  check: enforce\ncheck:\n  full: sh full.sh\n'; cp "$CR/.agenti
 for s in cr1 cr2 cr3; do tstart "$s" "$CR" >/dev/null; done
 echo 3 > "$SANDBOX/cr-exit"; crrun full >/dev/null
 out="$(crstop cr1)"
-ck "a red record of this session blocks the stop" '[[ "$out" == *"\"decision\":\"block\""* && "$out" == *"full check failed for this tree (exit 3)"* && "$out" == *"Attempt 1 of 3"* ]]'
+ck "a red record of this session blocks the stop" '[[ "$out" == *"\"decision\":\"block\""* && "$out" == *"full check failed for this tree (exit 3)"* ]]'
+ck "with no task the block has no attempt count and permits a red report" '[[ "$out" != *"Attempt"* && "$out" == *"can be the finding of a debug session"* ]]'
+ck "with no task the second stop on the red tree passes" '[ -z "$(crstop cr1 true)" ] && [ -z "$(crstop cr1)" ]'
+printf 'x\n' > "$CR/red2.txt"; crrun full >/dev/null
+ck "with no task another red tree blocks once more" '[[ "$(crstop cr1)" == *"full check failed for this tree"* ]] && [ -z "$(crstop cr1 true)" ]'
+rm "$CR/red2.txt"; crrun full >/dev/null
 ck "a red record of another session does not block" '[[ "$(crstop cr2 true)" != *"check failed"* ]]'
 crtask "- $NOW resumed (session cr3)\n"
 ck "a red record blocks a session that is bound to the task" '[[ "$(crstop cr3 true)" == *"Attempt 1 of 3"* ]]'
@@ -3396,7 +3425,7 @@ ck "at observe stop_check false runs no Stop check" '[ -z "$(crstop se1 false "$
 seh 'evidence:\n  check: enforce\ncheck:\n  full: sh q.sh\n'; printf 'x\n' > "$SE/b.txt"
 ck "at enforce with no check.quick the stop runs no check" '[ -z "$(crstop se1 false "$SE")" ] && [ "$(seruns)" = 0 ]'
 seh 'stop_check: false\nevidence:\n  check: enforce\ncheck:\n  quick: sh q.sh\n'; printf 'x\n' > "$SE/c.txt"; out="$(crstop se1 false "$SE")"
-ck "at enforce the stop runs check.quick with stop_check false" '[ "$(seruns)" = 1 ] && [[ "$out" == *"quick check failed for this tree (exit 1)"* && "$out" == *"Attempt 1 of 3"* ]]'
+ck "at enforce the stop runs check.quick with stop_check false" '[ "$(seruns)" = 1 ] && [[ "$out" == *"quick check failed for this tree (exit 1)"* && "$out" == *"can be the finding of a debug session"* ]]'
 crstop se1 false "$SE" >/dev/null
 ck "and it runs once for the tree"        '[ "$(seruns)" = 1 ]'
 printf 'x\n' > "$SE/d.txt"; crstop se1 true "$SE" >/dev/null

@@ -29,10 +29,10 @@ calls `gh api`. Nothing grants a push. The build enforces both.
 ---
 
 ## flow
-The entry point for any request that changes a repo, from a one-line fix to a
-goal that needs several PRs. It composes the other skills by name and asks
-twice: once at the front, once at the end. The agent starts it on its own for
-a plain "fix X" request.
+Drives a change to a repo, from a one-line fix to a goal that needs several
+PRs. It composes the other skills by name and asks twice: once at the front,
+once at the end. It starts only when you type `/flow` or ask for it by name.
+The agent does a plain "fix X" request directly, with no brief and no reviewer.
 
 - **Tiers**, chosen in the brief: **quick** (one concern, no design choice,
   under about 5 files and 150 lines, no new dependency; no plan docs),

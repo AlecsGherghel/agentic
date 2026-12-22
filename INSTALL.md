@@ -58,7 +58,8 @@ That's it — open Claude/Codex/Gemini and the skills appear as `/create-pr`,
 
 3b. Merges a managed block into each Claude `settings.json`: the guardrail
    hooks; a small permission baseline (read-only `git`/`gh`, `git add`,
-   `switch`, `fetch`, `merge-base` and `stash list` allowed, `sudo` denied).
+   `switch`, `fetch`, `pull --ff-only`, `merge-base` and `stash list` allowed,
+   `sudo` denied).
    `guard-git` still refuses or asks about their risky forms. It sets
    `attribution` to empty strings, so no co-author trailer is added to commits
    or PR bodies. It also sets `outputStyle` to `ste`. Uninstall puts back the

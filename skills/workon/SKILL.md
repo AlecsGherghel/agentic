@@ -1,6 +1,6 @@
 ---
 name: workon
-description: Plan a change without making it. Scope a ticket (GitHub issue, Jira, or Linear), an epic split into steps, or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track handover docs (track names from flow.tracks or the codebase) for /flow or /implement to execute. Builds on an existing plan document such as PLAN.md instead of re-asking what it already decides. Use when the user runs "/workon <ticket>" or "/workon <description>", or asks only to plan, scope or write handovers for a ticket, epic, or feature. A request to make a change goes to /flow, which runs this skill when the task needs a plan.
+description: Plan a change without making it. Scope a ticket (GitHub issue, Jira, or Linear), an epic split into steps, or a free-text feature/task description, ask clarifying questions, and write a local implementation plan plus per-track handover docs (track names from flow.tracks or the codebase) for /flow or /implement to execute. Builds on an existing plan document such as PLAN.md instead of re-asking what it already decides. Use when the user runs "/workon <ticket>" or "/workon <description>", or asks only to plan, scope or write handovers for a ticket, epic, or feature.
 argument-hint: "<ISSUE_KEY_OR_URL | \"feature description\">"
 allowed-tools: Bash(gh issue view:*), Bash(gh repo view:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git log:*), Bash(git branch:*), Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch, Agent
 ---

@@ -6,11 +6,12 @@ One repo holds how your AI coding agents work: the skills they run, the rules
 they follow and the hooks that stop them. `./install.sh` links it into
 **Claude Code**, **Codex CLI** and, opt-in, **Gemini CLI**.
 
-The main loop is `/flow`. You describe a change. The agent prints a brief and
-waits for one yes. Then it writes, checks, reviews and commits with no more
-questions. It stops at a report. A push or a PR waits for your second yes,
-unless you set a [gate mode](#gate-modes) that covers it. A comment and a merge
-always wait.
+The main loop is `/flow`. It starts only when you type it or ask for it by name.
+Other work is direct: no brief and no reviewer. In `/flow`, you describe a
+change. The agent prints a brief and waits for one yes. Then it writes, checks,
+reviews and commits with no more questions. It stops at a report. A push or a PR
+waits for your second yes, unless you set a [gate mode](#gate-modes) that covers
+it. A comment and a merge always wait.
 
 In Claude Code, hooks hold those rules in every permission mode. The agent
 cannot skip a step because it forgot the prompt. Nothing that the harness
@@ -319,14 +320,14 @@ off for a machine with `AGENTIC_HOOKS`, or for a repo with `hooks.disable` in
 | Hook | Runs on | What it does |
 |---|---|---|
 | `guard-outbound` | before Bash, MCP | Asks before a push, a writing `gh`/`glab` call, data sent to a non-local host, `scp`, `sftp` or `rsync` to another machine, `nc` to a host, a package publish, a `docker push`, or a non-read MCP tool. `ssh` alone passes. A push or a PR passes when its gate mode allows it and the evidence gate holds. |
-| `guard-git` | before Bash | Refuses destructive git, a checkout or restore of a named path with uncommitted changes (`--ours` and `--theirs` pass during a merge or rebase), `git stash drop` and `git stash clear`, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, and under `/flow` a commit before the check command passed and the `reviewer` agent ran, or while REVIEW.md holds an open Blocking finding. With `evidence.check: enforce`, also a commit of a tree with no passed check record. With `evidence.review: enforce`, a commit needs a clean review record for the tree, with no open Blocking or should-fix finding and no declined Blocking finding, written by a hook from the reply of the `reviewer` agent, and REVIEW.md is not read. With `evidence.measures: enforce`, also a commit with a clean-code measure over its limit, counted from the task base. Asks before a command that names `~/.agentic/records`, a `git config` of `core.hooksPath`, a one-shot `git -c alias.`, and a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. |
+| `guard-git` | before Bash | Refuses destructive git, a checkout or restore of a named path with uncommitted changes (`--ours` and `--theirs` pass during a merge or rebase), `git stash drop` and `git stash clear`, `commit --no-verify`/`-n`, `core.hooksPath` set through `-c`, `--config-env` or `GIT_CONFIG_*`, commit messages with trailers or over one 72-column line, each `git pull` other than `git pull --ff-only [-q] [<remote> [<branch>]]`, and under `/flow` a commit before the check command passed and the `reviewer` agent ran, or while REVIEW.md holds an open Blocking finding. With `evidence.check: enforce`, also a commit of a tree with no passed check record. With `evidence.review: enforce`, a commit needs a clean review record for the tree, with no open Blocking or should-fix finding and no declined Blocking finding, written by a hook from the reply of the `reviewer` agent, and REVIEW.md is not read. With `evidence.measures: enforce`, also a commit with a clean-code measure over its limit, counted from the task base. Asks before a command that names `~/.agentic/records`, a `git config` of `core.hooksPath`, a one-shot `git -c alias.`, and a `git fetch` that is not plain, because such a fetch can run a command or overwrite a local branch. Two refspec forms pass, with `-q` as the one option and a configured remote: `<remote> X:Y` to a plain local branch name, where git refuses a non-fast-forward, and `<remote> [+]X:refs/remotes/<remote>/X`. |
 | `guard-ask` | before a question | Refuses questions in the middle of a `/flow` run. |
 | `protect-files` | before Edit, Write | Refuses edits to `.env*` (not the examples), lockfiles, `.git/` except `info/exclude`, Claude `settings*.json` files, existing linter and formatter configs, every file below `~/.agentic` (the record store, the trusted copies, the release folder), and the repo's `protected` globs. Shell writes bypass it. |
 | `format-on-edit` | after Edit, Write | Runs the repo's formatter when it is installed. |
 | `watch-deps` | after Edit, Write | A new manifest dependency must be justified, once each. Never blocks. |
 | `skill-run` | after Skill, Agent, Bash, their failures, a file edit, compaction, the start and the stop of a `reviewer` agent | Appends `ran /<skill>`, `spawned <type>`, `compacted`, `<stage> (session <id>)` after an edit that changes the `stage:` of a `TASK.md`, `resumed (session <id>)` at the first edit of it by another session, and, on a passing foreground, unpiped run of the repo's check command, `ran check.full\|quick` to the open task's Log, also for an `agentic check` call; notes once a session that a bare run writes no check record; `ended-red` after 3 identical failing check runs. At the start and the stop of a `reviewer` agent, writes the `review` record of the tree and one Log line. At the stage `implementing`, writes the `go` record with the terms of the brief and each action whose trusted mode is `task` to `~/.agentic/records/`. Warns once at 5 identical Bash runs in a row, and logs every skill run to `~/.agentic/skill-runs.jsonl`. Every guard ask goes to the same file. |
 | `session-context` | session start, cwd change | Injects branch, uncommitted work, recent commits, the last handoff, open tasks and handovers, and the codebase map; after a compaction, the task's stage and last Log lines. |
-| `on-stop` | turn end | Blocks the turn end for a bad task stage. Once a session, it says that `harness.yml` changed since the trust. Blocks up to 3 times for each tree, also with `stop_hook_active`, while the newest check record of that tree is red; then it writes `stop — red check (3 attempts)` to the Log. `stop_check`, or `check: enforce` with a `check.quick`, writes such a record. |
+| `on-stop` | turn end | Blocks the turn end for a bad task stage. Once a session, it says that `harness.yml` changed since the trust. While the newest check record of the tree is red, it blocks, also with `stop_hook_active`. A session with a `/flow` task gets up to 3 blocks for each tree; then the hook writes `stop — red check (3 attempts)` to the Log. A session with no task gets one block for each red tree, because a red result can be the finding of a debug session. `stop_check`, or `check: enforce` with a `check.quick`, writes such a record. |
 | `ask-status` | turn end, prompt submit | Under Rex (`REX_BLOCK` set), shows the `ASK:` line of the final message as a Rex question record, and clears it on the next prompt. |
 | `permission-mode` | prompt submit | Adds the line `Permission mode: <mode>` to the context, so the `/flow` brief can show the mode. |
 
@@ -441,6 +442,6 @@ A rollback does not do these steps for you:
 
 | Tool | Skills and agents | Conventions | Hooks |
 |---|---|---|---|
-| Claude Code | Linked into every config dir. | Imported from each `CLAUDE.md`. | Merged into each `settings.json` with a permission baseline and empty attribution. The baseline allows reads and `git add`, `switch`, `fetch`, `merge-base` and `stash list`. It denies a read of `.env`, `.env.local`, `.env.*.local`, `~/.ssh` and `~/.aws`. Other keys stay. |
+| Claude Code | Linked into every config dir. | Imported from each `CLAUDE.md`. | Merged into each `settings.json` with a permission baseline and empty attribution. The baseline allows reads and `git add`, `switch`, `fetch`, `pull --ff-only`, `merge-base` and `stash list`. It denies a read of `.env`, `.env.local`, `.env.*.local`, `~/.ssh` and `~/.aws`. Other keys stay. |
 | Codex CLI | Skills linked into `~/.codex/skills/`. | Linked as `~/.codex/AGENTS.md`. | None. |
 | Gemini CLI, opt-in | Generated commands linked into `~/.gemini/commands/`. | Imported into `~/.gemini/GEMINI.md`. | None. |

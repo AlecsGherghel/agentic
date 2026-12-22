@@ -103,8 +103,14 @@ seg '^git stash clear( |$)' \
 seg '^git stash drop( |$)' \
   && deny "That deletes a stash for good. The owner drops a stash." stash-drop
 
+WORD='[A-Za-z0-9][A-Za-z0-9._/-]*'
 while IFS= read -r line; do
   case "$line" in
+    "git pull"|"git pull "*)
+      has "$line" "^git pull --ff-only( (-q|--quiet))?( $WORD( $WORD)?)?\$" && continue
+      has "$line" ' (--rebase|-r|--force|-f|--autostash)( |=|$)' \
+        && deny "This pull can rewrite local commits or leave a stash conflict. Run /sync-branch to rebase. To move the branch forward only, run git pull --ff-only with no other option." pull
+      deny "This pull can make a merge, or a rebase from the git config. Run git pull --ff-only [-q] [<remote> [<branch>]], with no other option and no redirect." pull ;;
     "git clean "*)
       has "$line" "$FORCE" && ! has "$line" ' (--dry-run|-[a-zA-Z]*n[a-zA-Z]*)( |$)' \
         && deny "That deletes untracked files for good. List them with the dry-run flag first, then remove only what you mean to." clean ;;
@@ -397,10 +403,23 @@ plain_fetch() {
   set -f; set -- ${1#git fetch}; set +f
   for w in "$@"; do [[ $w =~ $PLAINFETCH ]] || return 1; done
 }
+# Git refuses a non-fast-forward X:Y with no +, but it reads heads/, tags/ and remotes/ as paths under refs/.
+# The segments drop -C and -c, so a git with an option before the command keeps the ask.
+branch_name() { has "$1" "^$WORD\$" && ! has "$1" '^(HEAD$|(refs|heads|tags|remotes)/)'; }
+safe_refspec() {
+  local src dst
+  set -f; set -- ${1#git fetch}; set +f
+  case "${1:-}" in -q|--quiet) shift ;; esac
+  [ $# = 2 ] && [[ $2 == *:* ]] && ! mentions "$CMD" '(^|[^A-Za-z])git +-' || return 1
+  grep -qxF -- "$1" <<<"$(git -C "$HOOK_CWD" remote 2>/dev/null)" || return 1
+  src="${2%%:*}"; dst="${2#*:}"
+  if [[ $dst == refs/* ]]; then src="${src#+}"; branch_name "$src" && [ "$dst" = "refs/remotes/$1/$src" ]
+  else has "$src" "^$WORD\$" && branch_name "$dst"; fi
+}
 while IFS= read -r line; do
   case "$line" in
     "git fetch"|"git fetch "*)
-      plain_fetch "$line" || ask "This fetch is not a plain fetch. It can run a command or overwrite a local branch. Confirm it first." ;;
+      plain_fetch "$line" || safe_refspec "$line" || ask "This fetch is not a plain fetch. It can run a command or overwrite a local branch. Confirm it first." ;;
   esac
 done <<< "$SEGS"
 

@@ -1,6 +1,6 @@
 ---
 name: flow
-description: Entry point for any request that changes files in a repo (code, config, docs or tests), from a one-line fix to a multi-PR goal. Prints a short brief and waits for one yes, does the work (plan, implement, check, review, commit, sync, PR) with no further question, and ends with a report and the exact push or PR proposal. Use whenever the user asks to fix, change, add, remove, rename, refactor or configure something, or runs /flow; with no argument it resumes this branch's task. Not for questions, explanations or reviews that change nothing.
+description: Drive a change to files in a repo (code, config, docs or tests), from a one-line fix to a multi-PR goal. Use only when the user types /flow or asks for it by name. Prints a short brief and waits for one yes, does the work (plan, implement, check, review, commit, sync, PR) with no further question, and ends with a report and the exact push or PR proposal. With no argument it resumes this branch's task.
 argument-hint: "[ticket | \"description\"] (none resumes this branch's task)"
 allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git remote:*), Bash(git merge-base:*), Bash(git switch:*), Bash(git fetch:*), Bash(git add:*), Bash(gh pr view:*), Bash(gh pr checks:*), Bash(which:*), Bash(date:*), Bash(bin/agentic debt:*), Bash(agentic debt:*), Read, Write, Edit, Grep, Glob, Agent
 ---
@@ -329,8 +329,8 @@ A push, a merge and a message each need a yes, because other people see them:
   Post comments with `gh pr comment <n> --body <text>`, after the push.
 - More work on this task is the yes for that delta. Set `stage: implementing`. Do section 6
   again for the delta, as the quick tier does. Then write this report again.
-- A question → answer it and wait. Unrelated work → its own `/flow` run. A plain no → nothing
-  outbound. A drop → `stage: abandoned`.
+- A question → answer it and wait. Unrelated work → do it directly, or in its own
+  `/flow` run when the user asks for `/flow` by name. A plain no → nothing outbound. A drop → `stage: abandoned`.
 
 After a yes, a no or a drop, and after each re-entry, run `/handoff`. Then `SESSION.md` points
 at `REPORT.md`.

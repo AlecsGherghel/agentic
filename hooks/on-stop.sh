@@ -74,12 +74,20 @@ fi
 
 # A red record for this tree blocks 3 times, also when stop_hook_active is true: the stop directly
 # after a block would pass otherwise. Claude Code ends a block chain after 8 in a row.
+# With no bound task it blocks once, because a debug session can end on a red tree on purpose.
 BOUND="$([ -n "$ROOT" ] && task_for_session "$ROOT" "$HOOK_SESSION")"
 RED="$([ -n "$ROOT" ] && python3 "$HOOK_DIR/_records.py" red "$ROOT" "$HOOK_SESSION" "$([ -n "$BOUND" ] && echo 1 || echo 0)" 2>/dev/null)" || [ -z "$ROOT" ] || fault "the red check record was not read"
 if [ -n "$RED" ]; then
   read -r RT RK RX <<<"$RED"
   RN="$(sed -n "s/.*\"red_blocks\": \"$RT \([0-9]*\)\".*/\1/p" "$BASE" | head -1)"; RN="${RN:-0}"
-  if [ "$RN" -lt 3 ]; then
+  if [ -z "$BOUND" ]; then
+    [ "$RN" -gt 0 ] || { bset red_blocks "$RT 1"
+      block "The project's $RK check failed for this tree (exit $RX).${QOUT:+
+
+$QOUT}
+
+If this change must be green, fix the failure. Then run agentic check $RK alone, from the repo root. A red result can be the finding of a debug session. Then stop, and report the red result."; }
+  elif [ "$RN" -lt 3 ]; then
     bset red_blocks "$RT $((RN + 1))"
     block "The project's $RK check failed for this tree (exit $RX), so this work is not done yet. Attempt $((RN + 1)) of 3.${QOUT:+
 
@@ -88,11 +96,8 @@ $QOUT}
 Fix the failure. Then run agentic check $RK alone, from the repo root."
   elif [ "$RN" -eq 3 ]; then
     bset red_blocks "$RT 4"
-    RTASK="${BOUND:-$(task_for_branch "$ROOT")}"
-    if [ -n "$RTASK" ]; then
-      [ -z "$(tail -c 1 "$RTASK")" ] || echo >> "$RTASK"
-      printf -- '- %s stop — red check (3 attempts)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$RTASK"
-    fi
+    [ -z "$(tail -c 1 "$BOUND")" ] || echo >> "$BOUND"
+    printf -- '- %s stop — red check (3 attempts)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$BOUND"
   fi
 elif [ "$QRC" -ne 0 ]; then
   block "The project's quick check failed, so this work is not done yet:
