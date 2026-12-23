@@ -836,6 +836,8 @@ lone() { local g out rc; for g in guard-git guard-outbound protect-files; do
 ck "a guard with no _common.sh blocks and names the repair" 'lone'
 printf 'if [ 1\n' > "$LG/_common.sh"
 ck "a guard with a broken _common.sh blocks too" 'lone'
+: > "$LG/_common.sh"
+ck "a guard with an empty _common.sh blocks too" 'lone'
 H6="$SANDBOX/home6"; mkdir -p "$H6"
 python3 - "$H6/s.json" "$REPO_ROOT" <<'PYEOF'
 import json, sys
@@ -3193,6 +3195,9 @@ ck "rollback leaves the copy alone"       '[ "$(git -C "$SRC" rev-parse HEAD)" =
 ck "rollback runs install, names update" 'grep -q "rolled back v0.2.0 -> v0.1.0" "$SANDBOX/rb.log" && in_rel "$SANDBOX/.claude-work/skills/review" && hooks_in_rel && grep -q "agentic update" "$SANDBOX/rb.log"'
 bash "$A" rollback v0.2.0 > "$SANDBOX/rb2.log" 2>&1
 ck "rollback to a named version"          '[ "$(bash "$A" version)" = v0.2.0 ] && [ "$(marker .claude)" = v2 ]'
+rm "$REL/hooks/_common.sh"; bash "$A" rollback >/dev/null 2>&1
+ck "rollback puts back a deleted _common.sh" '[ -s "$REL/hooks/_common.sh" ] && [ "$(bash "$A" version)" = v0.1.0 ]'
+bash "$A" rollback v0.2.0 >/dev/null 2>&1
 bash "$A" rollback >/dev/null 2>&1
 bash "$A" rollback > "$SANDBOX/rb3.log" 2>&1; rc=$?
 ck "rollback with no earlier version fails" '[ "$rc" != 0 ] && [ "$(bash "$A" version)" = v0.1.0 ]'
@@ -3709,6 +3714,8 @@ OCT="$(python3 "$REPO_ROOT/hooks/_records.py" tree "$RV" "$OC")"; printf 'q\n' >
 rvreply "re-review of round 4 at commit $OC" "Approve — blocking 0" '- 1. blocking · open · `a.js:1` — x\n'
 rvev SubagentStart h7; rvhb h7 "" $'Scope: branch diff vs main\nVerdict: Request changes'
 ck "a hand-back Scope moves no record when the last message has the verdict" '[ "$(rvlast tree)" = "$RT3" ] && [ "$(rvlast re)" = 0 ] && [ "$(rvlast verdict)" = "Request changes" ] && [ "$(rvlast blocking)" = 1 ]'
+rvreply "branch diff vs main at commit $OC" "Approve — blocking 0"; rvev SubagentStart h8; rvhb h8 "" "Verdict: Approve"
+ck "a hand-back Scope holds when the last message has only a verdict" '[ "$OCT" != "$RT3" ] && [ "$(rvlast tree)" = "$OCT" ] && [ "$(rvlast verdict)" = "Approve" ]'
 printf 'q\n' >> "$RV/a.js"; RT3="$(rvtree)"
 rvreply "branch diff vs main at commit $OC: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun o1
 ck "an Approve for another commit is a record for its tree" '[ -n "$OCT" ] && [ "$OCT" != "$RT3" ] && [ "$(rvlast tree)" = "$OCT" ] && rvlog | grep -q "review record .* Approve, blocking 0, tree ${OCT:0:7} (not this work tree)$"'

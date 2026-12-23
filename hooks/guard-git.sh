@@ -3,7 +3,7 @@
 # destructive command must not be treated as running it. Pushing is
 # guard-outbound's job, not this one's.
 set -uo pipefail
-. "${BASH_SOURCE[0]%/*}/_common.sh" || { echo "guard-git could not load, so it blocks. The owner repairs it with: agentic rollback, in a separate terminal." >&2; exit 2; }
+. "${BASH_SOURCE[0]%/*}/_common.sh" && declare -F block >/dev/null || { echo "guard-git could not load, so it blocks. The owner repairs it with: agentic rollback, in a separate terminal." >&2; exit 2; }
 disabled guard-git && exit 0
 need_payload guard-git
 

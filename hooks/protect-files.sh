@@ -3,7 +3,7 @@
 # carries no skill identity. Skills limit their own write paths.
 # Sees only the edit tools: a shell redirect or `sed -i` into .env gets past it.
 set -uo pipefail
-. "${BASH_SOURCE[0]%/*}/_common.sh" || { echo "protect-files could not load, so it blocks. The owner repairs it with: agentic rollback, in a separate terminal." >&2; exit 2; }
+. "${BASH_SOURCE[0]%/*}/_common.sh" && declare -F block >/dev/null || { echo "protect-files could not load, so it blocks. The owner repairs it with: agentic rollback, in a separate terminal." >&2; exit 2; }
 need_payload protect-files
 
 FILE="$(jqr '.tool_input.file_path')"

@@ -153,8 +153,8 @@ def review(root, start, payload):
     last, back = payload.get("last_assistant_message"), handback(payload)
     last = last if isinstance(last, str) else ""
     reply = f"{last}\n{back}"
-    # The transcript can only make a record worse, so its Scope counts only when the payload has no verdict.
-    scoped = last if VERDICT.search(last) else back
+    # A closing text can hold only the verdict, so the Scope of the hand-back counts when the payload has none.
+    scoped = last if re.search(r"^\s*Scope:", last, re.M) else back
     # A reply can quote a Verdict: line before its own, so the worst one holds.
     verdict = max(VERDICT.finditer(reply), key=lambda m: ORDER.index(m.group(1)), default=None)
     if not verdict:

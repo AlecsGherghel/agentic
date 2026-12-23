@@ -426,7 +426,7 @@ before a commit, because only the full suite is the check.
 - After the first release, every link points at the release folder. An edit
   in the clone is not live until the next release.
 - `agentic rollback` moves the release folder to the version before. Name a
-  version to go to a different one.
+  version to go to a different one. It discards hand changes to tracked files in that folder.
 - `agentic version` prints the live version, with ` (changed)` when a file in the release folder
   differs from its tag. `agentic doctor` flags that change too.
 - `agentic doctor` from a checkout that is not live runs the doctor of the live

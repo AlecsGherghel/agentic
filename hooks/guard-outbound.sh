@@ -3,7 +3,7 @@
 # point: auto mode had been posting PR comments on its own. Matching is per
 # command segment, so a bash -c wrapper is caught and prose about one is not.
 set -uo pipefail
-. "${BASH_SOURCE[0]%/*}/_common.sh" || { echo "guard-outbound could not load, so it blocks. The owner repairs it with: agentic rollback, in a separate terminal." >&2; exit 2; }
+. "${BASH_SOURCE[0]%/*}/_common.sh" && declare -F block >/dev/null || { echo "guard-outbound could not load, so it blocks. The owner repairs it with: agentic rollback, in a separate terminal." >&2; exit 2; }
 disabled guard-outbound && exit 0
 need_payload guard-outbound
 

@@ -278,4 +278,5 @@ deny()  { [ "${2:-deny}" = - ] || log_ask "\"${2:-deny}\"" block; printf '{"hook
 # $2 is the fixed tag of an evidence gate miss, for the ask line.
 ask()   { log_ask "$(jstr "${1:0:160}" 2>/dev/null)" ask "${2:-}"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n'  "$(jstr "$1")"; exit 0; }
 context(){ printf '{"hookSpecificOutput":{"hookEventName":%s,"additionalContext":%s}}\n' "$(jstr "$2")" "$(jstr "$1")"; exit 0; }
+# Keep block last: the guards test for it, so an empty or cut copy of this file blocks.
 block() { printf '{"decision":"block","reason":%s}\n' "$(jstr "$1")"; exit 0; }
