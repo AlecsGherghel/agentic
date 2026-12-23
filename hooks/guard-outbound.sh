@@ -3,7 +3,7 @@
 # point: auto mode had been posting PR comments on its own. Matching is per
 # command segment, so a bash -c wrapper is caught and prose about one is not.
 set -uo pipefail
-. "${BASH_SOURCE[0]%/*}/_common.sh"
+. "${BASH_SOURCE[0]%/*}/_common.sh" || { echo "guard-outbound could not load, so it blocks. The owner repairs it with: agentic rollback, in a separate terminal." >&2; exit 2; }
 disabled guard-outbound && exit 0
 need_payload guard-outbound
 
@@ -95,6 +95,7 @@ local_only() {
 TOOL="$(jqr '.tool_name')"
 case "$TOOL" in
   "") fail_closed "guard-outbound could not read the tool name. Confirm this action yourself." ;;
+  CodeHost) ask "CodeHost posts a comment, resolves a thread or re-runs a check under your name. Confirm the target and the content first." ;;
   mcp__claude-in-chrome__*) exit 0 ;;   # the extension asks per site itself
   # The Mac app's own harness tools pass, by the user's choice: they drive its
   # window and sessions, and wrap_up runs every turn. These three leave the

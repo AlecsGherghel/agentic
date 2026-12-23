@@ -219,6 +219,7 @@ cases = {
     "allowedserver": {"tool_name": "mcp__nr__create_dashboard", "tool_input": {}, "cwd": str(d / "proj")},
     "allowedslack": {"tool_name": "mcp__claude_ai_Slack__slack_send_message", "tool_input": {}, "cwd": str(d / "proj")},
     "allowedshared": {"tool_name": "mcp__gateway__mode_run_report", "tool_input": {}, "cwd": str(d / "proj-shared")},
+    "codehost": {"tool_name": "CodeHost", "tool_input": {}},
     "ccdwrap": {"tool_name": "mcp__ccd_turn__wrap_up", "tool_input": {}},
     "ccdplan": {"tool_name": "mcp__ccd_turn__update_plan", "tool_input": {}},
     "ccdmerge": {"tool_name": "mcp__ccd_pr__set_auto_merge", "tool_input": {}},
@@ -260,6 +261,7 @@ ck "silent on jira read"                 '[ -z "$(g jiraread)" ]'
 ck "silent on slack read"                '[ -z "$(g slackread)" ]'
 ck "silent on browser tools"             '[ -z "$(g chrome)" ]'
 ck "silent on the Mac app's harness tools" '[ -z "$(g ccdwrap)" ] && [ -z "$(g ccdplan)" ] && [ -z "$(g ccdstart)" ] && [ -z "$(g ccdsend)" ]'
+ck "asks before the CodeHost tool"         '[[ "$(g codehost)" == *"$ASKD"* ]]'
 ck "asks on the Mac app's remote tools"   '[ -n "$(g ccdmerge)" ] && [ -n "$(g ccdcloud)" ] && [ -n "$(g ccdremote)" ]'
 # A product prefix (splunk_, ZohoMail_) is not a verb, so the verb may be any
 # word in the name — but a write verb anywhere outranks a later read one.
@@ -828,6 +830,35 @@ bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/u1.json" >/dev/null
 ck "non-ASCII repo keeps its baseline"    '[ -z "$(bash "$REPO_ROOT/hooks/session-context.sh" < "$SANDBOX/u2.json")" ]'
 
 echo "== installer edge cases (audit 2026-10-09)"
+LG="$SANDBOX/lone-guards"; mkdir -p "$LG"; cp "$REPO_ROOT"/hooks/{guard-git,guard-outbound,protect-files}.sh "$LG/"
+lone() { local g out rc; for g in guard-git guard-outbound protect-files; do
+  out="$(bash "$LG/$g.sh" < "$SANDBOX/p1-reset.json" 2>&1 >/dev/null)"; rc=$?; [ "$rc" = 2 ] && [[ "$out" == *"$g could not load"*"agentic rollback"* ]] || return 1; done; }
+ck "a guard with no _common.sh blocks and names the repair" 'lone'
+printf 'if [ 1\n' > "$LG/_common.sh"
+ck "a guard with a broken _common.sh blocks too" 'lone'
+H6="$SANDBOX/home6"; mkdir -p "$H6"
+python3 - "$H6/s.json" "$REPO_ROOT" <<'PYEOF'
+import json, sys
+e = lambda c: {"type": "command", "command": c}
+ours = lambda n: e(f"'{sys.argv[2]}/hooks/{n}.sh'")
+json.dump({"theme": "light", "hooks": {"PreToolUse": [
+    {"matcher": "Bash|mcp__.*", "hooks": [ours("guard-outbound"), {**e("/usr/local/bin/mine.sh"), "timeout": 5}]},
+    {"matcher": "Bash", "hooks": [ours("guard-git")]},
+    {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [ours("protect-files")]}]}}, open(sys.argv[1], "w"))
+PYEOF
+h6() { HOME="$H6" node "$REPO_ROOT/lib/settings.mjs" "$1" "$H6/s.json" "$REPO_ROOT"; }
+h6q() { python3 -c 'import json, sys
+s = json.load(open(sys.argv[1])); names = ("guard-git", "guard-outbound", "protect-files")
+rows = [(g.get("matcher"), h["command"].split("/")[-1].split(".sh")[0], h) for gs in s["hooks"].values() for g in gs for h in g["hooks"]]
+sys.exit(not eval(sys.argv[2]))' "$H6/s.json" "$1"; }
+h6 merge >/dev/null
+ck "install sets onFailure block for the three guards and no other hook" 'h6q "all((h.get(\"onFailure\") == \"block\") == (n in names) for m, n, h in rows)"'
+ck "a re-install over old entries leaves one entry for each guard" 'h6q "all([x[1] for x in rows].count(n) == 1 for n in names)"'
+ck "the old guard-outbound matcher keeps only the user hook, and the new one has CodeHost" 'h6q "s[\"theme\"] == \"light\" and [(n, h.get(\"timeout\")) for m, n, h in rows if m == \"Bash|mcp__.*\"] == [(\"mine\", 5)] and [m for m, n, h in rows if n == \"guard-outbound\"] == [\"Bash|CodeHost|mcp__.*\"]"'
+h6ok="$(h6 status)"; sed -i.bak '/"onFailure"/d; s/\(hooks\/[a-z-]*\.sh.*"\),$/\1/' "$H6/s.json"; h6miss="$(h6 status)"
+ck "status gives a MISS for a guard with no onFailure" '! grep -q MISS <<<"$h6ok" && [ "$(grep -c "MISS PreToolUse \(guard-git\|guard-outbound\|protect-files\).sh" <<<"$h6miss")" = 3 ] && [ "$(grep -c MISS <<<"$h6miss")" = 3 ]'
+h6 merge >/dev/null; h6 remove >/dev/null
+ck "remove takes back the guards with onFailure" 'h6q "[n for m, n, h in rows] == [\"mine\"]"'
 H2="$SANDBOX/home2"; mkdir -p "$H2/.claude"
 inst() { HOME="$H2" AGENTIC_TOOLS="${T2:-claude}" bash "$REPO_ROOT/install.sh" "$@" > "$SANDBOX/i2.log" 2>&1; }
 printf '{"theme":"light","model":"opus",}\n' > "$H2/.claude/settings.json"
@@ -3668,10 +3699,17 @@ rvreply "audit a.js" ""; rvev SubagentStart h4; rvhb h4
 ck "a hand-back with no Verdict line gives no record" '[ "$(rvn)" = $((N1 + 2)) ] && rvlog | grep -q "no review record .* the reply has no Verdict: line$"'
 rvreply "branch diff vs main: 1 files +1 −0" "Request changes — blocking 1 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. blocking · open · `a.js:1` — x\n'
 rvev SubagentStart h5; rvhb h5 "" "Verdict: Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"
-ck "a last message with a Verdict line holds, and the transcript is not read" '[ "$(rvn)" = $((N1 + 3)) ] && [ "$(rvlast verdict)" = "Approve" ]'
+ck "a worse verdict in the hand-back holds over the last message" '[ "$(rvn)" = $((N1 + 3)) ] && [ "$(rvlast verdict)" = "Request changes" ] && [ "$(rvlast blocking)" = 1 ]'
+rvreply "branch diff vs main: 1 files +1 −0" "Approve with comments — blocking 0 · should-fix 2 · nits 0 · questions 0 · Lean: -0 lines possible" '- 1. should-fix · open · `a.js:1` — x\n- 2. should-fix · open · `a.js:2` — y\n'
+rvev SubagentStart h6; rvhb h6 "" "Verdict: Approve with comments"
+ck "open findings in the hand-back count when the last message has only a verdict" '[ "$(rvn)" = $((N1 + 4)) ] && [ "$(rvlast verdict)" = "Approve with comments" ] && [ "$(rvlast should_fix)" -ge 2 ]'
 # A session can ask the reviewer for another commit, as a branch of another worktree. The record is for the tree it read.
 OC="$(cd "$RV" && t="$(printf '100644 blob %s\tother.js\n' "$(printf 'o\n' | git hash-object -w --stdin)" | git mktree)" && git -c user.email=t@t -c user.name=t commit-tree -m other "$t")"
 OCT="$(python3 "$REPO_ROOT/hooks/_records.py" tree "$RV" "$OC")"; printf 'q\n' >> "$RV/a.js"; RT3="$(rvtree)"
+rvreply "re-review of round 4 at commit $OC" "Approve — blocking 0" '- 1. blocking · open · `a.js:1` — x\n'
+rvev SubagentStart h7; rvhb h7 "" $'Scope: branch diff vs main\nVerdict: Request changes'
+ck "a hand-back Scope moves no record when the last message has the verdict" '[ "$(rvlast tree)" = "$RT3" ] && [ "$(rvlast re)" = 0 ] && [ "$(rvlast verdict)" = "Request changes" ] && [ "$(rvlast blocking)" = 1 ]'
+printf 'q\n' >> "$RV/a.js"; RT3="$(rvtree)"
 rvreply "branch diff vs main at commit $OC: 1 files +1 −0" "Approve — blocking 0 · should-fix 0 · nits 0 · questions 0 · Lean: -0 lines possible"; rvrun o1
 ck "an Approve for another commit is a record for its tree" '[ -n "$OCT" ] && [ "$OCT" != "$RT3" ] && [ "$(rvlast tree)" = "$OCT" ] && rvlog | grep -q "review record .* Approve, blocking 0, tree ${OCT:0:7} (not this work tree)$"'
 ck "and it does not make the work tree clean" '! grep -q "\"tree\": \"$RT3\"" "$RVREC" && [[ "$(rvgit)" == *"$DENYD"* ]]'

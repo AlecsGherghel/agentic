@@ -147,11 +147,14 @@ def handback(payload):
     return last if isinstance(last, str) else ""
 
 
-# The reply comes from the SubagentStop payload, which the driver cannot edit. The record names
+# The payload of SubagentStop comes first, as the driver cannot edit it. The record names
 # the tree only when the review left it as it was, so an edit under the reviewer needs a new review.
 def review(root, start, payload):
-    reply = payload.get("last_assistant_message")
-    reply = reply if isinstance(reply, str) and VERDICT.search(reply) else handback(payload)
+    last, back = payload.get("last_assistant_message"), handback(payload)
+    last = last if isinstance(last, str) else ""
+    reply = f"{last}\n{back}"
+    # The transcript can only make a record worse, so its Scope counts only when the payload has no verdict.
+    scoped = last if VERDICT.search(last) else back
     # A reply can quote a Verdict: line before its own, so the worst one holds.
     verdict = max(VERDICT.finditer(reply), key=lambda m: ORDER.index(m.group(1)), default=None)
     if not verdict:
@@ -161,11 +164,11 @@ def review(root, start, payload):
     if start != tree(root):
         return "no review record — the tree changed in the review, so spawn the reviewer again"
     # A reviewer can read another commit than the work tree, so its findings and its Approve hold for that tree only.
-    at = AT.search(reply)
+    at = AT.search(scoped)
     read_tree = tree(root, at.group(1)) if at else start
     if not read_tree:
         return f"no review record — the Scope commit {at.group(1)} has no tree here"
-    found, scope = FINDING.findall(reply), SCOPE.search(reply)
+    found, scope = FINDING.findall(reply), SCOPE.search(scoped)
     blocking = found.count(("blocking", "open"))
     write(root, {"kind": "review", "tree": read_tree, "verdict": verdict.group(1), "blocking": blocking,
                   "should_fix": found.count(("should-fix", "open")),
