@@ -5,6 +5,20 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v6.0.0
+`/flow` starts by name only, and a checked push can go out with no task:
+- The agent starts `/flow` only when you type it or ask for it by name. In all other work it works directly. It ends with the changed files, and it says so when no reviewer read them.
+- With no bound task, a red check record blocks the stop once for each red tree. A debug session can stop on a red tree and report it.
+- `git pull --ff-only [-q] [<remote> [<branch>]]` passes with no prompt. `guard-git` denies each other pull and names the safe command.
+- Two fetch refspec forms pass: `<remote> X:Y` to a plain local branch, and `<remote> [+]X:refs/remotes/<remote>/X`.
+- New gate value `push: direct`, off by default. Set it with `agentic config <project> push=direct`, then run `agentic trust`. A plain push of a feature branch with no task then needs no second yes. It needs a clean tree, a passed `check.full` record, no weaker test and no risk file in a commit that the remote lacks.
+- A shared branch always asks with no task: the default branch, `main`, `master`, `develop`, `staging`, `production`, `prod` and `release*`. A tag push asks.
+- A push asks when `push.default` or `remote.<name>.push` can send it to another branch. This closes a gap in the task gate too.
+- Key files such as `*.pem` and `id_rsa*` are a risk area.
+- `guard-git`, `guard-outbound` and `protect-files` block when they cannot start or cannot load `_common.sh`. `agentic rollback` repairs a damaged release folder, and it discards hand changes there.
+- The review record reads the hand-back of the reviewer together with its closing text. The worst verdict holds.
+- `guard-outbound` asks before each call of the built-in `CodeHost` tool.
+
 ## v5.2.0
 "Done" has a check outside a `/flow` task, at `check: enforce`:
 - The Stop check runs `check.quick` once for each changed tree, whatever `stop_check` says. A failed check blocks the stop, 3 times at most. A project with no `check.quick` gets no Stop check. A check that changes the tree runs once and blocks one time only.
