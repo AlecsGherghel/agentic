@@ -130,7 +130,7 @@ usage: agentic <command>
   status [--all] [--offline] [--project <substr>]
                        open /flow tasks of each registered project: stage, age, cost and what each waits for;
                        it reads the live PR states from GitHub, and sets a committed task to merged
-                       when the PR of its branch merged
+                       when the PR of its branch merged and no local commit is newer
                        (--offline: no call and no write);
                        a task whose branch is in the default branch counts as merged;
                        then the sessions of the last 24 hours with no task

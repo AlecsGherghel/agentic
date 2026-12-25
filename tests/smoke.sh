@@ -2119,7 +2119,7 @@ cat > "$LV/bin/gh" <<'EOF'
 q="${!#}"; printf '%s\n' "$*" >> "$LVLOG"
 case "$LVMODE" in fail) echo "gh: not logged in" >&2; exit 4 ;; hang) exec sleep 20 ;;
   race) sed -i.bak "s/^stage:.*/stage: $LVSTAGE/" "$HOME/a/.docs/A-1/TASK.md" ;; esac
-pr() { printf '%s"p%s":{"state":"%s","headRefName":"feat/x","mergedAt":%s,"isDraft":%s,"reviewDecision":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":%s}}]}}' "$sep" "$n" "$1" "$2" "$3" "$4" "$5"; }
+pr() { printf '%s"p%s":{"state":"%s","headRefName":"feat/x","headRefOid":"%s","mergedAt":%s,"isDraft":%s,"reviewDecision":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":%s}}]}}' "$sep" "$n" "$1" "$LVOID" "$2" "$3" "$4" "$5"; }
 ok='{"state":"SUCCESS"}'; sep=""; rc=0
 printf '{"data":{"repository":{'
 for n in $(grep -oE 'number:[0-9]+' <<<"$q" | cut -d: -f2); do
@@ -2139,7 +2139,7 @@ done
 printf '}}}'; exit $rc
 EOF
 chmod +x "$LV/bin/gh"
-lvx() { HOME="$LV" PATH="$LV/bin:$PATH" LVLOG="$LVLOG" LVMODE="${LVMODE:-}" bash "$REPO_ROOT/bin/agentic" status "$@" 2>&1; }
+lvx() { HOME="$LV" PATH="$LV/bin:$PATH" LVLOG="$LVLOG" LVMODE="${LVMODE:-}" LVOID="${LVOID:-}" bash "$REPO_ROOT/bin/agentic" status "$@" 2>&1; }
 lvcalls() { [ ! -e "$LVLOG" ] && echo 0 || grep -c . "$LVLOG"; }
 lvfresh() { rm -f "$LVLOG" "$LV/.agentic/pr-states.json"; }
 lvrow() { grep -Eq "^$1 +$2 .* $3\$" <<<"$OUT"; }
@@ -2207,6 +2207,18 @@ require('node:module').syncBuiltinESMExports();
 EOF
 sttask "$LV/a" A-1 in-pr 1; lvfresh; OUT="$(NODE_OPTIONS="--require=$LV/norename.cjs" lvx)"
 ck "a failed write shows so, keeps the file and leaves no temporary file" 'lvrow a A-1 "PR 1 merged, TASK.md not written" && grep -qx "stage: in-pr" "$LV/a/.docs/A-1/TASK.md" && ! ls "$LV/a/.docs/A-1" | grep -q "tmp$"'
+sttask "$LV/a" A-1 '"implementing"' 1; cp "$LV/a/.docs/A-1/TASK.md" "$LV/quoted"; lvfresh; OUT="$(lvx)"
+ck "a merged PR with a quoted stage shows so and leaves the file" 'lvrow a A-1 "- \(PR 1 merged\)" && cmp -s "$LV/quoted" "$LV/a/.docs/A-1/TASK.md" && ! grep -q "^closed:" <<<"$OUT"'
+sttask "$LV/a" A-1 in-pr 1; lvfresh; OUT="$(LVMODE=race LVSTAGE='"implementing"' lvx)"
+ck "a stage that becomes quoted during the call stays" 'grep -qx "stage: \"implementing\"" "$LV/a/.docs/A-1/TASK.md" && ! grep -q "^closed:" <<<"$OUT"'
+lvcommit() { git -C "$LV/a" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$1"; }
+git -C "$LV/a" switch -qc feat/x; lvcommit one; OID="$(git -C "$LV/a" rev-parse HEAD)"; lvcommit fix
+sttask "$LV/a" A-1 in-pr 1; cp "$LV/a/.docs/A-1/TASK.md" "$LV/ahead"; lvfresh; OUT="$(LVOID="$OID" lvx)"
+ck "a local commit after the head of a merged PR keeps the task and leaves the file" 'lvrow a A-1 "a push or a new PR: commits after the merged PR 1" && cmp -s "$LV/ahead" "$LV/a/.docs/A-1/TASK.md" && ! grep -q "^closed:" <<<"$OUT"'
+cp "$LV/ahead" "$LV/a/.docs/A-1/TASK.md"; lvfresh; OUT="$(LVOID="${OID//?/d}" lvx)"
+ck "a merged PR head that is not in the local repo keeps the task and leaves the file" 'lvrow a A-1 "a check of the local branch: the head of the merged PR 1 is not here" && cmp -s "$LV/ahead" "$LV/a/.docs/A-1/TASK.md"'
+cp "$LV/ahead" "$LV/a/.docs/A-1/TASK.md"; lvfresh; OUT="$(LVOID="$(git -C "$LV/a" rev-parse HEAD)" lvx)"
+ck "a local branch equal to the head of a merged PR closes the task" 'grep -q "^closed: a A-1 " <<<"$OUT" && grep -qx "stage: merged" "$LV/a/.docs/A-1/TASK.md"'
 lvfresh; HOME="$LV" PATH="$LV/bin:$PATH" LVLOG="$LVLOG" bash "$REPO_ROOT/bin/agentic" faults >/dev/null
 ck "faults makes no gh call" '[ "$(lvcalls)" = 0 ]'
 echo "== faults"
