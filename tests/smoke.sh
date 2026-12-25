@@ -3536,6 +3536,10 @@ SWRITES=("echo '{}' >> $STR" "cat x > $STR" "jq . x > $STT" "grep a x 2> $STR" "
   "rg --pre ./x a $STR" "rg {--pre=./x,a} $STR" "sed -n 'w $STR' x" "sed -n '1p;w $STR' x" $'sed -n \'1p\nw '"$STR"$'\' x' "sed -n 1p {-i,$STR}" "sed -n 1p -i $STR" "/tmp/sed -n 1p $STR" "/tmp/rg a $STR")
 ck "each write form on the record store or the trusted copies asks" '(for c in "${SWRITES[@]}"; do [[ "$(crgit "$c")" == *"$ASKD"* ]] || { echo "    passed: $c"; exit 1; }; done)'
 ck "a read from a cwd inside the store asks" '[[ "$(CR=$HOME/.agentic/records crgit "cat $STR")" == *"$ASKD"* ]]'
+for c in "rm x.jsonl" "echo '{}' >> x.jsonl" "ls"; do
+  ck "from a cwd in the record store this asks: $c" '[[ "$(CR=$HOME/.agentic/records crgit "$c")" == *"$ASKD"*"record store"* ]]'
+  ck "from a cwd in the trusted folder this asks: $c" '[[ "$(CR=$HOME/.agentic/trusted crgit "$c")" == *"$ASKD"*"trusted harness.yml"* ]]'
+done
 ck "a relative write from a cwd under .agentic asks" '[[ "$(CR=$HOME/.agentic crgit "cat $STR > records/y")" == *"$ASKD"* ]] && [[ "$(CR=$HOME/.agentic/release crgit "cat $STR > ../records/y")" == *"$ASKD"* ]]'
 ck "a redirect to a case-changed store path asks" '[[ "$(crgit "cat $STR > ~/.AGENTIC/records/y")" == *"$ASKD"* ]]'
 out="$(crgit "echo '{}' >> ~/.agentic/records/x.jsonl && git reset --hard")"

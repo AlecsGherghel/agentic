@@ -40,6 +40,13 @@ store_read() {
 
 # An ask, so it waits until every deny below has had its say.
 TRUSTASK=""
+COPYASK="That touches the trusted harness.yml copies, which the hooks obey. Only the user changes them."
+STOREASK="That touches the record store, which the gates read. Only the hooks write it."
+# A cd carries to the next call, where a relative path does not name the store.
+case "$(printf '%s/' "$HOOK_CWD" | tr A-Z a-z)" in
+  */.agentic/trusted/*) TRUSTASK="$COPYASK" ;;
+  */.agentic/records/*) TRUSTASK="$STOREASK" ;;
+esac
 # Raw text misses "$HOME/bin/agentic" trust; the segments strip quotes and paths.
 if load_segments 'trust|unmanage|projects\.mjs|\.agentic/records'; then
   seg '^((ba|z|da|k)?sh +)?([^ ]*/)?agentic +trust( |$)|(^| |/)projects\.mjs +trust( |$)' \
@@ -48,10 +55,8 @@ if load_segments 'trust|unmanage|projects\.mjs|\.agentic/records'; then
     && TRUSTASK="agentic unmanage deletes the trusted harness.yml copy, so the live file rules again. Only the user decides that."
   # The raw text, not the segments: they drop an assignment, a git -C path and a >| target.
   if mentions "$CMD" '\.agentic/(records|trust)' && ! store_read; then
-    mentions "$CMD" '\.agentic/trust' \
-      && TRUSTASK="That touches the trusted harness.yml copies, which the hooks obey. Only the user changes them."
-    mentions "$CMD" '\.agentic/records' \
-      && TRUSTASK="That touches the record store, which the gates read. Only the hooks write it."
+    mentions "$CMD" '\.agentic/trust' && TRUSTASK="$COPYASK"
+    mentions "$CMD" '\.agentic/records' && TRUSTASK="$STOREASK"
   fi
 fi
 

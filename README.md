@@ -271,7 +271,8 @@ gates:
 and `HEAD` in a session denies, starts with the reason, and sends a desktop notice. The agent
 puts the proposal in its report. The next miss of that action and `HEAD` asks. The line in `~/.agentic/skill-runs.jsonl`
 holds a fixed `gate` tag, which `agentic stats` and `agentic retro` count. Run a push alone, as
-`git push -u <remote> <branch>`: a pipe, a redirect or a second command is a miss.
+`git push -u <remote> <branch>`. You can add `-q`, a `git -C <path>` into the same repo, a last `2>&1`, or a pipe into `cat`, `tail` or `head`.
+Each other pipe, redirect or second command is a miss.
 One leading `cd <absolute repo root> &&` is allowed. Give a PR body as `--body-file <path>`. First, all of these are true:
 
 - The session is bound to a `/flow` task on the branch, at stage `committed` or later.
