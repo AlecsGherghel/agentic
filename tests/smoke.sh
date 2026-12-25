@@ -294,6 +294,8 @@ ck "silent when allowed in the settings.json of CLAUDE_CONFIG_DIR" '[ -n "$(g cf
 ck "a rule only in ~/.claude asks under another CLAUDE_CONFIG_DIR" '[ -n "$(CLAUDE_CONFIG_DIR="$SANDBOX/cfg-allow" g homerule)" ]'
 mv "$SANDBOX/user-settings.bak" "$SANDBOX/.claude/settings.json"
 gb() { python3 -c 'import json, sys; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$1" | ( cd "$SANDBOX" && bash "$REPO_ROOT/hooks/guard-outbound.sh" ); }
+ck "a read of the items or fields of a gh project passes" '[ -z "$(gb "gh project item-list 3 --owner o --format json")" ] && [ -z "$(gb "gh project field-list 3 --owner o")" ]'
+ck "a write to a gh project asks"        '(for c in item-edit item-add item-create item-delete item-archive field-create field-delete; do [[ "$(gb "gh project $c 3")" == *"$ASKD"* ]] || { echo "    passed: $c"; exit 1; }; done)'
 ck "a copy to another machine, a publish and an image push ask" '(for c in "scp a.txt me@host:/tmp/" "scp -P 22 host:x ." "rsync -av ./d/ host:/srv/d/" "rsync -a d rsync://host/mod/" "sftp host" "nc example.com 80" "ncat -v 10.0.0.2 4444" "npm publish" "pnpm publish --access public" "yarn publish" "yarn npm publish" "docker push me/img:1" "twine upload dist/*" "cargo publish" "gem push x.gem"; do [[ "$(gb "$c")" == *"$ASKD"* ]] || { echo "    passed: $c"; exit 1; }; done)'
 ck "a dry-run publish and a listener with a redirect pass" '(for c in "npm publish --dry-run" "cargo publish --dry-run" "nc -l 8080 > out.txt" "nc -l 8080 2>&1"; do [ -z "$(gb "$c")" ] || { echo "    asked: $c"; exit 1; }; done)'
 ck "each kind names what leaves"         '[[ "$(gb "scp a host:b")" == *"copies files to another machine"* && "$(gb "npm publish")" == *"publishes a package"* && "$(gb "docker push x")" == *"pushes an image"* ]]'
@@ -2764,10 +2766,27 @@ ck "a comment asks in every mode" 'gm_every "gh pr comment 1 --body x" && gm_eve
 gm_cfg task task task; gm_task committed "$GOALL"
 ck "a PR of another branch asks" '[ "$(gdec "gh pr create --fill --head other")" = ask ] && [ "$(gdec "gh pr create --fill -H other")" = ask ] && [ "$(gdec "gh pr create --fill --head=other")" = ask ] && [ "$(gdec "glab mr create --fill -s other")" = ask ] && [ "$(gdec "glab mr create --fill --source-branch other")" = ask ]'
 NOTPLAIN='Evidence gate: the command is not one plain push; run `git push -u <remote> <branch>` alone. This pushes to a remote.'
-for c in "git push -u origin feat/g | cat" "git push -u origin feat/g > /tmp/x" "git status && git push -u origin feat/g" "git -C . push -u origin feat/g" "git push origin HEAD:other"; do
+for c in "git push -u origin feat/g | tee /tmp/x" "git push -u origin feat/g > /tmp/x" "git status && git push -u origin feat/g" "git -C /tmp push -u origin feat/g" "git push origin HEAD:other"; do
   JN="$(jlines)"; out="$(gout "$c")"
   ck "mode task names the plain push for: $c" '[[ "$out" == *"\"permissionDecisionReason\":\"$NOTPLAIN"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"gate\":\"not-plain\"}$"'
 done
+mkdir -p "$GM/src"; git init -q -b feat/g "$SANDBOX/eg-other"; ln -sfn "$GM" "$SANDBOX/eg-link"
+PF="git push -u origin feat/g"
+for c in "git push -q -u origin feat/g" "$PF --quiet" "$PF 2>&1" "$PF | tail -2" "$PF 2>&1 | tail -n 5" "$PF | head" "$PF 2>&1 | cat" \
+  "git -C . push -u origin feat/g" "git -C $GM push -u origin feat/g" "git -C '$GM/src' push -u origin feat/g" "git -C $SANDBOX/eg-link push -u origin feat/g" \
+  "cd $GM && git -C . push -q -u origin feat/g 2>&1 | tail -3"; do
+  gm_task committed "$GOALL"
+  ck "a harmless form passes as the plain push: ${c//"$SANDBOX"/}" '[ "$(gdec "$c")" = allow ] && grep -Eq "gate — push passed, mode task: origin feat/g [0-9a-f]{7}\.\." "$GM/.docs/g/TASK.md"'
+done
+egnear() { local out; out="$(gout "$1")"; [[ "$out" == *"$ASKD"* && "$out" == *"not one plain push"* ]]; }
+for c in "git -C $SANDBOX/eg-other push -u origin feat/g" "git -C .. push -u origin feat/g" "git -C . -C $SANDBOX/eg-other push -u origin feat/g" "git -C \$PWD push -u origin feat/g" "cd /tmp && git -C . push -u origin feat/g" \
+  "git -c push.default=matching push -u origin feat/g" "GIT_DIR=/tmp/x git -C . push -u origin feat/g" "git --git-dir=/tmp/x push -u origin feat/g" \
+  "$PF | sh" "$PF | tail -f" "$PF | tail -2 /etc/hosts" "$PF | cat -" "$PF | tail -2 | sh" "$PF |& cat" "$PF 2>&1 > /tmp/x" "$PF 2>/tmp/x" "$PF >&2" "$PF | tail -2 > /tmp/x" \
+  "$PF | tail -2 && gh pr create --fill" "$PF 2>&1; echo x" "$PF"$'\n'"echo x" "$PF \$(touch /tmp/x) | cat" \
+  "git push -q origin HEAD:other" "git push origin other 2>&1" "git push -q --force origin feat/g" "git push -qf origin feat/g" "git push -q --tags | cat" "git push -q --no-verify origin feat/g"; do
+  ck "a near form is not the plain push: ${c//"$SANDBOX"/}" 'egnear "$c"'
+done
+gm_task committed "$GOALL"
 out="$(gout "gh pr create --fill > /tmp/pr")"
 ck "mode task names the plain PR create" '[[ "$out" == *"\"permissionDecisionReason\":\"Evidence gate: the command is not one plain PR create; run \`gh pr create\` or \`glab mr create\` alone. "* ]]'
 ck "a PR body file passes where a body from \$(cat) asks" '[ "$(gdec "gh pr create --base main --title t --body-file .docs/k/PR.md")" = allow ] && [ "$(gdec "gh pr create --base main --title t --body \"\$(cat .docs/k/PR.md)\"")" = ask ]'
@@ -2775,24 +2794,24 @@ gm_task committed "$GOALL"
 ck "a leading cd to the repo root passes" '[ "$(gdec "cd $GM && git push -u origin feat/g")" = allow ] && [ "$(gdec "cd $GM/ && gh pr create --fill")" = allow ]'
 # A ; runs the push after a failed cd too, in the folder of the hook, so only && passes.
 ck "a cd elsewhere, a relative cd, a cd after the push, a later segment or a ; asks" '[ "$(gdec "cd /tmp && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd . && git push -u origin feat/g")" = ask ] && [ "$(gdec "git push -u origin feat/g && cd $GM")" = ask ] && [ "$(gdec "cd $GM && git push -u origin feat/g && echo x")" = ask ] && [ "$(gdec "cd $GM; git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM && cd $GM && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM/src && git push -u origin feat/g")" = ask ] && [ "$(gdec "cd $GM || git push -u origin feat/g")" = ask ]'
-GSEEN="$HOME/.agentic/sessions/gm.gate"; rm -f "$GSEEN" "$GSTUB/notices"; JN="$(jlines)"; out="$(GM_FIRST=1 gout "git push -u origin feat/g | cat")"
+GSEEN="$HOME/.agentic/sessions/gm.gate"; rm -f "$GSEEN" "$GSTUB/notices"; JN="$(jlines)"; out="$(GM_FIRST=1 gout "git push -u origin feat/g | tee /tmp/x")"
 ck "the first miss in mode task denies with the reason and the next step" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"\"permissionDecisionReason\":\"${NOTPLAIN% This pushes*} Run that plain command alone, now. If the work needs this other form, such as a tag push, put the push or PR proposal and this reason in the report"* && "$out" != *"Do not retry"* ]] && [ "$(jlines)" -gt "$JN" ] && tail -1 "$JL" | grep -q "\"ask\":\"Evidence gate: the command is not one plain push.*\"gate\":\"not-plain\"}$"'
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
 ck "the first miss sends the desktop notice with the reason" 'grep -q "push waits for a yes. Evidence gate: the command is not one plain push" "$GSTUB/notices"'
 JN="$(jlines)"
-ck "a repeat of the action for the same HEAD asks" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = ask ] && [ "$(GM_FIRST=1 gdec "git push origin HEAD:other")" = ask ] && tail -1 "$JL" | grep -q "\"gate\":\"not-plain\"}$"'
+ck "a repeat of the action for the same HEAD asks" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | tee /tmp/x")" = ask ] && [ "$(GM_FIRST=1 gdec "git push origin HEAD:other")" = ask ] && tail -1 "$JL" | grep -q "\"gate\":\"not-plain\"}$"'
 ck "another action at the same HEAD denies once" '[ "$(GM_FIRST=1 gdec "gh pr create --fill > /tmp/pr")" = deny ] && [ "$(GM_FIRST=1 gdec "gh pr create --fill > /tmp/pr")" = ask ]'
 eg src/b.py 'def b():\n    return 3\n'; git -C "$GM" update-ref refs/remotes/origin/feat/g main
-ck "a new HEAD denies again" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = deny ]'
+ck "a new HEAD denies again" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | tee /tmp/x")" = deny ]'
 GM_SKIP=check gm_task committed "$GOALL"; out="$(GM_FIRST=1 gout "$(gcmd pr)")"
 ck "an item miss denies first too" '[[ "$out" == *"\"permissionDecision\":\"deny\""* && "$out" == *"Evidence gate miss — Check (1 of 6)"* && "$out" == *"Do not retry now: put the push or PR proposal and this reason in the report"* ]] && tail -1 "$JL" | grep -q "\"gate\":\"miss-check\"}$"'
 ck "a comment in mode task never denies" '[ "$(GM_FIRST=1 gdec "gh pr comment 1 --body x")" = ask ]'
 gm_cfg ask ask ask; gm_task committed "$GOALL"; rm -f "$GSEEN"
-ck "mode ask never denies" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | cat")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd push)")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd pr)")" = ask ] && [ ! -e "$GSEEN" ]'
+ck "mode ask never denies" '[ "$(GM_FIRST=1 gdec "git push -u origin feat/g | tee /tmp/x")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd push)")" = ask ] && [ "$(GM_FIRST=1 gdec "$(gcmd pr)")" = ask ] && [ ! -e "$GSEEN" ]'
 gm_cfg task task task; gm_task committed "$GOALL"
 ck "a pass is unchanged and marks nothing" '[ "$(GM_FIRST=1 gdec "$(gcmd push)")" = allow ] && [ ! -e "$GSEEN" ]'
 eg src/b.py 'def b():\n    return 2\n'; git -C "$GM" update-ref refs/remotes/origin/feat/g main
-gm_cfg ask ask ask; gm_task committed "$GOALL"; JN="$(jlines)"; out="$(gout "git push -u origin feat/g | cat")"
+gm_cfg ask ask ask; gm_task committed "$GOALL"; JN="$(jlines)"; out="$(gout "git push -u origin feat/g | tee /tmp/x")"
 ck "mode ask keeps the text of today for a push that is not plain" '[[ "$out" == *"\"permissionDecisionReason\":\"This pushes to a remote."* && "$out" != *"Evidence gate"* ]] && ! tail -1 "$JL" | grep -q "\"gate\""'
 gm_cfg task task task; gm_task committed "$GOALL"
 out="$(python3 -c 'import json, sys; print(json.dumps({"cwd": sys.argv[1], "tool_name": "Bash", "tool_input": {"command": "git push -u origin feat/g"}}))' "$GM" \
@@ -3030,7 +3049,7 @@ ck "push.followTags stops a direct push" 'dgmiss direct-tags "push.followTags is
 git -C "$GM" config push.followTags false
 ck "push.followTags false does not" '[ "$(gdec "$(gcmd push)")" = allow ]'
 git -C "$GM" config --unset push.followTags; git -C "$GM" tag v1
-for c in "git push -u origin feat/g | cat" "git push origin v1" "git push --tags" "git push --force origin feat/g" "git push origin +feat/g" "git push origin --delete feat/g" "git push origin feat/g:other" "git push origin main" "git add -A && git push -u origin feat/g"; do
+for c in "git push -u origin feat/g | tee /tmp/x" "git push origin v1" "git push --tags" "git push --force origin feat/g" "git push origin +feat/g" "git push origin --delete feat/g" "git push origin feat/g:other" "git push origin main" "git add -A && git push -u origin feat/g"; do
   ck "a direct push is only the plain form: $c" 'dgmiss not-plain "the command is not one plain push" "$c"'
 done
 rm -f "$GSEEN"; out="$(GM_FIRST=1 gout "git push origin v1")"
@@ -3495,7 +3514,8 @@ STR=~/.agentic/records/x.jsonl; STT=~/.agentic/trusted/x.yml
 SREADS=("jq -r 'select(.kind==\"check\")' $STR > /tmp/scratch/rec.tsv" "cat $STR" "grep check $STR" "wc -l < $STR"
   "ls ~/.agentic/records" "ls -la ~/.agentic/trusted/" "head -3 $STT" "tail -1 $STR | jq ." "diff $STT .agentic/harness.yml"
   "shasum $STT" "sort $STR | uniq -c" "cut -c1-80 $STR" "stat $STR" "jq 'select(.ts > \"2026\")' $STR"
-  "cat $STR 2>&1 | head" "cat $STR 2>/dev/null")
+  "cat $STR 2>&1 | head" "cat $STR 2>/dev/null" "rg -n check $STR" "ls ~/.agentic/records | wc -l; echo ---; ls ~/.agentic/trusted | tr '\\n' ' '"
+  "cd ~/.agentic/records && tail -2 x.jsonl 2>/dev/null | cut -c1-80" "cd /tmp; grep -c push $STT" "sed -n 1,40p README.md; ls ~/.agentic/trusted" "sed -n '3p' $STT")
 ck "a read of the record store or the trusted copies does not ask" '(for c in "${SREADS[@]}"; do [ -z "$(crgit "$c")" ] || { echo "    asked: $c"; exit 1; }; done)'
 SWRITES=("echo '{}' >> $STR" "cat x > $STR" "jq . x > $STT" "grep a x 2> $STR" "cat x >| $STR" "cat $STR >& $STR"
   "cat $STR 1<> $STR" "cat $STR > ~/.agentic/./records/q" "cat $STR > \"\$S/x\"" "cat $STR > >(tee ~/x)"
@@ -3511,7 +3531,9 @@ SWRITES=("echo '{}' >> $STR" "cat x > $STR" "jq . x > $STT" "grep a x 2> $STR" "
   $'cat '"$STR"$' > ~/.agen\\\ntic/records/y' $'sort -\\\no '"$STR"' /tmp/x' "uniq -- - -/../.agentic/records/x.jsonl < /dev/null"
   "HOME=\$HOME/.agentic/records; cat a > ~/x.jsonl; cat $STR" "TMPDIR=~/.agentic/records sort $STR" "OLDPWD=~/.agentic/records; cat $STR > ~-/y"
   ">/tmp/\"cat\" HOME=\$HOME/.agentic/records; cat a > ~/x.jsonl" "2>/tmp/\"cat\" PATH=/tmp/e:\$PATH; cat $STR"
-  "HOME+=/.agentic/records/\"cat\"; cat a > ~" ">/tmp/\"cat\" rm $STR" "</tmp/c\"at\" rm $STR" $'cat '"$STR"$' > ~/x\r/../.agentic/records/y')
+  "HOME+=/.agentic/records/\"cat\"; cat a > ~" ">/tmp/\"cat\" rm $STR" "</tmp/c\"at\" rm $STR" $'cat '"$STR"$' > ~/x\r/../.agentic/records/y'
+  "cd ~/.agentic/records && cat a > y" "cd ~/.agentic/records; cd /; cat a > ~-/y" "cd ~/.agentic/records && rm x.jsonl" "echo x | tee $STR" "echo x > $STR"
+  "rg --pre ./x a $STR" "rg {--pre=./x,a} $STR" "sed -n 'w $STR' x" "sed -n '1p;w $STR' x" $'sed -n \'1p\nw '"$STR"$'\' x' "sed -n 1p {-i,$STR}" "sed -n 1p -i $STR" "/tmp/sed -n 1p $STR" "/tmp/rg a $STR")
 ck "each write form on the record store or the trusted copies asks" '(for c in "${SWRITES[@]}"; do [[ "$(crgit "$c")" == *"$ASKD"* ]] || { echo "    passed: $c"; exit 1; }; done)'
 ck "a read from a cwd inside the store asks" '[[ "$(CR=$HOME/.agentic/records crgit "cat $STR")" == *"$ASKD"* ]]'
 ck "a relative write from a cwd under .agentic asks" '[[ "$(CR=$HOME/.agentic crgit "cat $STR > records/y")" == *"$ASKD"* ]] && [[ "$(CR=$HOME/.agentic/release crgit "cat $STR > ../records/y")" == *"$ASKD"* ]]'
@@ -3713,7 +3735,7 @@ OC="$(cd "$RV" && t="$(printf '100644 blob %s\tother.js\n' "$(printf 'o\n' | git
 OCT="$(python3 "$REPO_ROOT/hooks/_records.py" tree "$RV" "$OC")"; printf 'q\n' >> "$RV/a.js"; RT3="$(rvtree)"
 rvreply "re-review of round 4 at commit $OC" "Approve — blocking 0" '- 1. blocking · open · `a.js:1` — x\n'
 rvev SubagentStart h7; rvhb h7 "" $'Scope: branch diff vs main\nVerdict: Request changes'
-ck "a hand-back Scope moves no record when the last message has the verdict" '[ "$(rvlast tree)" = "$RT3" ] && [ "$(rvlast re)" = 0 ] && [ "$(rvlast verdict)" = "Request changes" ] && [ "$(rvlast blocking)" = 1 ]'
+ck "a hand-back Scope moves no record when the last message has its own Scope" '[ "$(rvlast tree)" = "$RT3" ] && [ "$(rvlast re)" = 0 ] && [ "$(rvlast verdict)" = "Request changes" ] && [ "$(rvlast blocking)" = 1 ]'
 rvreply "branch diff vs main at commit $OC" "Approve — blocking 0"; rvev SubagentStart h8; rvhb h8 "" "Verdict: Approve"
 ck "a hand-back Scope holds when the last message has only a verdict" '[ "$OCT" != "$RT3" ] && [ "$(rvlast tree)" = "$OCT" ] && [ "$(rvlast verdict)" = "Approve" ]'
 printf 'q\n' >> "$RV/a.js"; RT3="$(rvtree)"
@@ -3830,13 +3852,13 @@ mgreset; mgless tests/run.sh >/dev/null; mgtask 'budget: 20\nwaive: tests\nscope
 ck "a later go does not waive the count rule" 'mgm | grep -q "^Measure assertions: 0 assertion"'
 : > "$MGREC"; mgtask 'budget: 20\nwaive: tests\nscope: lib/\n'; printf '@unittest.skip\n' >> "$MG/tests/test_a.py"
 ck "waive: tests lifts the count rule and not the skip rule" '[ "$(mgm)" = "Measure skip: added skip lines in tests: tests/test_a.py:10.
-Measure scope: outside the scope of the go: tests/run.sh, tests/test_a.py. Move the change into the scope, or stop and ask the user for new terms." ]'
+Measure scope: outside the scope of the go: tests/run.sh, tests/test_a.py. The scope of a go cannot change. Move the change into the scope, or stop and ask the user, who can commit by hand or close this task so that a new task takes the wider scope." ]'
 mgtask 'scope: lib/ src/\n'
 ck "the scope is that of the first go"    '[ "$(python3 -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import _records; print(_records.task_base(sys.argv[2], \"m\")[2])" "$REPO_ROOT/hooks" "$MG")" = "lib/" ]'
 mgreset; : > "$MGREC"; mgtask 'budget: 100\nscope: lib/\n'; mgmode enforce; printf 'n\n' > "$MG/NOTES.md"
 ck "at enforce a new ad-hoc doc denies the commit" '[[ "$(mggit)" == *"$DENYD"*"Measure docs: new ad-hoc docs: NOTES.md. Put each under .docs/ or remove it."* ]]'
 rm "$MG/NOTES.md"; printf 'x = 1\n' > "$MG/out.py"
-ck "at enforce a file outside the scope denies the commit" '[[ "$(mggit)" == *"$DENYD"*"Measure scope: outside the scope of the go: out.py. Move the change into the scope, or stop and ask the user for new terms."* ]]'
+ck "at enforce a file outside the scope denies the commit" '[[ "$(mggit)" == *"$DENYD"*"Measure scope: outside the scope of the go: out.py. The scope of a go cannot change. Move the change into the scope, or stop and ask the user, who can commit by hand or close this task so that a new task takes the wider scope."* ]]'
 printf 'n\n' > "$MG/NOTES.md"; mgmode observe; JN="$(jlines)"
 ck "at observe a doc and a file outside the scope pass, and the log holds both" '[ -z "$(mggit)" ] && [ "$(jlines)" = $((JN + 2)) ] && tail -2 "$JL" | head -1 | grep -q "\"would_deny\":\"Measure docs" && tail -1 "$JL" | grep -q "\"would_deny\":\"Measure scope: outside the scope of the go: NOTES.md, out.py"'
 rm "$MG/NOTES.md" "$MG/out.py"; mgmode enforce; printf 'x = 1\n' > "$MG/lib/in.py"

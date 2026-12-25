@@ -8,23 +8,32 @@ disabled guard-git && exit 0
 need_payload guard-git
 
 # A read of the store passes, as an ask stops auto mode at each read. All else asks.
-READERS='cat|head|tail|wc|ls|grep|jq|cut|sort|uniq|stat|diff|shasum'
+READERS='cat|head|tail|wc|ls|grep|rg|jq|cut|tr|sort|uniq|stat|diff|shasum|echo|cd'
+# Only sed -n with a line range: a sed script can write a file.
+SEDREAD='sed -n [0-9]+(,[0-9]+)?p( [A-Za-z0-9_./~%][A-Za-z0-9_./~%:+=-]*)*$'
 store_read() {
-  local t
+  local t moved=""
   case "$(printf '%s/' "$HOOK_CWD" | tr A-Z a-z)" in */.agentic/*) return 1 ;; esac
   # shlex lexes a heredoc body and $'...' unlike bash, so it can miss a redirect there.
   mentions "$CMD" "(^|[^<])<<([^<]|\$)|\\\$['\"]" && return 1
   mentions "$CMD" '\\$' && return 1
-  mentions "$CMD" "/($READERS)([^A-Za-z0-9_.-]|\$)" && return 1
+  mentions "$CMD" "/($READERS|sed)([^A-Za-z0-9_.-]|\$)" && return 1
   # A lone fd number is the tail of 2>&1, which the splitter cuts at the &.
-  grep -Evq "^(($READERS)( |\$)|[0-9]+\$)" <<<"$SEGS" && return 1
+  grep -Evq "^(($READERS)( |\$)|[0-9]+\$|$SEDREAD)" <<<"$SEGS" && return 1
   seg '^sort( .*)? (-[A-Za-z]*[oT]|--)' && return 1
   # Bash expands sort -{r,o} after the guard reads it, so only plain words pass.
   seg '^sort( .*)? [^ ]*[^ A-Za-z0-9_./~,:+=-]' && return 1
   seg '^uniq( .*)? ([^-]|--)' && return 1
+  # The segments show a newline in a sed script as a space, and a w command can follow it.
+  seg '^sed ' && [[ "$CMD" == *$'\n'* ]] && return 1
+  # rg --pre runs a program, and bash can expand { or $ to that option.
+  seg '^rg .*(--|[{$])' && return 1
+  # After a cd, a relative target or ~- can be in the store.
+  seg '^cd( |$)' && moved=1
   t="$(printf '%s' "$CMD" | python3 -I "$HOOK_DIR/_segments.py" --redirects 2>/dev/null)" || return 1
   while IFS= read -r t; do
     [ -z "$t" ] && continue
+    [ -z "$moved" ] || [ "$t" = /dev/null ] || return 1
     [[ "$t" =~ ^[A-Za-z0-9_./~+@%:,=-]+$ && "$(printf '%s' "$t" | tr A-Z a-z)" != *.agentic* ]] || return 1
   done <<<"$t"
 }
@@ -366,7 +375,7 @@ if seg '^git commit( |$)'; then
             log_ask "$(jstr "${line:0:160}" 2>/dev/null)" "$([ "$MMODE" = enforce ] && echo deny || echo would_deny)"
           done <<<"$MISS"
           [ "$MMODE" != enforce ] || deny "$MISS
-Bring each measure inside its limit. If you cannot, stop and report with ASK: the user can commit by hand, or give a new go with new terms." -
+Bring each measure inside its limit. If you cannot, stop and report with ASK: the user can commit by hand, or close this task so that a new task takes new terms." -
         fi
       fi ;;
     # Work outside a task is small, so either check counts. The task path keeps its stricter rule.

@@ -96,8 +96,8 @@ def misses(root, key):
         out.append(f"Measure docs: new ad-hoc docs: {some(docs)}. Put each under .docs/ or remove it.")
     outside = _records.outside(root, base, terms[2]) if terms[2] else []
     if outside:
-        out.append(f"Measure scope: outside the scope of the go: {some(outside)}. Move the change into the scope,"
-                   " or stop and ask the user for new terms.")
+        out.append(f"Measure scope: outside the scope of the go: {some(outside)}. The scope of a go cannot change. Move the change"
+                   " into the scope, or stop and ask the user, who can commit by hand or close this task so that a new task takes the wider scope.")
     return out
 
 

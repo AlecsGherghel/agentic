@@ -70,7 +70,7 @@ forge_reads() {
       return ;;
   esac
   case "$verb" in
-    ""|view|list|ls|diff|checks|check|status|search|browse|download|watch|checkout|clone|verify|trace|get|-*) return 0 ;;
+    ""|view|list|ls|diff|checks|check|status|search|browse|download|watch|checkout|clone|verify|trace|get|item-list|field-list|-*) return 0 ;;
   esac
   return 1
 }
@@ -122,6 +122,26 @@ GATED=""
 # PR aimed elsewhere looks like one here. The raw text can only take a pass away, never give one.
 elsewhere() {
   mentions "$CMD" '(^|[[:space:]])(-C|-R[^[:space:]]*|--repo|--git-dir|--work-tree|--namespace)([[:space:]=]|$)|(^|[[:space:];&|(])(GIT_[A-Z_]*|GH_REPO|GH_HOST|GITLAB_HOST)='
+}
+
+# Prints the plain push for one that differs only by -q, a -C into ROOT, 2>&1 or a pipe into tail, head or cat.
+# Each test below then reads that text. A character that a shell could expand gives no match.
+plain_push() { python3 -I - "$CMD" "$ROOT" "$HOOK_CWD" <<'PY'
+import re, shlex, subprocess, sys
+raw, root, cwd = sys.argv[1:]
+word = r"""(?:"[^"]*"|'[^']*'|[^ "'&|>]+)"""
+m = re.fullmatch(rf"""(cd +{word} *&& *)?git +(?:-C +({word}) +)?push((?: [^&|>]*)?)"""
+                 r"""(?: 2>&1)?(?: *\| *(?:cat|(?:tail|head)(?: +-(?:n *)?[0-9]+)?))? *""", raw.strip(" \n"))
+if not m or not re.fullmatch(r"""[\w ./:@%+=,~"'&|>-]+""", raw.strip(" \n")):
+    sys.exit(1)
+cd, path, args = m.groups()
+if path:
+    top = subprocess.run(["git", "-C", root if cd else cwd, "-C", *shlex.split(path), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if top.returncode or top.stdout.rstrip("\n") != root:
+        sys.exit(1)
+print((cd or "") + shlex.join(["git", "push"] + [a for a in shlex.split(args) if a not in ("-q", "--quiet")]))
+PY
 }
 
 # Each raw segment must be a bare git push, gh or glab: segments() hides git -c, --config-env,
@@ -288,6 +308,7 @@ notice() {
 }
 
 if seg '^git push( |$)'; then
+  PLAIN="$([ -n "$ROOT" ] && plain_push 2>/dev/null)" && { CMD="$PLAIN"; segments "$CMD"; }
   elsewhere && plain_ask push "$PUSHASK"
   while IFS= read -r line; do
     case "$line" in "git push"|"git push "*) push_ok "$line" || plain_ask push "$PUSHASK"; GATED+="push"$'\t'"$line"$'\t'"$PUSHASK"$'\n' ;; esac
