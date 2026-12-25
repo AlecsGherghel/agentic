@@ -133,7 +133,7 @@ Create a pull request that follows the conventions configured for the current re
   constants and usually only need their issue-key prefix + base branch.
 - **Gate** — always previews and asks before pushing / opening the PR, regardless
   of the `push` setting. Under `/flow`, the end-gate report is that preview and
-  its yes the approval; after opening, the PR number goes into `TASK.md`.
+  its yes the approval; after opening, the PR URL goes into `TASK.md`.
 
 ## harness
 Show and change the gate and evidence settings of the registered projects.

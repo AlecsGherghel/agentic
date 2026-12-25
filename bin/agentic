@@ -127,8 +127,10 @@ usage: agentic <command>
   corrections [--since <date>] [--project <substr>]
                        group the corrections users typed, by count and project count
   history <key|PR URL|task> list the sessions and PRs for a ticket, PR or /flow task, with token and cost totals
-  status [--all] [--project <substr>]
+  status [--all] [--offline] [--project <substr>]
                        open /flow tasks of each registered project: stage, age, cost and what each waits for;
+                       it reads the live PR states from GitHub and sets a task with a merged PR to merged
+                       (--offline: no call and no write);
                        a task whose branch is in the default branch counts as merged;
                        then the sessions of the last 24 hours with no task
   faults [--since <date>] [--project <substr>]

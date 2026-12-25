@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The only writer of TASK.md besides the driver: one >> append, never a rewrite.
+# It writes TASK.md with one >> append, never a rewrite. The driver writes the file too, and agentic status closes a merged task.
 # Runs after every skill, agent spawn, Bash call and file edit, failed or not, in every repo: Bash
 # calls pay for the repeat counter before the early exits, so keep that path cheap.
 set -uo pipefail

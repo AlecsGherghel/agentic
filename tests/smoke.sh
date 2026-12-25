@@ -2076,7 +2076,7 @@ OUT="$(stx status)"
 ck "status with no index prints the tasks with no cost" 'grep -Eq "^p1 +T-2 +implementing +[0-9]+m +- +the work$" <<<"$OUT"'
 stx sessions index >/dev/null
 OUT="$(stx status)"; RC=$?
-ck "status prints the stage and what each open task waits for" '[ $RC = 0 ] && grep -Eq "^p1 +T-1 +planned +[0-9]+m +- +the go$" <<<"$OUT" && grep -Eq "^p1 +T-3 +committed .* a yes for the push or the PR$" <<<"$OUT" && grep -Eq "^p1 +T-4 +in-pr .* CI or review \(PR 12\)$" <<<"$OUT"'
+ck "status prints the stage and what each open task waits for" '[ $RC = 0 ] && grep -Eq "^p1 +T-1 +planned +[0-9]+m +- +the go$" <<<"$OUT" && grep -Eq "^p1 +T-3 +committed .* a yes for the push or the PR$" <<<"$OUT" && grep -Eq "^p1 +T-4 +in-pr .* CI or review \(PR 12\) \?$" <<<"$OUT"'
 ck "status sums the cost of the sessions of a task" 'grep -Eq "^p1 +T-2 +implementing +[0-9]+m +\\\$2\.50 +the work$" <<<"$OUT"'
 ck "a red newest check record makes the task wait for a green check" 'grep -Eq "^p2 +U-1 +implementing .* a green check$" <<<"$OUT"'
 ck "the red check is by task: a task with no session in the record waits for the work" 'grep -Eq "^p2 +U-2 +implementing .* the work$" <<<"$OUT"'
@@ -2112,6 +2112,77 @@ git init -q --bare "$ST/p3-origin.git"; git -C "$P3" remote add origin "$ST/p3-o
 ck "a task on main stays while origin lacks its commit" 'grep -Eq "^p3 +V-5 +committed " <<<"$(stx status --project work/p3)"'
 git -C "$P3" push -q origin main
 ck "a task on main hides once origin holds its commit" '! stin "$(stx status --project work/p3)" V-5'
+echo "== status, live PR state"
+LV="$SANDBOX/lv"; LVLOG="$LV/calls"; mkdir -p "$LV/bin" "$LV/.agentic"
+cat > "$LV/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+q="${!#}"; printf '%s\n' "$*" >> "$LVLOG"
+case "$LVMODE" in fail) echo "gh: not logged in" >&2; exit 4 ;; hang) exec sleep 20 ;; esac
+pr() { printf '%s"p%s":{"state":"%s","mergedAt":%s,"isDraft":%s,"reviewDecision":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":%s}}]}}' "$sep" "$n" "$1" "$2" "$3" "$4" "$5"; }
+ok='{"state":"SUCCESS"}'; sep=""; rc=0
+printf '{"data":{"repository":{'
+for n in $(grep -oE 'number:[0-9]+' <<<"$q" | cut -d: -f2); do
+  case "$n" in
+    1) pr MERGED '"2026-01-02T03:04:05Z"' false null "$ok" ;;
+    2) pr OPEN null false '"REVIEW_REQUIRED"' '{"state":"FAILURE"}' ;;
+    3) pr OPEN null false '"REVIEW_REQUIRED"' "$ok" ;;
+    4) pr CLOSED null false null "$ok" ;;
+    5) pr OPEN null true null '{"state":"PENDING"}' ;;
+    6) pr OPEN null false '"CHANGES_REQUESTED"' "$ok" ;;
+    7) pr OPEN null false '"APPROVED"' "$ok" ;;
+    8) pr OPEN null false null null ;;
+    *) printf '%s"p%s":null' "$sep" "$n"; rc=1 ;;
+  esac
+  sep=,
+done
+printf '}}}'; exit $rc
+EOF
+chmod +x "$LV/bin/gh"
+lvx() { HOME="$LV" PATH="$LV/bin:$PATH" LVLOG="$LVLOG" LVMODE="${LVMODE:-}" bash "$REPO_ROOT/bin/agentic" status "$@" 2>&1; }
+lvcalls() { [ ! -e "$LVLOG" ] && echo 0 || grep -c . "$LVLOG"; }
+lvfresh() { rm -f "$LVLOG" "$LV/.agentic/pr-states.json"; }
+lvrow() { grep -Eq "^$1 +$2 .* $3\$" <<<"$OUT"; }
+for r in a b c d; do git init -q "$LV/$r"; done
+git -C "$LV/a" remote add origin git@github.com:Own/a.git
+git -C "$LV/b" remote add origin https://user:remotesecret@github.com/own/b
+git -C "$LV/c" remote add origin https://gitlab.com/own/c.git
+printf '{"version":1,"projects":[{"root":"%s"},{"root":"%s"},{"root":"%s"},{"root":"%s"}]}\n' "$LV/a" "$LV/b" "$LV/c" "$LV/d" > "$LV/.agentic/projects.json"
+sttask "$LV/a" A-1 in-pr 1 2026-01-01T00:00:00Z "- t in-pr"; sttask "$LV/a" A-2 in-pr 2; sttask "$LV/a" A-3 in-pr 3
+lvfresh; OUT="$(lvx --offline --all)"
+ck "status --offline makes no gh call, writes nothing and keeps the text of TASK.md" '[ "$(lvcalls)" = 0 ] && [ ! -e "$LV/.agentic/pr-states.json" ] && lvrow a A-1 "CI or review \(PR 1\)" && grep -qx "stage: in-pr" "$LV/a/.docs/A-1/TASK.md" && ! grep -q "^?" <<<"$OUT"'
+OUT="$(lvx --all)"; RC=$?
+ck "three PRs of one repo take one gh call" '[ $RC = 0 ] && [ "$(lvcalls)" = 1 ] && grep -q "owner:\"own\",name:\"a\"" "$LVLOG"'
+ck "a merged PR prints a closed line and leaves the table" 'grep -qx "closed: a A-1 (PR 1 merged 2026-01-02)" <<<"$OUT" && ! grep -Eq "^a +A-1 " <<<"$OUT"'
+ck "a merged PR sets the stage, updated_at and one Log line, and keeps the rest" '[ "$(sed -E "s/2[0-9]{3}-[0-9T:-]+Z/NOW/" "$LV/a/.docs/A-1/TASK.md")" = "$(printf -- "---\nkey: A-1\ntier: standard\nstage: merged\npr: 1\nupdated_at: NOW\n---\n## Log\n- t in-pr\n- NOW merged")" ] && ! grep -q "2026-01-01" "$LV/a/.docs/A-1/TASK.md"'
+ck "an open PR with a failed check waits for a fix" 'lvrow a A-2 "a fix for CI \(PR 2\)"'
+ck "an open PR with green checks waits for the review" 'lvrow a A-3 "review \(PR 3\)"'
+OUT="$(lvx)"
+ck "a second run in the cache time makes no call and shows the same state" '[ "$(lvcalls)" = 1 ] && lvrow a A-2 "a fix for CI \(PR 2\)" && ! grep -q "^closed:" <<<"$OUT"'
+sed -i.bak -E 's/"at": [0-9]+/"at": 1000/' "$LV/.agentic/pr-states.json"; lvx >/dev/null
+ck "an old cache entry gives a new call" '[ "$(lvcalls)" = 2 ]'
+echo '{bad' > "$LV/.agentic/pr-states.json"; OUT="$(lvx)"
+ck "a corrupt cache counts as empty" '[ "$(lvcalls)" = 3 ] && lvrow a A-3 "review \(PR 3\)"'
+sttask "$LV/b" B-4 in-pr 4; sttask "$LV/b" B-5 in-pr 5; sttask "$LV/b" B-6 in-pr 6; sttask "$LV/b" B-7 in-pr 7; sttask "$LV/b" B-8 in-pr 8; sttask "$LV/b" B-9 in-pr 9; sttask "$LV/b" B-10 implementing 2
+cp "$LV/b/.docs/B-4/TASK.md" "$LV/b4"
+lvfresh; OUT="$(lvx)"; RC=$?
+ck "two repos take two gh calls, and a token in the remote is not printed" '[ $RC = 0 ] && [ "$(lvcalls)" = 2 ] && grep -q "name:\"b\"" "$LVLOG" && ! grep -q remotesecret <<<"$OUT$(cat "$LVLOG")"'
+ck "a closed PR with no merge shows so and leaves the file" 'lvrow b B-4 "PR 4 closed, not merged" && cmp -s "$LV/b4" "$LV/b/.docs/B-4/TASK.md"'
+ck "a draft with running checks waits for CI" 'lvrow b B-5 "CI \(PR 5\), draft"'
+ck "asked changes show in the row" 'lvrow b B-6 "review \(PR 6\), changes requested"'
+ck "an approved PR, and one that needs no review or check, wait for the merge" 'lvrow b B-7 "the merge \(PR 7\)" && lvrow b B-8 "the merge \(PR 8\)"'
+ck "a PR that GitHub does not know gets a mark, and the others keep their state" 'lvrow b B-9 "CI or review \(PR 9\) \?" && [ "$(grep -c "^?: GitHub gave no state" <<<"$OUT")" = 1 ]'
+ck "an open PR of a task before its commit still waits for the work" 'lvrow b B-10 "the work"'
+rm -rf "$LV/a/.docs" "$LV/b/.docs"
+sttask "$LV/d" D-1 in-pr '"https://github.com/other/far/pull/3"'; sttask "$LV/c" C-1 in-pr 3; sttask "$LV/c" C-2 in-pr https://gitlab.com/own/c/-/merge_requests/7
+lvfresh; OUT="$(lvx)"
+ck "a PR URL asks the repo of the URL, and the row shows the number" '[ "$(lvcalls)" = 1 ] && grep -q "owner:\"other\",name:\"far\"" "$LVLOG" && lvrow d D-1 "review \(PR 3\)"'
+ck "another host gets a mark and no call" 'lvrow c C-1 "CI or review \(PR 3\) \?" && lvrow c C-2 "CI or review \(PR 7\) \?"'
+lvfresh; OUT="$(LVMODE=fail lvx)"; RC=$?
+ck "a gh that fails gives a mark and exit 0" '[ $RC = 0 ] && lvrow d D-1 "CI or review \(PR 3\) \?" && [ ! -e "$LV/.agentic/pr-states.json" ]'
+sttask "$LV/a" A-1 in-pr 1; lvfresh; T0=$SECONDS; OUT="$(LVMODE=hang lvx)"; RC=$?
+ck "two gh calls that hang end together at the time limit, with a mark and exit 0" '[ $RC = 0 ] && [ $((SECONDS-T0)) -le 5 ] && [ "$(lvcalls)" = 2 ] && lvrow d D-1 "CI or review \(PR 3\) \?" && lvrow a A-1 "CI or review \(PR 1\) \?" && grep -qx "stage: in-pr" "$LV/a/.docs/A-1/TASK.md"'
+lvfresh; HOME="$LV" PATH="$LV/bin:$PATH" LVLOG="$LVLOG" bash "$REPO_ROOT/bin/agentic" faults >/dev/null
+ck "faults makes no gh call" '[ "$(lvcalls)" = 0 ]'
 echo "== faults"
 OUT="$(stx faults)"; RC=$?
 ck "faults lists a missing root and no other fault" '[ $RC = 0 ] && grep -Eq "^$ST/work/gone +the root is missing$" <<<"$OUT" && ! stin "$OUT" "Hook failures" && ! stin "$OUT" "harness.yml"'

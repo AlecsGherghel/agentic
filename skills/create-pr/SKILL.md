@@ -138,7 +138,7 @@ Only after the user approves, or a gate mode covers the action:
   - `none` → print the exact title, body, and the command the user should run.
 - Report the URL of the new PR/MR.
 - When a `TASK.md` matches the current branch, read it again. Use Edit to set
-  `pr: <number>`, `stage: in-pr` and `updated_at`. In Claude, a hook logs the stage change.
+  `pr: <full URL of the PR>`, `stage: in-pr` and `updated_at`. In Claude, a hook logs the stage change.
   In other tools, append `- <ISO> in-pr` to the Log.
   Never write it again whole.
 

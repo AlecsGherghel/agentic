@@ -145,6 +145,7 @@ updated_at: <ISO>
 ```
 
 - The file holds plain values and no inline comments.
+- `pr` holds the full URL of the PR, because the PR can be in another repo.
 - `scope`, `deps`, `budget`, `waive` and `risk` are the terms of the brief, each a line of words
   with spaces between them. Omit a key that has no value. A `scope` word is a path or a glob,
   and a word that ends in `/` is a folder. `budget` is a number of weighted lines.
