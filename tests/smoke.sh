@@ -2057,7 +2057,7 @@ OUT="$(stx status)"; RC=$?
 ck "status with no registry and no index prints a plain line and exits 0" '[ $RC = 0 ] && stin "$OUT" "No open task" && [ ! -e "$ST/.agentic/sessions.db" ]'
 S1=5555aaaa-0000-4000-8000-000000000001; S2=6666bbbb-0000-4000-8000-000000000002; S3=7777cccc-0000-4000-8000-000000000003; S4=8888dddd-0000-4000-8000-000000000004
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-sttask() { mkdir -p "$1/.docs/$2"; printf -- '---\nkey: %s\ntier: standard\nstage: %s\npr: %s\nupdated_at: %s\n---\n## Log\n%s\n' "$2" "$3" "$4" "${5:-$NOW}" "${6:-}" > "$1/.docs/$2/TASK.md"; }
+sttask() { mkdir -p "$1/.docs/$2"; printf -- '---\nkey: %s\ntier: standard\nstage: %s\nbranch: %s\npr: %s\nupdated_at: %s\n---\n## Log\n%s\n' "$2" "$3" "${7-feat/x}" "$4" "${5:-$NOW}" "${6:-}" > "$1/.docs/$2/TASK.md"; }
 sttask "$ST/work/p1" T-1 planned null
 sttask "$ST/work/p1" T-2 implementing null "" "- $NOW go (session $S1)"
 sttask "$ST/work/p1" T-3 committed null
@@ -2117,8 +2117,9 @@ LV="$SANDBOX/lv"; LVLOG="$LV/calls"; mkdir -p "$LV/bin" "$LV/.agentic"
 cat > "$LV/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 q="${!#}"; printf '%s\n' "$*" >> "$LVLOG"
-case "$LVMODE" in fail) echo "gh: not logged in" >&2; exit 4 ;; hang) exec sleep 20 ;; esac
-pr() { printf '%s"p%s":{"state":"%s","mergedAt":%s,"isDraft":%s,"reviewDecision":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":%s}}]}}' "$sep" "$n" "$1" "$2" "$3" "$4" "$5"; }
+case "$LVMODE" in fail) echo "gh: not logged in" >&2; exit 4 ;; hang) exec sleep 20 ;;
+  race) sed -i.bak "s/^stage:.*/stage: $LVSTAGE/" "$HOME/a/.docs/A-1/TASK.md" ;; esac
+pr() { printf '%s"p%s":{"state":"%s","headRefName":"feat/x","mergedAt":%s,"isDraft":%s,"reviewDecision":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":%s}}]}}' "$sep" "$n" "$1" "$2" "$3" "$4" "$5"; }
 ok='{"state":"SUCCESS"}'; sep=""; rc=0
 printf '{"data":{"repository":{'
 for n in $(grep -oE 'number:[0-9]+' <<<"$q" | cut -d: -f2); do
@@ -2153,7 +2154,7 @@ ck "status --offline makes no gh call, writes nothing and keeps the text of TASK
 OUT="$(lvx --all)"; RC=$?
 ck "three PRs of one repo take one gh call" '[ $RC = 0 ] && [ "$(lvcalls)" = 1 ] && grep -q "owner:\"own\",name:\"a\"" "$LVLOG"'
 ck "a merged PR prints a closed line and leaves the table" 'grep -qx "closed: a A-1 (PR 1 merged 2026-01-02)" <<<"$OUT" && ! grep -Eq "^a +A-1 " <<<"$OUT"'
-ck "a merged PR sets the stage, updated_at and one Log line, and keeps the rest" '[ "$(sed -E "s/2[0-9]{3}-[0-9T:-]+Z/NOW/" "$LV/a/.docs/A-1/TASK.md")" = "$(printf -- "---\nkey: A-1\ntier: standard\nstage: merged\npr: 1\nupdated_at: NOW\n---\n## Log\n- t in-pr\n- NOW merged")" ] && ! grep -q "2026-01-01" "$LV/a/.docs/A-1/TASK.md"'
+ck "a merged PR sets the stage, updated_at and one Log line, and keeps the rest" '[ "$(sed -E "s/2[0-9]{3}-[0-9T:-]+Z/NOW/" "$LV/a/.docs/A-1/TASK.md")" = "$(printf -- "---\nkey: A-1\ntier: standard\nstage: merged\nbranch: feat/x\npr: 1\nupdated_at: NOW\n---\n## Log\n- t in-pr\n- NOW merged")" ] && ! grep -q "2026-01-01" "$LV/a/.docs/A-1/TASK.md"'
 ck "an open PR with a failed check waits for a fix" 'lvrow a A-2 "a fix for CI \(PR 2\)"'
 ck "an open PR with green checks waits for the review" 'lvrow a A-3 "review \(PR 3\)"'
 OUT="$(lvx)"
@@ -2181,6 +2182,31 @@ lvfresh; OUT="$(LVMODE=fail lvx)"; RC=$?
 ck "a gh that fails gives a mark and exit 0" '[ $RC = 0 ] && lvrow d D-1 "CI or review \(PR 3\) \?" && [ ! -e "$LV/.agentic/pr-states.json" ]'
 sttask "$LV/a" A-1 in-pr 1; lvfresh; T0=$SECONDS; OUT="$(LVMODE=hang lvx)"; RC=$?
 ck "two gh calls that hang end together at the time limit, with a mark and exit 0" '[ $RC = 0 ] && [ $((SECONDS-T0)) -le 5 ] && [ "$(lvcalls)" = 2 ] && lvrow d D-1 "CI or review \(PR 3\) \?" && lvrow a A-1 "CI or review \(PR 1\) \?" && grep -qx "stage: in-pr" "$LV/a/.docs/A-1/TASK.md"'
+rm -rf "$LV"/[a-d]/.docs
+U1=https://github.com/own/a/pull/1
+sttask "$LV/a" N-1 in-pr 1 "" "" feat/other; sttask "$LV/a" N-2 in-pr 1 "" "" ""; sttask "$LV/a" N-3 in-pr "$U1" "" "" feat/other; sttask "$LV/a" N-4 in-pr 2 "" "" feat/other
+sttask "$LV/a" Y-1 in-pr "$U1"; sttask "$LV/a" Y-2 in-pr "$U1" "" "" ""
+for s in planned implementing checked reviewed; do sttask "$LV/b" "E-$s" "$s" 1; done
+sttask "$LV/b" Y-3 committed 1
+cp -R "$LV/a/.docs" "$LV/a0"; cp -R "$LV/b/.docs" "$LV/b0"; lvfresh; OUT="$(lvx)"
+lvsame() { cmp -s "$LV/${1}0/$2/TASK.md" "$LV/$1/.docs/$2/TASK.md"; }
+ck "a merged PR of another branch, by number or URL, gives a mark and no write" 'lvrow a N-1 "CI or review \(PR 1\) \?" && lvrow a N-3 "CI or review \(PR 1\) \?" && lvsame a N-1 && lvsame a N-3'
+ck "a number in a task with no branch gives a mark and no write" 'lvrow a N-2 "CI or review \(PR 1\) \?" && lvsame a N-2'
+ck "an open PR of another branch gives a mark" 'lvrow a N-4 "CI or review \(PR 2\) \?"'
+ck "a merged PR URL closes a task of its branch, and a task with no branch" 'grep -q "^closed: a Y-1 " <<<"$OUT" && grep -q "^closed: a Y-2 " <<<"$OUT"'
+ck "a merged PR before the commit shows so and leaves the file" 'lvrow b E-planned "the go \(PR 1 merged\)" && lvrow b E-implementing "the work \(PR 1 merged\)" && lvrow b E-checked "the review \(PR 1 merged\)" && lvrow b E-reviewed "the commit \(PR 1 merged\)" && lvsame b E-planned && lvsame b E-implementing && lvsame b E-checked && lvsame b E-reviewed'
+ck "a merged PR closes a task at committed" 'grep -q "^closed: b Y-3 " <<<"$OUT" && grep -qx "stage: merged" "$LV/b/.docs/Y-3/TASK.md"'
+rm -rf "$LV"/[ab]/.docs; sttask "$LV/a" A-1 in-pr 1; lvfresh; OUT="$(LVMODE=race LVSTAGE=implementing lvx)"
+ck "a task that goes back to implementing during the call stays open" 'lvrow a A-1 "the work \(PR 1 merged\)" && grep -qx "stage: implementing" "$LV/a/.docs/A-1/TASK.md" && ! grep -q "^closed:" <<<"$OUT"'
+sttask "$LV/a" A-1 in-pr 1; lvfresh; OUT="$(LVMODE=race LVSTAGE=abandoned lvx)"
+ck "a task that ends during the call keeps its stage and does not show" 'grep -qx "stage: abandoned" "$LV/a/.docs/A-1/TASK.md" && ! grep -q "A-1" <<<"$OUT"'
+cat > "$LV/norename.cjs" <<'EOF'
+const fs = require('node:fs'), rename = fs.renameSync;
+fs.renameSync = (a, b) => { if (b.endsWith('TASK.md')) throw new Error('EPERM'); rename(a, b); };
+require('node:module').syncBuiltinESMExports();
+EOF
+sttask "$LV/a" A-1 in-pr 1; lvfresh; OUT="$(NODE_OPTIONS="--require=$LV/norename.cjs" lvx)"
+ck "a failed write shows so, keeps the file and leaves no temporary file" 'lvrow a A-1 "PR 1 merged, TASK.md not written" && grep -qx "stage: in-pr" "$LV/a/.docs/A-1/TASK.md" && ! ls "$LV/a/.docs/A-1" | grep -q "tmp$"'
 lvfresh; HOME="$LV" PATH="$LV/bin:$PATH" LVLOG="$LVLOG" bash "$REPO_ROOT/bin/agentic" faults >/dev/null
 ck "faults makes no gh call" '[ "$(lvcalls)" = 0 ]'
 echo "== faults"

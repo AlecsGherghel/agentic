@@ -129,7 +129,8 @@ usage: agentic <command>
   history <key|PR URL|task> list the sessions and PRs for a ticket, PR or /flow task, with token and cost totals
   status [--all] [--offline] [--project <substr>]
                        open /flow tasks of each registered project: stage, age, cost and what each waits for;
-                       it reads the live PR states from GitHub and sets a task with a merged PR to merged
+                       it reads the live PR states from GitHub, and sets a committed task to merged
+                       when the PR of its branch merged
                        (--offline: no call and no write);
                        a task whose branch is in the default branch counts as merged;
                        then the sessions of the last 24 hours with no task
