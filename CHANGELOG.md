@@ -5,6 +5,13 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v6.0.1
+The guards ask less for harmless forms:
+- A push passes as the plain push with `-q`, with `git -C <path>` into the same repo, with a trailing `2>&1`, or with a pipe into `cat`, `tail` or `head`. With a pipe, read the output: the exit code is that of the pipe.
+- More reads of `~/.agentic/records` and `~/.agentic/trusted` pass: `rg`, `tr`, `echo`, `cd` and `sed -n N[,M]p`. A write there still asks.
+- `gh project item-list` and `gh project field-list` pass as reads.
+- The scope refusal of the commit gate no longer names "new terms" for the same task. The scope of a go cannot change: commit by hand, or close the task and start a new one.
+
 ## v6.0.0
 `/flow` starts by name only, and a checked push can go out with no task:
 - The agent starts `/flow` only when you type it or ask for it by name. In all other work it works directly. It ends with the changed files, and it says so when no reviewer read them.
