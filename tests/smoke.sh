@@ -2132,6 +2132,7 @@ for n in $(grep -oE 'number:[0-9]+' <<<"$q" | cut -d: -f2); do
     6) pr OPEN null false '"CHANGES_REQUESTED"' "$ok" ;;
     7) pr OPEN null false '"APPROVED"' "$ok" ;;
     8) pr OPEN null false null null ;;
+    10) pr OPEN null false null "$ok" ;;
     *) printf '%s"p%s":null' "$sep" "$n"; rc=1 ;;
   esac
   sep=,
@@ -2163,15 +2164,16 @@ sed -i.bak -E 's/"at": [0-9]+/"at": 1000/' "$LV/.agentic/pr-states.json"; lvx >/
 ck "an old cache entry gives a new call" '[ "$(lvcalls)" = 2 ]'
 echo '{bad' > "$LV/.agentic/pr-states.json"; OUT="$(lvx)"
 ck "a corrupt cache counts as empty" '[ "$(lvcalls)" = 3 ] && lvrow a A-3 "review \(PR 3\)"'
-sttask "$LV/b" B-4 in-pr 4; sttask "$LV/b" B-5 in-pr 5; sttask "$LV/b" B-6 in-pr 6; sttask "$LV/b" B-7 in-pr 7; sttask "$LV/b" B-8 in-pr 8; sttask "$LV/b" B-9 in-pr 9; sttask "$LV/b" B-10 implementing 2
+sttask "$LV/b" B-4 in-pr 4; sttask "$LV/b" B-5 in-pr 5; sttask "$LV/b" B-6 in-pr 6; sttask "$LV/b" B-7 in-pr 7; sttask "$LV/b" B-8 in-pr 8; sttask "$LV/b" B-9 in-pr 9; sttask "$LV/b" B-10 implementing 2; sttask "$LV/b" B-11 in-pr 10
 cp "$LV/b/.docs/B-4/TASK.md" "$LV/b4"
 lvfresh; OUT="$(lvx)"; RC=$?
 ck "two repos take two gh calls, and a token in the remote is not printed" '[ $RC = 0 ] && [ "$(lvcalls)" = 2 ] && grep -q "name:\"b\"" "$LVLOG" && ! grep -q remotesecret <<<"$OUT$(cat "$LVLOG")"'
 ck "a closed PR with no merge shows so and leaves the file" 'lvrow b B-4 "PR 4 closed, not merged" && cmp -s "$LV/b4" "$LV/b/.docs/B-4/TASK.md"'
 ck "a draft with running checks waits for CI" 'lvrow b B-5 "CI \(PR 5\), draft"'
 ck "asked changes show in the row" 'lvrow b B-6 "review \(PR 6\), changes requested"'
-ck "an approved PR, and one that needs no review or check, wait for the merge" 'lvrow b B-7 "the merge \(PR 7\)" && lvrow b B-8 "the merge \(PR 8\)"'
-ck "a PR that GitHub does not know gets a mark, and the others keep their state" 'lvrow b B-9 "CI or review \(PR 9\) \?" && [ "$(grep -c "^?: GitHub gave no state" <<<"$OUT")" = 1 ]'
+ck "an approved PR waits for the merge" 'lvrow b B-7 "the merge \(PR 7\)" && ! grep -q "review or the merge (PR 7)" <<<"$OUT"'
+ck "a PR with no review decision waits for the review or the merge, with green checks or none" 'lvrow b B-11 "review or the merge \(PR 10\)" && lvrow b B-8 "review or the merge \(PR 8\)"'
+ck "a PR that GitHub does not know gets a mark, and the others keep their state" 'lvrow b B-9 "CI or review \(PR 9\) \?" && [ "$(grep -cxF "?: no GitHub state for this task: no answer, or the PR is of another branch. The row shows only what TASK.md says." <<<"$OUT")" = 1 ]'
 ck "an open PR of a task before its commit still waits for the work" 'lvrow b B-10 "the work"'
 rm -rf "$LV/a/.docs" "$LV/b/.docs"
 sttask "$LV/d" D-1 in-pr '"https://github.com/other/far/pull/3"'; sttask "$LV/c" C-1 in-pr 3; sttask "$LV/c" C-2 in-pr https://gitlab.com/own/c/-/merge_requests/7
