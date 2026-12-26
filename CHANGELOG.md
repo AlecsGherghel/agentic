@@ -5,6 +5,16 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v6.1.0
+`agentic status` shows the live state of each PR:
+- For a task with a PR, it makes one `gh` call for each GitHub repo, all in parallel. It keeps the answer for 2 minutes. Twenty tasks take about one second.
+- `waits for` names the CI, the review or the merge.
+- When the PR merged, it sets `stage: merged` in `TASK.md` and prints a `closed:` line. It does so only from stage `committed` on, and only when the PR branch is the `branch:` of the task.
+- A task stays open when its local branch has commits after the merged PR. `waits for` then names the push.
+- A `?` marks a PR of another branch, or a PR with no answer from GitHub in 3 seconds.
+- New flag `--offline`: no call, and no file changes.
+- `/flow` and `/create-pr` write the full PR URL to `pr:`, so a PR in another repo resolves.
+
 ## v6.0.1
 The guards ask less for harmless forms:
 - A push passes as the plain push with `-q`, with `git -C <path>` into the same repo, with a trailing `2>&1`, or with a pipe into `cat`, `tail` or `head`. With a pipe, read the output: the exit code is that of the pipe.
