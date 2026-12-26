@@ -2173,7 +2173,7 @@ ck "a draft with running checks waits for CI" 'lvrow b B-5 "CI \(PR 5\), draft"'
 ck "asked changes show in the row" 'lvrow b B-6 "review \(PR 6\), changes requested"'
 ck "an approved PR waits for the merge" 'lvrow b B-7 "the merge \(PR 7\)" && ! grep -q "review or the merge (PR 7)" <<<"$OUT"'
 ck "a PR with no review decision waits for the review or the merge, with green checks or none" 'lvrow b B-11 "review or the merge \(PR 10\)" && lvrow b B-8 "review or the merge \(PR 8\)"'
-ck "a PR that GitHub does not know gets a mark, and the others keep their state" 'lvrow b B-9 "CI or review \(PR 9\) \?" && [ "$(grep -cxF "?: no GitHub state for this task: no answer, or the PR is of another branch. The row shows only what TASK.md says." <<<"$OUT")" = 1 ]'
+ck "a PR that GitHub does not know gets a mark, and the others keep their state" 'lvrow b B-9 "CI or review \(PR 9\) \?" && [ "$(grep -cxF "?: no GitHub state for this task, so the row shows only what TASK.md says." <<<"$OUT")" = 1 ]'
 ck "an open PR of a task before its commit still waits for the work" 'lvrow b B-10 "the work"'
 rm -rf "$LV/a/.docs" "$LV/b/.docs"
 sttask "$LV/d" D-1 in-pr '"https://github.com/other/far/pull/3"'; sttask "$LV/c" C-1 in-pr 3; sttask "$LV/c" C-2 in-pr https://gitlab.com/own/c/-/merge_requests/7

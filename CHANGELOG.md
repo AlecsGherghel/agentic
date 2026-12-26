@@ -5,6 +5,11 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v6.1.1
+Two texts of `agentic status` are true now:
+- `waits for` says `the merge` only for an approved PR. A PR with no review decision shows `review or the merge`.
+- The `?` line no longer blames GitHub for a PR of another branch.
+
 ## v6.1.0
 `agentic status` shows the live state of each PR:
 - For a task with a PR, it makes one `gh` call for each GitHub repo, all in parallel. It keeps the answer for 2 minutes. Twenty tasks take about one second.
