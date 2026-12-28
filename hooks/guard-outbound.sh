@@ -209,7 +209,7 @@ for s in split(sys.argv[2].replace("\\\n", ""))[0]:
     name, short = ("--base", "B") if t[0] == "gh" else ("--target-branch", "b")
     for i, w in enumerate(t):
         before = t[i - 1]
-        if (w == name or w.startswith((name + "=", "-" + short))) and before.startswith("-") and "=" not in before and before not in SWITCHES[t[0]].split():
+        if (w == name or w.startswith((name + "=", "-" + short))) and re.match("--?[A-Za-z]", before) and "=" not in before and before not in SWITCHES[t[0]].split():
             sys.exit(1)
         if w in (name, "-" + short):
             found.append("".join(t[i + 1:i + 2]))

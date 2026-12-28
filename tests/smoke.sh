@@ -3251,7 +3251,7 @@ for c in "$PR --base main --base release/1.2" "$PR --base main -B release/1.2" "
   "$PR && $PR --base release/1.2" "gh pr create --title x -b --base=feat/g" "gh pr create --title x --body -Bfeat/g" "glab mr create -t x -d --target-branch=feat/g"; do
   ck "a base in doubt stops a direct PR: $c" 'dgmiss direct-pr-base "the base branch of the PR cannot be read" "$c"'
 done
-for c in "gh pr create --title x -d --base main" "gh pr create --title=x --base main" "glab mr create --fill --yes -b main" "git push -u origin feat/g && $PR --base main"; do
+for c in "gh pr create --title x -d --base main" "gh pr create --title=x --base main" "glab mr create --fill --yes -b main" "gh pr create --title x --body '- Fix a' --base main" "git push -u origin feat/g && $PR --base main"; do
   gm_cfg direct direct ask
   ck "a base flag after a switch or a value passes: $c" '[ "$(gdec "$c")" = allow ]'
 done

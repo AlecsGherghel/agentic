@@ -5,6 +5,16 @@ Version rule:
 - Minor: adds a skill or a command.
 - Patch: fixes a fault.
 
+## v6.2.0
+A checked PR can go out with no task:
+- New gate value `pr: direct`, off by default. Set it with `agentic config <project> pr=direct`, then run `agentic trust`.
+- A plain `gh pr create` or `glab mr create` of a feature branch with no task then needs no second yes.
+- It needs a clean tree, a passed `check.full` record, and the branch on the remote at `HEAD`.
+- It needs no weaker test and no risk file in a commit that the base lacks. The base is the branch that `--base` names, else the default branch.
+- A base in doubt asks: two base flags, two PR commands, a base with no fetched ref, or a git config `branch.<name>.gh-merge-base`.
+- A shared branch always asks with no task, as for a direct push.
+- A branch with an open `/flow` task keeps the gate of that task.
+
 ## v6.1.1
 Two texts of `agentic status` are true now:
 - `waits for` says `the merge` only for an approved PR. A PR with no review decision shows `review or the merge`.
