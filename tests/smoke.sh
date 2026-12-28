@@ -3235,6 +3235,22 @@ dp src/b.py 'def b():\n    return 2\n'
 for c in "gh pr create --fill | tee /tmp/x" "gh pr create -R o/r --fill" "gh pr create --fill --head other" "git status && gh pr create --fill"; do
   ck "a direct PR is only the plain form: $c" 'dgmiss not-plain "the command is not one plain PR create" "$c"'
 done
+# main holds a hooks commit that release/1.2 lacks, and the feature branch starts from main.
+OLDL="$(git -C "$GM" rev-parse main)"; git -C "$GM" update-ref refs/remotes/origin/release/1.2 main
+( cd "$GM" && git switch -q main && mkdir -p hooks && echo x > hooks/x.sh && git add hooks && git -c user.email=t@t -c user.name=t commit -q -m hook \
+  && git update-ref refs/remotes/origin/main main && git switch -q feat/g ) >/dev/null 2>&1
+dp src/b.py 'def b():\n    return 2\n'
+for c in "$PR" "$PR --base main" "$PR --base=main" "$PR -B main" "$PR -Bmain" "$PR -b --base-text" "glab mr create --fill -b main" "$PR --body '--base release/1.2'" "$PR --title '#12 a' --body \"\$B # \\\" {\" --base main"; do
+  ck "a direct PR into main passes: $c" '[ "$(gdec "$c")" = allow ]'
+done
+for c in "$PR --base release/1.2" "$PR --base=release/1.2" "$PR -B release/1.2" "$PR -B=release/1.2" "$PR --base \\"$'\n'"release/1.2" "$PR --ba\\"$'\n'"se release/1.2" "glab mr create --fill --target-branch release/1.2" "glab mr create --fill -b release/1.2"; do
+  ck "a direct PR is judged against the base it names: ${c//$'\n'/ }" 'dgmiss direct-risk "Risk: hooks/x.sh (hooks)." "$c"'
+done
+ck "a base with no fetched ref stops a direct PR" 'dgmiss direct-range "origin has no fetched ref of the base gone, so the commits that the PR holds are unknown" "$PR --base gone"'
+for c in "$PR --base main --base release/1.2" "$PR --base main -B release/1.2" "$PR --base" "$PR --base=" "$PR --base ''" "$PR -fB release/1.2" "$PR \$FLAGS" "$PR {--base,release/1.2}" "$PR # --base main"; do
+  ck "a base in doubt stops a direct PR: $c" 'dgmiss direct-pr-base "the base branch of the PR cannot be read" "$c"'
+done
+git -C "$GM" branch -q -f main "$OLDL"; git -C "$GM" update-ref refs/remotes/origin/main "$OLDL"; git -C "$GM" update-ref -d refs/remotes/origin/release/1.2
 gm_cfg ask ask ask; sed -i.bak 's/^  pr: ask$/  pr: direct/' "$GM/.agentic/harness.yml"
 ck "pr: direct in the live harness.yml only gives no pass" 'grep -qx "  pr: direct" "$GM/.agentic/harness.yml" && out="$(gout "$PR")" && [[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" != *"Evidence gate"* ]]'
 node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1

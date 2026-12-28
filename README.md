@@ -351,13 +351,15 @@ second yes. The value of `push` does not matter. The PR goes out when all of the
 - The command is `gh pr create` or `glab mr create` for the present branch, run alone.
 - The work tree is the tree of `HEAD`, and the newest trusted `check.full` record of that tree passed.
 - The branch is on the remote at `HEAD`. The hook reads the local remote-tracking ref and makes no network call.
-- `origin` has a fetched ref of the default branch. The PR holds each commit that this ref lacks.
+- `origin` has a fetched ref of the base. The base is the branch that `--base` or `--target-branch` names, else the default branch.
+  The hook judges each commit that this ref lacks.
 - The PR adds no skip to a test, and it changes or removes no assertion line.
 - No commit of the PR touches a risk area, also when a later commit removes the file.
 - The PR holds no commit made since the go of a `/flow` task on this branch.
 
-The hook does not read the title, the body or the `--base` of the PR. A miss and a pass work as for a direct push.
-The tag of a branch that is not on the remote is `direct-pr-remote`.
+The hook does not read the title or the body of the PR. Two base flags are a miss, and so is a comment, a `$` or a `{` outside quotes.
+A miss and a pass work as for a direct push.
+The tag of a branch that is not on the remote is `direct-pr-remote`. The tag of a base that the hook cannot read is `direct-pr-base`.
 An older release reads `pr: direct` as `ask`.
 
 ## Guardrails

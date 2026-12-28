@@ -185,6 +185,36 @@ for s in segs:
 PY
 }
 
+# Prints the base branch that a PR create names, and nothing when it names none. Exit 1 on any doubt: two base
+# flags, an empty value, a cluster such as -fB, or an unquoted comment, $ or {, because each can hide a base.
+pr_base() { python3 -I - "$HOOK_DIR" "$CMD" <<'PY'
+import re, shlex, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from _segments import split
+found = []
+for s in split(sys.argv[2].replace("\\\n", ""))[0]:
+    t = shlex.split(s)
+    if t[0] not in ("gh", "glab"):
+        continue
+    if re.search(r"\s#|[${]", re.sub(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", "_", s, flags=re.S)):
+        sys.exit(1)
+    name, short = ("--base", "B") if t[0] == "gh" else ("--target-branch", "b")
+    for i, w in enumerate(t):
+        if w in (name, "-" + short):
+            found.append("".join(t[i + 1:i + 2]))
+        elif w.startswith(name + "="):
+            found.append(w[len(name) + 1:])
+        elif w.startswith("-" + short):
+            found.append(re.sub("^=", "", w[2:]))
+        elif re.match("-[A-Za-z]+" + short, w):
+            sys.exit(1)
+if len(found) > 1 or found == [""]:
+    sys.exit(1)
+print(*found)
+PY
+}
+
 # push.default=matching or upstream, or a configured refspec, can send a push to other branches.
 # git maps the <branch> of `git push <remote> <branch>` through upstream and the refspecs too.
 implicit_push_ok() {
@@ -233,7 +263,7 @@ direct_ready() {
 # Each failure past mode ask leaves its reason in GATE_WHY and its tag in GATE_TAG, and gives the ask.
 # The tag of a miss holds only the item names: the text can hold a task key or a path.
 gate_passes() {
-  local out prefix="" action="$1"
+  local out base prefix="" action="$1"
   GATE_WHY=""; GATE_TAG=""
   [ -n "$ROOT" ] || return 1
   if [ -z "$HOOK_SESSION" ]; then
@@ -245,7 +275,11 @@ gate_passes() {
     direct_ready "$1" || return 1
     prefix="direct-"; GATE_MODE=direct; GATE_TASK=""; GATE_ITEMS="check tests risk"
     set -- direct "$ROOT" "$(harness_cmd "$ROOT" full)" "$(trusted_harness "$ROOT")" "$([ "$1" = push ] && push_remote "$2")"
-    [ "$action" = push ] || set -- "$@" "$(default_branch "$ROOT")"
+    if [ "$action" = pr ]; then
+      GATE_WHY="Evidence gate: the base branch of the PR cannot be read from the command; give it one time, as --base <branch> or --target-branch <branch>."; GATE_TAG=direct-pr-base
+      base="$(pr_base 2>/dev/null)" || return 1
+      set -- "$@" "${base:-$(default_branch "$ROOT")}"
+    fi
   else
     gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
     GATE_ITEMS="check review measures tests scope risk"
@@ -268,7 +302,7 @@ gate_passes() {
          *"does not name"*) GATE_TAG=go-action ;;
          *"not the tree of HEAD"*) GATE_TAG="${prefix}dirty-tree" ;;
          *"is not on the remote"*) GATE_TAG=direct-pr-remote ;;
-         *"no known commit of the remote"*) GATE_TAG=direct-range ;;
+         *"no known commit of the remote"*|*"no fetched ref of the base"*) GATE_TAG=direct-range ;;
          *"no open task judges"*) GATE_TAG=direct-task ;;
          *"older than the task base"*) GATE_TAG=old-commits ;;
        esac

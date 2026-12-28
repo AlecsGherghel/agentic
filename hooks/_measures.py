@@ -188,18 +188,20 @@ def sent_files(root, old):
 # TASK.md is the agent's to edit, so a dropped task or a changed branch: line must not open this path for
 # the commits of the task. Only the go record tells.
 # shortcut: work after the task on the same branch asks too, upgrade when a record marks the end of a task
-# default is the default branch, for a PR only: the PR holds each commit that this branch of origin lacks.
-def direct(root, cmd, trusted, remote, default=""):
+# into is the base branch, for a PR only: the PR holds each commit that this branch of origin lacks.
+def direct(root, cmd, trusted, remote, into=""):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
         return DIRTY, []
     remote, branch, old = remote_tip(root, remote)
-    what = "the PR holds" if default else "the push sends"
-    if default:
+    what = "the PR holds" if into else "the push sends"
+    if into:
         tip, now = (_defs.git(root, "rev-parse", "-q", "--verify", f"{r}^{{commit}}").stdout.strip() for r in (f"refs/remotes/{remote}/{branch}", "HEAD"))
         if branch == "HEAD" or tip != now:
             return f"the branch is not on the remote {remote} at HEAD; push it first", []
-        remote, old = "origin", _defs.git(root, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{default}^{{commit}}").stdout.strip()
+        remote, old = "origin", _defs.git(root, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{into}^{{commit}}").stdout.strip()
+        if not old:
+            return f"origin has no fetched ref of the base {into}, so the commits that the PR holds are unknown", []
     base = _defs.git(root, "merge-base", old, "HEAD").stdout.strip() if old else ""
     if not base:
         return f"HEAD holds no known commit of the remote {remote}, so the commits that {what} are unknown", []
@@ -307,6 +309,6 @@ if __name__ == "__main__":
         sys.exit(0)
     if len(a) != 2:
         sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action> [<remote>]"
-                 " | direct <root> <check.full> <trusted copy> <remote> [<default branch>] | passed <root> <action> <head> <branch> <remote> <items>")
+                 " | direct <root> <check.full> <trusted copy> <remote> [<base branch>] | passed <root> <action> <head> <branch> <remote> <items>")
     for line in misses(*a):
         print(line)
