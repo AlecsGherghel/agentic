@@ -184,21 +184,28 @@ def sent_files(root, old):
     return sorted(set(out))
 
 
-# A push with no /flow task: no go, so no scope, no measures and no review. The same shape as gate().
+# A push or a PR with no /flow task: no go, so no scope, no measures and no review. The same shape as gate().
 # TASK.md is the agent's to edit, so a dropped task or a changed branch: line must not open this path for
 # the commits of the task. Only the go record tells.
 # shortcut: work after the task on the same branch asks too, upgrade when a record marks the end of a task
-def direct(root, cmd, trusted, remote):
+# default is the default branch, for a PR only: the PR holds each commit that this branch of origin lacks.
+def direct(root, cmd, trusted, remote, default=""):
     head = _records.tree(root, "HEAD")
     if not head or head != _records.tree(root):
         return DIRTY, []
     remote, branch, old = remote_tip(root, remote)
+    what = "the PR holds" if default else "the push sends"
+    if default:
+        tip, now = (_defs.git(root, "rev-parse", "-q", "--verify", f"{r}^{{commit}}").stdout.strip() for r in (f"refs/remotes/{remote}/{branch}", "HEAD"))
+        if branch == "HEAD" or tip != now:
+            return f"the branch is not on the remote {remote} at HEAD; push it first", []
+        remote, old = "origin", _defs.git(root, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{default}^{{commit}}").stdout.strip()
     base = _defs.git(root, "merge-base", old, "HEAD").stdout.strip() if old else ""
     if not base:
-        return f"HEAD holds no known commit of the remote {remote}, so the commits that the push sends are unknown", []
+        return f"HEAD holds no known commit of the remote {remote}, so the commits that {what} are unknown", []
     for r in _records.read(root, "go"):
         if r.get("branch") == branch and _defs.git(root, "rev-list", "--count", "HEAD", f"^{r.get('base')}", f"^{old}").stdout.strip() != "0":
-            return f"the push sends commits made since the go of the /flow task {r.get('key')}, which no open task judges", []
+            return f"{what} commits made since the go of the /flow task {r.get('key')}, which no open task judges", []
     skips = tests(root, base, head)[0]
     risky = [f"{r} ({a})" for r in sent_files(root, old) for a in [risk_area(r, project_risk(trusted))] if a]
     return "", [check_item(root, head, cmd),
@@ -271,19 +278,19 @@ def gate(root, key, cmd, trusted, action, remote=""):
     return "", items
 
 
-def gate_text(key, pre, items):
+def gate_text(subject, pre, items):
     if pre:
         return f"Evidence gate: {pre}."
     miss = [(n, d) for n, d, _ in items if d]
     if not miss:
         return "  " + " · ".join(v for _, _, v in items)
-    return (f"Evidence gate miss — {', '.join(n for n, _ in miss)} ({len(miss)} of {len(items)}), {f'task {key}' if key else 'direct push'}. "
+    return (f"Evidence gate miss — {', '.join(n for n, _ in miss)} ({len(miss)} of {len(items)}), {subject}. "
             + " ".join(f"{n}: {d}." for n, d in miss))
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) in (6, 7) and a[0] in ("gate", "items") or len(a) == 5 and a[0] == "direct":
+    if len(a) in (6, 7) and a[0] in ("gate", "items") or len(a) in (5, 6) and a[0] == "direct":
         try:
             pre, items = direct(*a[1:]) if a[0] == "direct" else gate(*a[1:])
         except Exception:
@@ -291,7 +298,7 @@ if __name__ == "__main__":
         if a[0] == "items":
             print("\n".join([f"MISS  {pre}"] if pre else [f"{'MISS' if d else 'ok  '}  {n}: {d or v}" for n, d, v in items]))
         else:
-            print(gate_text("" if a[0] == "direct" else a[2], pre, items))
+            print(gate_text(f"task {a[2]}" if a[0] == "gate" else "direct PR" if len(a) == 6 else "direct push", pre, items))
         sys.exit(1 if pre or any(d for _, d, _ in items) else 0)
     if len(a) == 7 and a[0] == "passed":
         _records.write(a[1], {"kind": "gate", "action": a[2], "tree": _records.tree(a[1], "HEAD"), "head": a[3], "branch": a[4],
@@ -300,6 +307,6 @@ if __name__ == "__main__":
         sys.exit(0)
     if len(a) != 2:
         sys.exit("usage: _measures.py <root> <key> | gate|items <root> <key> <check.full> <trusted copy> <action> [<remote>]"
-                 " | direct <root> <check.full> <trusted copy> <remote> | passed <root> <action> <head> <branch> <remote> <items>")
+                 " | direct <root> <check.full> <trusted copy> <remote> [<default branch>] | passed <root> <action> <head> <branch> <remote> <items>")
     for line in misses(*a):
         print(line)

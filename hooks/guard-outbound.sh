@@ -218,13 +218,14 @@ forge_action() {
   case "$1 ${2:-} ${3:-}" in "gh pr create"|"glab mr create") echo pr ;; esac
 }
 
-# The branch and config tests of a direct push, before its items. A failure leaves GATE_WHY and GATE_TAG.
+# The branch and config tests of a direct push or PR, before its items. A failure leaves GATE_WHY and GATE_TAG.
 direct_ready() {
   local def; def="$(default_branch "$ROOT")"
   GATE_WHY="Evidence gate: no default branch is known (no origin/HEAD, main or master)."; GATE_TAG=direct-no-default
   [ -n "$def" ] || return 1
-  GATE_WHY="Evidence gate: this is a shared branch, and a push of it with no open /flow task always needs a yes."; GATE_TAG=direct-branch
+  GATE_WHY="Evidence gate: this is a shared branch, and a push or a PR of it with no open /flow task always needs a yes."; GATE_TAG=direct-branch
   case "$BRANCH" in "$def"|main|master|develop|staging|prod|production|release*) return 1 ;; esac
+  [ "$1" = push ] || return 0
   GATE_WHY="Evidence gate: push.followTags is set, so this push can send tags."; GATE_TAG=direct-tags
   [ "$(git -C "$ROOT" config --type=bool push.followTags 2>/dev/null)" != true ]
 }
@@ -240,10 +241,11 @@ gate_passes() {
     GATE_WHY="Evidence gate: the hook input has no session id, so no task binding can be tested."; GATE_TAG=no-session
     return 1
   fi
-  if [ "$1" = push ] && push_direct "$ROOT"; then
-    direct_ready || return 1
+  if action_direct "$ROOT" "$1"; then
+    direct_ready "$1" || return 1
     prefix="direct-"; GATE_MODE=direct; GATE_TASK=""; GATE_ITEMS="check tests risk"
-    set -- direct "$ROOT" "$(harness_cmd "$ROOT" full)" "$(trusted_harness "$ROOT")" "$(push_remote "$2")"
+    set -- direct "$ROOT" "$(harness_cmd "$ROOT" full)" "$(trusted_harness "$ROOT")" "$([ "$1" = push ] && push_remote "$2")"
+    [ "$action" = push ] || set -- "$@" "$(default_branch "$ROOT")"
   else
     gate_ready "$ROOT" "$1" "$BRANCH" "$HOOK_SESSION" || return 1
     GATE_ITEMS="check review measures tests scope risk"
@@ -265,6 +267,7 @@ gate_passes() {
          *"has no go record"*) GATE_TAG=no-go ;;
          *"does not name"*) GATE_TAG=go-action ;;
          *"not the tree of HEAD"*) GATE_TAG="${prefix}dirty-tree" ;;
+         *"is not on the remote"*) GATE_TAG=direct-pr-remote ;;
          *"no known commit of the remote"*) GATE_TAG=direct-range ;;
          *"no open task judges"*) GATE_TAG=direct-task ;;
          *"older than the task base"*) GATE_TAG=old-commits ;;
@@ -386,4 +389,4 @@ while IFS=$'\t' read -r action mode line; do
   python3 "$HOOK_DIR/_measures.py" passed "$ROOT" "$action" "$GHEAD" "$BRANCH" "$REMOTE" "$GATE_ITEMS" >/dev/null 2>&1
   notice "$action passed the evidence gate with no yes: $WHAT"
 done <<< "$PASSED"
-allow "Gate passed for $([ -n "$GATE_TASK" ] && printf 'task %s' "$(tfield key "$GATE_TASK")" || printf 'a direct push'): $(printf '%s' "$PASSED" | cut -f1 | tr '\n' ' ')"
+allow "Gate passed for $([ -n "$GATE_TASK" ] && printf 'task %s' "$(tfield key "$GATE_TASK")" || printf 'a branch with no task'): $(printf '%s' "$PASSED" | cut -f1 | tr '\n' ' ')"

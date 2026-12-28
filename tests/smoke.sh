@@ -3095,7 +3095,7 @@ gm_go; ck "under push: direct the go record of a task names the push" '[ "$(gm_g
 gm_task committed "$GOALL"
 ck "under push: direct a clean task passes the task gate with its Log line" '[ "$(gdec "$(gcmd push)")" = allow ] && grep -q "gate — push passed, mode task: origin feat/g" "$GTASK"'
 gm_cfg direct direct ask; gm_task committed "$GOALL"
-ck "pr: direct is not a mode, so a PR asks" '[ "$(gdec "$(gcmd pr)")" = ask ] && [ "$(gdec "$(gcmd push)")" = allow ]'
+ck "pr: direct gives a committed task the task gate, so its PR passes with a Log line" '[ "$(gdec "$(gcmd pr)")" = allow ] && [ "$(gdec "$(gcmd push)")" = allow ] && grep -q "gate — pr passed, mode task: gh pr create" "$GTASK"'
 gm_cfg direct task task; dg_ev check
 ck "a direct push with no check record asks" 'dgmiss direct-check "Evidence gate miss — Check (1 of 3), direct push. Check: no passed record of the trusted check.full"'
 gm_rec "$(printf "$CK" 0 "$SHA" true | sed 's/"full"/"quick"/')"
@@ -3175,6 +3175,68 @@ rm -f "$(trusted_of "$GM")"
 ck "push: direct with no trusted copy gives no pass" '[ "$(gdec "$(gcmd push)")" = ask ]'
 gm_cfg task task task
 ck "push: task with no task still asks for the task" 'dgmiss no-task "this session is not bound to an open task"'
+
+echo "== direct PR"
+PR="$(gcmd pr)"
+# The remote-tracking ref of the branch is at HEAD, as after a push.
+dp_up() { git -C "$GM" update-ref refs/remotes/origin/feat/g HEAD; }
+dp() { dg "$@"; dp_up; }
+dpc() { dgc; dp_up; }
+gm_cfg ask direct ask; dp src/b.py 'def b():\n    return 2\n'
+gm_task merged ''; dp_ev="$(cat "$GTASK")"; rm -f "$GSTUB/notices"; GM_SKIP="go review" gm_ev
+ck "a direct PR of a clean pushed branch passes with no task" '[ "$(gdec "$PR")" = allow ] && [ "$(gdec "cd $GM && glab mr create --fill")" = allow ]'
+ck "a direct PR writes a gate record with its real items" 'grep -q "\"kind\": \"gate\", \"action\": \"pr\".*\"branch\": \"feat/g\", .*\"items\": \"check tests risk\"" "$(gm_recs)"'
+ck "a direct PR writes no Log line" '[ "$(cat "$GTASK")" = "$dp_ev" ] && [ "$(ls "$GM/.docs")" = g ]'
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GSTUB/notices" ] && break; sleep 0.3; done
+ck "a direct PR sends the desktop notice" 'grep -q "pr passed the evidence gate with no yes: gh pr create" "$GSTUB/notices"'
+ck "push: ask with pr: direct still asks for the push" 'out="$(gout "$(gcmd push)")"; [[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" != *"Evidence gate"* ]]'
+dg_ev
+for b in main develop staging prod production release/1.2; do
+  git -C "$GM" switch -q -C "$b"
+  ck "a direct PR of the shared branch $b asks" 'dgmiss direct-branch "this is a shared branch" "$PR"'
+done
+git -C "$GM" switch -q --detach; git -C "$GM" update-ref refs/remotes/origin/HEAD HEAD
+ck "a direct PR of a detached HEAD asks" 'dgmiss direct-pr-remote "the branch is not on the remote" "$PR"'
+git -C "$GM" update-ref -d refs/remotes/origin/HEAD
+git -C "$GM" switch -q feat/g; git -C "$GM" branch -q -f main refs/remotes/origin/main
+for s in sized implementing reviewed; do
+  gm_task "$s" "$GOALL"
+  ck "under pr: direct an open task at stage $s keeps the PR on the task gate" 'dgmiss no-task "this session is not bound to an open task" "$PR"'
+done
+gm_go; ck "under pr: direct the go record of a task names the PR" '[ "$(gm_goval)" = pr ]'
+dg_ev; : > "$GM/new.py"
+ck "a dirty tree stops a direct PR" 'dgmiss direct-dirty-tree "the work tree is not the tree of HEAD" "$PR"'
+rm -f "$GM/new.py"; git -C "$GM" update-ref -d refs/remotes/origin/feat/g
+ck "a branch that is not on the remote stops a direct PR" 'dgmiss direct-pr-remote "the branch is not on the remote origin at HEAD; push it first" "$PR"'
+git -C "$GM" update-ref refs/remotes/origin/feat/g HEAD~1
+ck "a remote branch at an older commit stops a direct PR" 'dgmiss direct-pr-remote "the branch is not on the remote origin at HEAD; push it first" "$PR"'
+rm -f "$GSEEN"
+ck "the first direct PR miss denies and the repeat asks" '[ "$(GM_FIRST=1 gdec "$PR")" = deny ] && [ "$(GM_FIRST=1 gdec "$PR")" = ask ]'
+dp_up; git -C "$GM" update-ref refs/remotes/fork/feat/g HEAD~1; git -C "$GM" config branch.feat/g.remote fork
+ck "a direct PR reads the ref of the remote that the branch tracks" 'dgmiss direct-pr-remote "the branch is not on the remote fork at HEAD" "$PR" && git -C "$GM" update-ref refs/remotes/fork/feat/g HEAD && [ "$(gdec "$PR")" = allow ]'
+git -C "$GM" config --unset branch.feat/g.remote; git -C "$GM" update-ref -d refs/remotes/fork/feat/g
+OLDM="$(git -C "$GM" rev-parse refs/remotes/origin/main)"; git -C "$GM" update-ref -d refs/remotes/origin/main
+ck "a default branch with no fetched ref stops a direct PR" 'dgmiss direct-range "the commits that the PR holds are unknown" "$PR"'
+git -C "$GM" update-ref refs/remotes/origin/main "$OLDM"
+dg_ev check
+ck "a direct PR with no check record asks" 'dgmiss direct-check "Evidence gate miss — Check (1 of 3), direct PR. Check: no passed record of the trusted check.full" "$PR"'
+gm_rec "$(printf "$CK" 0 "$SHA" true | sed 's/"full"/"quick"/')"
+ck "a check.quick record does not open a direct PR" 'dgmiss direct-check "Check: no passed record of the trusted check.full" "$PR"'
+gm_rec "$(printf "$CK" 1 "$SHA" true)"
+ck "a red check.full record stops a direct PR" 'dgmiss direct-check "Check: no passed record of the trusted check.full" "$PR"'
+dp tests/test_a.py 'import pytest\n@pytest.mark.skip\ndef test_a():\n    assert 1 == 1\n    assert 1 != 2\n'; echo 'c = 1' > "$GM/c.py"; dpc
+ck "an added skip in an older commit of the branch stops a direct PR" 'dgmiss direct-tests "Tests: added skip lines in tests: tests/test_a.py:2" "$PR"'
+dp hooks/x.sh 'echo x\n'; rm -rf "$GM/hooks"; dpc
+ck "a risk file of a pushed commit stops a direct PR" 'dgmiss direct-risk "Risk: hooks/x.sh (hooks)." "$PR"'
+dp src/b.py 'def b():\n    return 2\n'; gm_go; ( cd "$GM" && echo 'd = 1' > d.py && git add d.py && git -c user.email=t@t -c user.name=t commit -q -m task ) >/dev/null 2>&1
+dp_up; gm_rec "$(printf "$CK" 0 "$SHA" true)"; rm -f "$GTASK"
+ck "a dropped task does not open a direct PR of its commits" 'dgmiss direct-task "the PR holds commits made since the go of the /flow task g, which no open task judges" "$PR"'
+dp src/b.py 'def b():\n    return 2\n'
+for c in "gh pr create --fill | tee /tmp/x" "gh pr create -R o/r --fill" "gh pr create --fill --head other" "git status && gh pr create --fill"; do
+  ck "a direct PR is only the plain form: $c" 'dgmiss not-plain "the command is not one plain PR create" "$c"'
+done
+gm_cfg ask ask ask; sed -i.bak 's/^  pr: ask$/  pr: direct/' "$GM/.agentic/harness.yml"
+ck "pr: direct in the live harness.yml only gives no pass" 'grep -qx "  pr: direct" "$GM/.agentic/harness.yml" && out="$(gout "$PR")" && [[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" != *"Evidence gate"* ]]'
 node "$REPO_ROOT/lib/projects.mjs" remove "$GM" >/dev/null 2>&1
 GM="$GM0"
 
@@ -4039,11 +4101,13 @@ cfg shop-api default=ask >/dev/null
 ck "default=ask writes the value back" 'grep -qx "  default: ask" "$CFH"'
 out="$(cfg shop-api push=direct)"
 ck "push=direct writes the value and gives no trust" 'grep -qx "  push: direct   # mine" "$CFH" && [[ "$out" == *"  custom"*"push direct, pr ask"* ]] && [ "$(tail -1 <<<"$out")" = "agentic trust $CF" ]'
+out="$(cfg shop-api pr=direct)"
+ck "pr=direct writes the value and gives no trust" 'grep -qx "  pr: direct" "$CFH" && [[ "$out" == *"  custom"*"push direct, pr direct"* ]] && [ "$(tail -1 <<<"$out")" = "agentic trust $CF" ]'
 cfg shop-api level=3 >/dev/null
 ck "a level never sets direct" 'grep -qx "  push: task   # mine" "$CFH"'
 cfg shop-api level=2 >/dev/null
 git -C "$CF" switch -q feat/c; cp "$CFH" "$SANDBOX/cf-before"
-for bad in level=5 level=4 level=0 push=off pr=off pr=direct push=directly push=enforce check=task speed=fast level default=task default=off; do
+for bad in level=5 level=4 level=0 push=off pr=off push=directly push=enforce check=task speed=fast level default=task default=off; do
   ck "config refuses $bad and writes nothing" '! cfg shop-api "$bad" level=1 >/dev/null && cmp -s "$CFH" "$SANDBOX/cf-before"'
 done
 ck "config refuses a project that is not registered" '! cfg no-such-project level=2 >/dev/null'

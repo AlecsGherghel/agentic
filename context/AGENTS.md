@@ -20,8 +20,9 @@ releases), `git push` in any form, and messages through Slack, email and such.
 Propose the exact target and text, wait for a yes, then act. A permission
 prompt is a backstop, not the approval. Reads need no yes: `gh pr view`, `git log`.
 
-Two exceptions, in Claude only, from `gates:` in the local `harness.yml`. Mode `task` covers a push or a PR of a `/flow` task.
+Three exceptions, in Claude only, from `gates:` in the local `harness.yml`. Mode `task` covers a push or a PR of a `/flow` task.
 With `push: direct`, a feature branch push that the user asked for needs no second yes: `git push -u <remote> <branch>`, run alone.
+With `pr: direct`, a PR of a pushed feature branch that the user asked for needs no second yes: `gh pr create`, run alone.
 The guard hooks decide, and the report lists each one. A comment, a merge and a message always need a yes.
 
 ## Project context

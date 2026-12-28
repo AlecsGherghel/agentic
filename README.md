@@ -242,6 +242,7 @@ agentic trust ~/work/shop-api       # you put the change in force
 - A single key works too: `agentic config shop-api push=task review=enforce`.
 - `push=direct` lets a clean push of a feature branch go out with no `/flow` task. No level sets it.
   See [Direct push](#direct-push).
+- `pr=direct` does the same for a PR of a pushed feature branch. See [Direct PR](#direct-pr).
 - `default=gate` lets a push of the default branch go through the evidence gate. The `main` column shows it.
   A level leaves it as it is.
 - The command prints the `agentic trust` line and never runs it. It writes no trusted copy and no settings file.
@@ -257,7 +258,7 @@ A `gates:` block in `harness.yml` sets a mode for each outbound action of a
 ```yaml
 gates:
   push: task      # ask | task | direct
-  pr: task
+  pr: task        # ask | task | direct
   default: ask    # ask | gate: a push of the default branch asks, or goes through the evidence gate
 ```
 
@@ -265,7 +266,7 @@ gates:
 |---|---|
 | `ask` | Asks. This is the default. |
 | `task` | The owner's go on the `/flow` brief covers this action of that task. At the go, a hook writes the `go` record with each action whose mode is `task` in the trusted copy. The newest `go` record of the task names the actions, so a later change of the mode counts at the next go. |
-| `direct` | For `push` only. A `/flow` task gets the same gate as with `task`. A branch with no open task uses [Direct push](#direct-push). |
+| `direct` | A `/flow` task gets the same gate as with `task`. A branch with no open task uses [Direct push](#direct-push) or [Direct PR](#direct-pr). |
 
 `task` passes a push or a PR only when the evidence gate holds. The first miss for an action
 and `HEAD` in a session denies, starts with the reason, and sends a desktop notice. The agent
@@ -339,6 +340,25 @@ deploy. A miss gives the reason. The first miss for a `HEAD` in a session denies
 A pass writes a `gate` record and sends a desktop notice. The `gate` tag of a miss starts with `direct-`,
 such as `direct-check`, `direct-tests` or `direct-risk`.
 An older release reads `direct` as `ask`.
+
+### Direct PR
+
+With `pr: direct`, you ask for a PR of a pushed feature branch one time, and the hook asks for no
+second yes. The value of `push` does not matter. The PR goes out when all of these are true:
+
+- The branch has no open `/flow` task. An open task at any stage uses the gate of that task only.
+- The branch is not shared. The list is the same as for a direct push.
+- The command is `gh pr create` or `glab mr create` for the present branch, run alone.
+- The work tree is the tree of `HEAD`, and the newest trusted `check.full` record of that tree passed.
+- The branch is on the remote at `HEAD`. The hook reads the local remote-tracking ref and makes no network call.
+- `origin` has a fetched ref of the default branch. The PR holds each commit that this ref lacks.
+- The PR adds no skip to a test, and it changes or removes no assertion line.
+- No commit of the PR touches a risk area, also when a later commit removes the file.
+- The PR holds no commit made since the go of a `/flow` task on this branch.
+
+The hook does not read the title, the body or the `--base` of the PR. A miss and a pass work as for a direct push.
+The tag of a branch that is not on the remote is `direct-pr-remote`.
+An older release reads `pr: direct` as `ask`.
 
 ## Guardrails
 

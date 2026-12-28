@@ -33,7 +33,7 @@ not `merged` or `abandoned`) has the current branch as `branch:`, offer to resum
   `scout`. A model that the Agent tool rejects → the default of the agent, plus an Open item.
 - Read the gate modes of `push` and `pr` from the `gates:` line of
   `bin/agentic doctor --projects`, else from `.agentic/harness.yml`. A mode is `ask` or `task`.
-  For a `/flow` task, `push: direct` is the same as `task`. An absent mode is `ask`. The hooks read
+  For a `/flow` task, `direct` is the same as `task`. An absent mode is `ask`. The hooks read
   the trusted copy, so their decision wins. Only Claude has the hooks. In other tools, every mode is `ask`.
 
 Some stages cannot apply. Put each one on the brief's `Skipped:` line, with the reason:
