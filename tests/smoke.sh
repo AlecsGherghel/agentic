@@ -3247,9 +3247,17 @@ for c in "$PR --base release/1.2" "$PR --base=release/1.2" "$PR -B release/1.2" 
   ck "a direct PR is judged against the base it names: ${c//$'\n'/ }" 'dgmiss direct-risk "Risk: hooks/x.sh (hooks)." "$c"'
 done
 ck "a base with no fetched ref stops a direct PR" 'dgmiss direct-range "origin has no fetched ref of the base gone, so the commits that the PR holds are unknown" "$PR --base gone"'
-for c in "$PR --base main --base release/1.2" "$PR --base main -B release/1.2" "$PR --base" "$PR --base=" "$PR --base ''" "$PR -fB release/1.2" "$PR \$FLAGS" "$PR {--base,release/1.2}" "$PR # --base main"; do
+for c in "$PR --base main --base release/1.2" "$PR --base main -B release/1.2" "$PR --base" "$PR --base=" "$PR --base ''" "$PR -fB release/1.2" "$PR \$FLAGS" "$PR {--base,release/1.2}" "$PR # --base main" \
+  "$PR && $PR --base release/1.2" "gh pr create --title x -b --base=feat/g" "gh pr create --title x --body -Bfeat/g" "glab mr create -t x -d --target-branch=feat/g"; do
   ck "a base in doubt stops a direct PR: $c" 'dgmiss direct-pr-base "the base branch of the PR cannot be read" "$c"'
 done
+for c in "gh pr create --title x -d --base main" "gh pr create --title=x --base main" "glab mr create --fill --yes -b main" "git push -u origin feat/g && $PR --base main"; do
+  gm_cfg direct direct ask
+  ck "a base flag after a switch or a value passes: $c" '[ "$(gdec "$c")" = allow ]'
+done
+gm_cfg ask direct ask; git -C "$GM" config branch.feat/g.gh-merge-base release/1.2
+ck "gh-merge-base with no base flag stops a direct PR of gh" 'dgmiss direct-pr-base "the base branch of the PR cannot be read" "$PR" && [ "$(gdec "$PR --base main")" = allow ] && [ "$(gdec "glab mr create --fill")" = allow ]'
+git -C "$GM" config --unset branch.feat/g.gh-merge-base
 git -C "$GM" branch -q -f main "$OLDL"; git -C "$GM" update-ref refs/remotes/origin/main "$OLDL"; git -C "$GM" update-ref -d refs/remotes/origin/release/1.2
 gm_cfg ask ask ask; sed -i.bak 's/^  pr: ask$/  pr: direct/' "$GM/.agentic/harness.yml"
 ck "pr: direct in the live harness.yml only gives no pass" 'grep -qx "  pr: direct" "$GM/.agentic/harness.yml" && out="$(gout "$PR")" && [[ "$out" == *"\"permissionDecision\":\"ask\""* && "$out" != *"Evidence gate"* ]]'

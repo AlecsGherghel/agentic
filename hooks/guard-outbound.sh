@@ -185,22 +185,32 @@ for s in segs:
 PY
 }
 
-# Prints the base branch that a PR create names, and nothing when it names none. Exit 1 on any doubt: two base
-# flags, an empty value, a cluster such as -fB, or an unquoted comment, $ or {, because each can hide a base.
+# Prints the base branch that a PR create names, and nothing when it names none. Exit 1 on any doubt: two PR
+# commands, two base flags, an empty value, a cluster such as -fB, or an unquoted comment, $ or {, because each
+# can hide a base. After a flag that is not a known switch, the word can be the value of that flag.
 pr_base() { python3 -I - "$HOOK_DIR" "$CMD" <<'PY'
 import re, shlex, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 from _segments import split
-found = []
+SWITCHES = {
+    "gh": "-d --draft --dry-run -e --editor -f --fill --fill-first --fill-verbose --no-maintainer-edit -w --web",
+    "glab": "--allow-collaboration --auto-merge --copy-issue-labels --create-source-branch --draft -f --fill --fill-commit-body"
+            " --no-editor --push --recover --remove-source-branch --signoff --squash-before-merge -w --web --wip -y --yes",
+}
+found, seen = [], 0
 for s in split(sys.argv[2].replace("\\\n", ""))[0]:
     t = shlex.split(s)
     if t[0] not in ("gh", "glab"):
         continue
+    seen += 1
     if re.search(r"\s#|[${]", re.sub(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", "_", s, flags=re.S)):
         sys.exit(1)
     name, short = ("--base", "B") if t[0] == "gh" else ("--target-branch", "b")
     for i, w in enumerate(t):
+        before = t[i - 1]
+        if (w == name or w.startswith((name + "=", "-" + short))) and before.startswith("-") and "=" not in before and before not in SWITCHES[t[0]].split():
+            sys.exit(1)
         if w in (name, "-" + short):
             found.append("".join(t[i + 1:i + 2]))
         elif w.startswith(name + "="):
@@ -209,7 +219,7 @@ for s in split(sys.argv[2].replace("\\\n", ""))[0]:
             found.append(re.sub("^=", "", w[2:]))
         elif re.match("-[A-Za-z]+" + short, w):
             sys.exit(1)
-if len(found) > 1 or found == [""]:
+if seen > 1 or len(found) > 1 or found == [""]:
     sys.exit(1)
 print(*found)
 PY
@@ -263,7 +273,7 @@ direct_ready() {
 # Each failure past mode ask leaves its reason in GATE_WHY and its tag in GATE_TAG, and gives the ask.
 # The tag of a miss holds only the item names: the text can hold a task key or a path.
 gate_passes() {
-  local out base prefix="" action="$1"
+  local out base prefix="" action="$1" line="${2:-}"
   GATE_WHY=""; GATE_TAG=""
   [ -n "$ROOT" ] || return 1
   if [ -z "$HOOK_SESSION" ]; then
@@ -278,6 +288,8 @@ gate_passes() {
     if [ "$action" = pr ]; then
       GATE_WHY="Evidence gate: the base branch of the PR cannot be read from the command; give it one time, as --base <branch> or --target-branch <branch>."; GATE_TAG=direct-pr-base
       base="$(pr_base 2>/dev/null)" || return 1
+      # With no base flag, gh takes this config before the default branch.
+      [ -n "$base" ] || [[ "$line" != "gh "* ]] || [ -z "$(git -C "$ROOT" config "branch.$BRANCH.gh-merge-base")" ] || return 1
       set -- "$@" "${base:-$(default_branch "$ROOT")}"
     fi
   else
